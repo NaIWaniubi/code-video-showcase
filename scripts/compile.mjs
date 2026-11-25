@@ -50,7 +50,7 @@ const CLI_VERSION = (() => {
 const KNOWN_FLAGS = new Set(['spec', 'root', 'outdir', 'master', 'audio', 'no-audio', 'platform',
   'segment-patch',
   'ref-patch',
-  'concurrency', 'no-cache', 'no-resume', 'no-qa', 'no-strict', 'deliver', 'no-deliver',
+  'concurrency', 'no-cache', 'no-resume', 'no-qa', 'no-strict', 'deliver', 'no-deliver', 'resume',
   'strict', 'burn-subtitles', 'cover', 'transition', 'transition-duration', 'motion-blur', 'dry-run', 'print',
   'json', 'help']);
 
@@ -85,6 +85,7 @@ if (args.help || !args.spec) {
   --concurrency <n>     render parallelism (default spec.render.concurrency)
   --no-cache            ignore the segment cache
   --no-resume           re-render even when a segment file already exists
+  --resume              accepted as the (default) inverse of --no-resume
   --no-qa               skip qa-video / qa-audio
   --strict              QA warnings fail the build (delivery mode)
   --no-strict           QA warnings are informational
@@ -415,8 +416,18 @@ if (args.audio) {
   fs.mkdirSync(path.dirname(audioPath), { recursive: true });
   const py = process.env.PYTHON || 'python';
   console.log(`[audio]   synthesizing ${audioPath}`);
+  // 本机实测（v4.14.0 出 demo）：OpenBLAS 默认按核数开线程池，在负载高的机器上
+  // 直接 "Memory allocation still failed after 10 retries"，合成整段失败、退出 14。
+  // 音频合成是单流 DSP，钉死 1 线程既省内存也去掉不确定性。
+  const synthEnv = {
+    ...process.env,
+    OPENBLAS_NUM_THREADS: process.env.OPENBLAS_NUM_THREADS || '1',
+    OMP_NUM_THREADS: process.env.OMP_NUM_THREADS || '1',
+    MKL_NUM_THREADS: process.env.MKL_NUM_THREADS || '1',
+    NUMEXPR_NUM_THREADS: process.env.NUMEXPR_NUM_THREADS || '1',
+  };
   const synth = spawnSync(py, [path.join(root, 'templates', 'synth_audio.py'), '--plan', planPath, '--out', audioPath], {
-    cwd: root, stdio: 'inherit', windowsHide: true,
+    cwd: root, stdio: 'inherit', windowsHide: true, env: synthEnv,
   });
   if (synth.status !== 0) {
     fail('env', 'E_AUDIO_REQUIRED',
@@ -468,8 +479,7 @@ if (voLines.length && audioPath) {
 // ── 4. render ───────────────────────────────────────────────────────────────
 const renderer = path.join(root, 'templates', 'render-farm.mjs');
 const renderArgs = [renderer, '--plan', planPath, '--concurrency', String(args.concurrency || spec.render?.concurrency || 4)];
-if (!args['no-resume']) renderArgs.push('--resume');
-if (args['no-cache']) renderArgs.push('--no-cache');
+if (!args['no-resume']) renderArgs.push('--resume');if (args['no-cache']) renderArgs.push('--no-cache');
 const r = spawnSync(process.execPath, renderArgs, { cwd: root, stdio: 'inherit', windowsHide: true });
 if (r.status !== 0) {
   const m = readManifest();
@@ -494,6 +504,26 @@ if (r.status !== 0) {
 }
 
 // ── 5. concat（master + 可选平台版） ────────────────────────────────────────
+// v4.14.0 实测：两个进程共用同一 outDir（demo 与 e2e 都用 out/mini-41s）会交替
+// 覆写 plan.json，于是 QA 读到的 plan 与真实渲染的段表不同源，产出 13 条
+// 「url provenance 内容错位」假红——比渲染失败更难查。这里在 concat 前把
+// 本次 plan 的段哈希与 manifest 对账，不同源立即中止（不复用别的运行的成片）。
+{
+  const m = readManifest();
+  const mismatched = [];
+  for (const s of plan.segments || []) {
+    const rec = (m.segments || {})[s.id];
+    if (!rec) { mismatched.push(`${s.id}=absent`); continue; }
+    if (rec.hash && s.hash && rec.hash !== s.hash) mismatched.push(`${s.id}:${String(rec.hash).slice(0, 8)}≠${String(s.hash).slice(0, 8)}`);
+  }
+  if (mismatched.length) {
+    fail('render', 'E_PLAN_MANIFEST_MISMATCH',
+      `render-manifest.json does not belong to this plan (${mismatched.length} segment(s) differ: ${mismatched.slice(0, 4).join(', ')}). ` +
+      'Another build likely shares this outDir; use a distinct render.outDir per spec/build, or re-run without resume.',
+      { outDir, mismatched, detailPath: manifestPath, raw });
+  }
+}
+
 const master = path.resolve(String(args.master || path.join(outDir, 'master.mp4')));
 fs.mkdirSync(path.dirname(master), { recursive: true });
 

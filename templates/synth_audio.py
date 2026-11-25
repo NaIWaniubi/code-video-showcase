@@ -25,6 +25,12 @@ import json
 import os
 import sys
 
+# 必须在 import numpy 之前钉死 BLAS 线程数：负载高的机器上 OpenBLAS 默认线程池
+# 会 "Memory allocation still failed after 10 retries" 直接崩掉整段合成
+# （v4.14.0 出 demo 实测）。音频 DSP 是单流，1 线程足够且更可复现。
+for _v in ('OPENBLAS_NUM_THREADS', 'OMP_NUM_THREADS', 'MKL_NUM_THREADS', 'NUMEXPR_NUM_THREADS'):
+    os.environ.setdefault(_v, '1')
+
 import numpy as np
 from scipy import signal
 from scipy.io import wavfile

@@ -180,7 +180,7 @@ export function normalizeOptions(raw = {}) {
     // 无编码器 = 无损 + 确定性天然成立，且删掉 PNG zlib（实测 378ms/帧）与
     // ffmpeg PNG 解码两次开销。jpeg/png 仅在 raw 不可用（非 2D 画布/尺寸不符/
     // CDP 回退/静帧）时使用。
-    format: (() => { const f = String(str(raw.format, 'png')).toLowerCase(); return f === 'jpeg' ? 'jpeg' : f === 'raw' ? 'raw' : 'png'; })(),
+    format: (() => { const f = String(str(raw.format, 'raw')).toLowerCase(); return f === 'jpeg' ? 'jpeg' : f === 'raw' ? 'raw' : 'png'; })(),
     motionBlur: String(raw.motionBlur ?? raw['motion-blur'] ?? '').trim(),
     quality: num(raw.quality, 92),
     capture: str(raw.capture, 'auto'),
@@ -216,6 +216,26 @@ export function optionsFromRenderArgs(renderArgs, extra = {}) {
 }
 
 /**
+ * Canonical, path-stable identity of every render option that can change
+ * pixels/audio bytes.  Output paths and already-hashed timeline fields are
+ * deliberately excluded so moving outDir does not invalidate content.
+ */
+export function renderIdentity(renderArgs, extra = {}) {
+  const o = optionsFromRenderArgs(renderArgs, extra);
+  const keys = [
+    't0', 'speed', 'crf', 'preset', 'tune', 'quality', 'format', 'capture',
+    'motionBlur', 'warmup', 'optimize', 'vars', 'browser', 'cdp',
+    'noPlaywright', 'headed', 'profileDir', 'endpoint', 'keepPageParams',
+  ];
+  const out = {};
+  for (const k of keys) {
+    const v = o[k];
+    out[k] = v === null || v === undefined ? null : v;
+  }
+  return out;
+}
+
+/**
  * S8/G2-4：改字节但不进 segmentHash 的渲染旋钮（capture/format/crf/preset/tune/
  * quality/browser…——机器级参数）的缓存隔离后缀。
  * segmentHash 是内容口径、刻意不含这些；但 render-batch/farm 可被直接带非默认旋钮
@@ -227,7 +247,7 @@ export function optionsFromRenderArgs(renderArgs, extra = {}) {
 export function knobsCacheSuffix(raw = {}, warn) {
   const o = normalizeOptions({ ...raw });
   const d = normalizeOptions({});
-  const keys = ['capture', 'format', 'quality', 'crf', 'preset', 'tune', 'warmup', 'optimize', 'motionBlur', 'browser'];
+  const keys = ['capture', 'format', 'quality', 'crf', 'preset', 'tune', 'warmup', 'optimize', 'motionBlur', 'browser', 'profileDir'];
   const diff = {};
   for (const k of keys) if (String(o[k]) !== String(d[k])) diff[k] = o[k];
   if (diff.format === 'jpeg' && typeof warn === 'function') {

@@ -41,6 +41,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseStrict, rejectUnknown } from './lib/strict-flags.mjs';
 import { toolchainFingerprint } from '../templates/plan.mjs';
+import { writeJsonAtomic } from './lib/atomic.mjs';
 import { ENGINE_VERSION } from '../templates/spec.mjs';
 
 export const ATTEST_SCHEMA = 'cvs-attestation/v1';
@@ -254,8 +255,19 @@ function cvsVersion() {
 export function attestVideo(mp4, opts = {}) {
   const warnings = [];
   const dir = path.dirname(path.resolve(mp4));
-  const manifestPath = opts.manifestPath || (fs.existsSync(path.join(dir, 'render-manifest.json')) ? path.join(dir, 'render-manifest.json') : null);
-  const planPath = opts.planPath || (fs.existsSync(path.join(dir, 'plan.json')) ? path.join(dir, 'plan.json') : null);
+  const base = path.basename(mp4, path.extname(mp4));
+  const findDoc = (explicit, names) => {
+    if (explicit) return explicit;
+    for (const name of names) {
+      const p = path.join(dir, name);
+      if (fs.existsSync(p)) return p;
+    }
+    return null;
+  };
+  // Distribution bundles may ship lineage next to the MP4 as
+  // <base>.manifest.json / <base>.plan.json instead of the build-tree names.
+  const manifestPath = findDoc(opts.manifestPath, ['render-manifest.json', `${base}.manifest.json`, `${base}.render-manifest.json`]);
+  const planPath = findDoc(opts.planPath, ['plan.json', `${base}.plan.json`]);
   const manifest = manifestPath ? readJsonSafe(manifestPath) : null;
   const plan = planPath ? readJsonSafe(planPath) : null;
   if (!manifest && !plan) warnings.push('未找到 render-manifest.json/plan.json：证书不含段哈希绑定（verify 端 plan 层将记 unavailable）');
@@ -389,8 +401,7 @@ function main() {
     const outPath = args.out
       ? path.resolve(String(args.out))
       : path.join(path.dirname(path.resolve(mp4)), `${path.basename(mp4, path.extname(mp4))}.attestation.json`);
-    fs.mkdirSync(path.dirname(outPath), { recursive: true });
-    fs.writeFileSync(outPath, `${JSON.stringify(cert, null, 2)}\n`);
+    writeJsonAtomic(outPath, cert);
     if (args.json) {
       process.stdout.write(`${JSON.stringify({
         ok: true, mode: 'attest', schema: ATTEST_SCHEMA, digest: cert.digest, outPath,

@@ -1,6 +1,6 @@
 {
   "schema": "cvs.fonts.lock/v1",
-  "generatedBy": "scripts/bundle-fonts.mjs",
+  "generatedBy": "scripts/build-fonts.mjs",
   "count": 1187,
   "totalBytes": 30201628,
   "setSha256": "410182e5b25c22a2bdef168df3bbe281181a603b9d7e012d082ae58749d216cb",

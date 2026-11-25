@@ -4,23 +4,38 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
+# Supersede an older run for the same ref; release syncs otherwise start
+# duplicate full-matrix jobs and exhaust the free-runner quota.
+concurrency:
+  group: compiler-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   static:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
 
-      - name: Install ffmpeg
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Ensure ffmpeg (image preinstalled, minimal fallback)
+        run: |
+          if command -v ffmpeg >/dev/null 2>&1 && command -v ffprobe >/dev/null 2>&1; then
+            ffmpeg -version | sed -n '1p'
+          else
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
 
       # 首跑 CI 实测：runner 无 numpy/scipy → qa-audio 相关 contract 断言 5 红。
       - name: Install python numerics (qa-audio.py)
-        run: sudo apt-get install -y python3-numpy python3-scipy
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends python3-numpy python3-scipy
 
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
@@ -50,7 +65,7 @@ jobs:
 
       - name: Upload test report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: test-all-report
           path: out/test-all.json
@@ -87,9 +102,9 @@ jobs:
   golden:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
@@ -113,9 +128,9 @@ jobs:
     # 不渲染，只跑纯模块与 spec 闸门。
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm

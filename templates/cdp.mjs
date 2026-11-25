@@ -42,14 +42,26 @@ function killTree(proc) {
  * 以前 `CHROME_EXE=google-chrome`（无斜杠、在 PATH 里）会被 fs.existsSync 静默忽略，
  * 于是用户按 CI 文档配置了变量却仍然是「找不到浏览器」。
  */
+const pathResolveCache = new Map();
 export function resolveOnPath(name) {
   if (!name || name.includes('/') || name.includes('\\')) return null;
-  const cmd = process.platform === 'win32' ? 'where' : 'which';
-  try {
-    const r = spawnSync(cmd, [name], { encoding: 'utf8', windowsHide: true });
-    if (r.status !== 0) return null;
-    return String(r.stdout || '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean)[0] || null;
-  } catch { return null; }
+  const pathEnv = process.env.PATH || '';
+  const key = `${process.platform}|${pathEnv}|${process.env.PATHEXT || ''}|${process.cwd()}|${name}`;
+  if (pathResolveCache.has(key)) return pathResolveCache.get(key);
+  const dirs = (process.platform === 'win32' ? [process.cwd(), ...pathEnv.split(path.delimiter)] : pathEnv.split(path.delimiter))
+    .map((d) => d.trim().replace(/^"|"$/g, '')).filter(Boolean);
+  const exts = process.platform === 'win32'
+    ? (process.env.PATHEXT || '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean)
+    : [''];
+  let out = null;
+  outer: for (const dir of dirs) {
+    for (const ext of exts) {
+      const candidate = path.join(dir, name + ext);
+      try { if (fs.statSync(candidate).isFile()) { out = candidate; break outer; } } catch { /* next */ }
+    }
+  }
+  pathResolveCache.set(key, out);
+  return out;
 }
 
 /** Ordered list of likely Chrome/Edge/Chromium executables for this OS. */
@@ -249,7 +261,19 @@ export async function launch({
   if (!port || !wsPath) {
     killTree(proc);
     try { fs.closeSync(logFd); } catch { /* ignore */ }
-    throw new Error(`browser did not expose DevToolsActivePort. ${readStderr().slice(0, 400)}`);
+    const stderr = readStderr();
+    const hints = [];
+    if (/user data directory is already in use|cannot create a new process in this context/i.test(stderr)) {
+      hints.push('another Chrome is using this profile; pass --no-profile or a different --profile-dir');
+    }
+    if (/Failed to launch|Permission denied|EACCES|ENOENT/i.test(stderr)) {
+      hints.push(`cannot execute ${exe}; check CHROME_EXE / --browser`);
+    }
+    if (!stderr.trim()) {
+      hints.push(`process ${proc.exitCode === null ? 'still running but silent' : `exited with ${proc.exitCode}`}; try --headed to see the browser, or set CVS_NO_SANDBOX=1 in containers`);
+    }
+    hints.push(`stderr log: ${logPath}`);
+    throw new Error(`browser did not expose DevToolsActivePort.\n  ${hints.join('\n  ')}\n  ${stderr.slice(0, 400)}`);
   }
 
   const client = await connect(`ws://127.0.0.1:${port}${wsPath}`, timeout);

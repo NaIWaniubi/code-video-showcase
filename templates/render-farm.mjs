@@ -24,7 +24,10 @@ import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { knobsCacheSuffix } from './render-segment.mjs';
+import { readCacheEntry, writeCacheEntry, copyFileAtomic, probeVideo, sha256File } from './cache-entry.mjs';
+import { pageContentHash } from './plan.mjs';
 import { parseStrict, rejectUnknown } from '../scripts/lib/strict-flags.mjs';
+import { writeJsonAtomic } from '../scripts/lib/atomic.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const RENDERER = path.join(HERE, 'render-segment.mjs');
@@ -75,7 +78,21 @@ if (args.help || !args.plan) {
 
 const planPath = path.resolve(String(args.plan));
 const plan = JSON.parse(fs.readFileSync(planPath, 'utf8'));
-const root = path.resolve(str('root', plan.meta?.root || path.dirname(planPath)));
+const planRoot = plan.meta?.root ? path.resolve(String(plan.meta.root)) : null;
+const root = path.resolve(str('root', planRoot || path.dirname(planPath)));
+const rootMismatch = !!(args.root !== undefined && planRoot && path.resolve(root) !== planRoot);
+if (rootMismatch) {
+  console.error(`[W_ROOT_CACHE] --root ${root} differs from plan root ${planRoot}; cache and resume are disabled for this run`);
+}
+for (const s of plan.segments || []) {
+  if (s.pageHash && !/^https?:\/\//i.test(String(s.page))) {
+    const now = pageContentHash(root, s.page);
+    if (now !== s.pageHash) {
+      console.error(`[E_PLAN_STALE] ${s.id}: page content changed since plan generation (${s.pageHash} -> ${now}); regenerate plan.json before rendering`);
+      process.exit(10);
+    }
+  }
+}
 // R2-10（N06-F1）：并发钳制。实测 --concurrency 8 在 16 逻辑核上 8/23 段
 // CDP 超时失败、且比 c1 更慢（负收益）——SwiftShader 软件光栅下每个 worker
 // 都 CPU 饱和，过订只会互相抢核。上限按物理核估算（逻辑核/2 假设 SMT）再 /2，
@@ -99,7 +116,7 @@ if (requestedConcurrency > concurrency) {
   console.error(`[farm] concurrency ${requestedConcurrency} clamped to ${concurrency} (software raster oversubscribes CPU; cap≈${concurrencyCap} on ${logicalCores} logical cores). Lower --concurrency to silence.`);
 }
 const retries = Math.max(0, num('retries', 2));
-const resume = !!args.resume;
+const resume = !!args.resume && !rootMismatch;
 const dryRun = !!args['dry-run'];
 const quiet = !!args.quiet;
 const stopOnError = !!args['stop-on-error'];
@@ -117,7 +134,7 @@ if (args.browser && plan.meta && plan.meta.toolchain) {
   if (base && !String(plan.meta.toolchain).toLowerCase().includes(base)) browserMismatch = true;
 }
 if (browserMismatch) console.error(`[farm] [W_BROWSER_CACHE] --browser=${args.browser} 与 plan 指纹（${plan.meta.toolchain}）不含同名浏览器 → 本轮禁用段缓存，全量重渲`);
-const cacheDir = (args['no-cache'] || browserMismatch)
+const cacheDir = (args['no-cache'] || browserMismatch || rootMismatch)
   ? null
   : (args.cache ? resolveOutPath(args.cache) : path.join(resolveOutPath(plan.meta.outDir || 'out'), '.cache'));
 // S8/G2-4：与 render-batch 同口径——非默认渲染旋钮折进缓存文件名后缀，全默认则空后缀
@@ -156,12 +173,7 @@ manifest.version = 1;
 manifest.updated = new Date().toISOString();
 
 const ffprobe = process.env.FFPROBE || 'ffprobe';
-function probeFrames(file) {
-  if (!fs.existsSync(file)) return -1;
-  const r = spawnSync(ffprobe, ['-v', 'error', '-count_frames', '-select_streams', 'v:0', '-show_entries', 'stream=nb_read_frames', '-of', 'csv=p=0', file], { encoding: 'utf8' });
-  if (r.status !== 0) return -1;
-  return Number(String(r.stdout).trim()) || 0;
-}
+function probeFrames(file) { return probeVideo(file, ffprobe)?.frames ?? -1; }
 
 // ── legacy mode: one process per segment ────────────────────────────────────
 function rendererArgs(s) {
@@ -179,17 +191,26 @@ function rendererArgs(s) {
   return a;
 }
 
-function writeCache(s, outAbs, frames, seconds) {
-  if (!cacheDir || !s.hash) return;
+function cacheExpected(s) {
+  return {
+    hash: s.hash,
+    knobs: knobsSuffix || 'default',
+    frames: s.frames,
+    width: plan.meta?.width,
+    height: plan.meta?.height,
+    fps: plan.meta?.fps,
+  };
+}
+
+function writeCache(s, outAbs, frames, seconds, capture) {
+  if (!cacheDir || !s.hash || /^https?:\/\//i.test(String(s.page))) return null;
   try {
-    fs.mkdirSync(cacheDir, { recursive: true });
-    fs.copyFileSync(outAbs, path.join(cacheDir, `${cacheBase(s)}.mp4`));
-    fs.writeFileSync(
-      path.join(cacheDir, `${cacheBase(s)}.json`),
-      JSON.stringify({ id: s.id, hash: s.hash, frames, seconds, at: new Date().toISOString(), ...(knobsSuffix ? { knobs: knobsSuffix } : {}) }, null, 2),
-    );
+    return writeCacheEntry(cacheDir, cacheBase(s), outAbs, cacheExpected(s), {
+      id: s.id, seconds, capture, ffprobe,
+    });
   } catch (e) {
     console.warn(`[${s.id}] cache write failed: ${e.message}`);
+    return null;
   }
 }
 
@@ -197,43 +218,36 @@ function runOneLegacy(s) {
   return new Promise((resolve) => {
     const outAbs = path.resolve(root, s.out);
 
-    // 内容寻址缓存：段哈希命中且帧数一致 → 直接复用，省掉整段渲染
-    if (cacheDir && s.hash) {
-      const cachedMp4 = path.join(cacheDir, `${cacheBase(s)}.mp4`);
-      const cachedMeta = path.join(cacheDir, `${cacheBase(s)}.json`);
-      if (fs.existsSync(cachedMp4) && fs.existsSync(cachedMeta)) {
-        try {
-          const m = JSON.parse(fs.readFileSync(cachedMeta, 'utf8'));
-          // 双保险：文件名后缀之外，meta.knobs 也必须与本次一致（防手工拷贝投毒）。
-          const metaKnobsOk = String(m.knobs === undefined ? '' : m.knobs) === knobsSuffix;
-          if (metaKnobsOk && Number(m.frames) === Number(s.frames)) {
-            fs.mkdirSync(path.dirname(outAbs), { recursive: true });
-            fs.copyFileSync(cachedMp4, outAbs);
-            // R3-审计（RT-04 #6）：legacy 路径曾只写 {status:'cached',frames,hash,out}——
-            // 「完成定义④ frames===expected」在增量审计里不可执行。补齐与默认路径同构字段。
-            manifest.segments[s.id] = {
-              status: 'cached', frames: m.frames, expected: s.frames,
-              framesVerified: Number(m.frames) === Number(s.frames),
-              hash: s.hash, out: s.out, knobs: knobsSuffix || 'default',
-              ...(m.seconds != null ? { seconds: m.seconds } : {}),
-            };
-            if (!quiet) console.log(`[${s.id}] ⚡ cache hit ${s.hash}`);
-            resolve({ id: s.id, ok: true, cached: true });
-            return;
-          }
-        } catch {
-          // 损坏的缓存条目：忽略并重新渲染
-        }
+    // Content-addressed cache: hash + knobs + MP4 digest + real geometry.
+    if (cacheDir && s.hash && !/^https?:\/\//i.test(String(s.page))) {
+      const m = readCacheEntry(cacheDir, cacheBase(s), cacheExpected(s), ffprobe);
+      if (m) {
+        copyFileAtomic(m.file, outAbs);
+        manifest.segments[s.id] = {
+          status: 'cached', frames: m.frames, expected: s.frames,
+          framesVerified: Number(m.frames) === Number(s.frames),
+          hash: s.hash, out: s.out, knobs: knobsSuffix || 'default', sha256: m.sha256,
+          ...(m.seconds != null ? { seconds: m.seconds } : {}),
+          ...(m.capture ? { capture: m.capture } : {}),
+        };
+        if (!quiet) console.log(`[${s.id}] ⚡ cache hit ${s.hash}`);
+        resolve({ id: s.id, ok: true, cached: true });
+        return;
       }
     }
 
     if (resume) {
       // 同 render-batch：resume 必须同时校验上次记录的 hash，帧数相等不等于内容相等。
       const prev = manifest.segments[s.id];
-      const got = probeFrames(outAbs);
-      const knobsMatch = !prev || prev.knobs === undefined || prev.knobs === (knobsSuffix || 'default');
-      if (got === s.frames && prev && knobsMatch && (!s.hash || prev.hash === s.hash)) {
-        manifest.segments[s.id] = { status: 'skipped', frames: got, expected: s.frames, out: s.out, knobs: knobsSuffix || 'default', ...(s.hash ? { hash: s.hash } : {}) };
+      const p = probeVideo(outAbs, ffprobe);
+      const got = p?.frames ?? -1;
+      const knobsMatch = !!prev && String(prev.knobs ?? 'default') === String(knobsSuffix || 'default');
+      const shaOk = !!prev?.sha256 && fs.existsSync(outAbs) && sha256File(outAbs) === prev.sha256;
+      const geometryOk = !!p && (!plan.meta?.width || p.width === Number(plan.meta.width))
+        && (!plan.meta?.height || p.height === Number(plan.meta.height))
+        && (!plan.meta?.fps || Math.abs(p.fps - Number(plan.meta.fps)) <= 1e-6);
+      if (got === s.frames && prev && knobsMatch && shaOk && geometryOk && (!s.hash || prev.hash === s.hash)) {
+        manifest.segments[s.id] = { status: 'skipped', frames: got, expected: s.frames, out: s.out, knobs: knobsSuffix || 'default', sha256: prev.sha256, ...(s.hash ? { hash: s.hash } : {}) };
         if (!quiet) console.log(`[${s.id}] resume hit (${got} frames, hash ${s.hash || '-'})`);
         resolve({ id: s.id, ok: true, skipped: true });
         return;
@@ -293,8 +307,9 @@ function runOneLegacy(s) {
             resolve({ id: s.id, ok: false, error: `frame mismatch ${got}/${s.frames}` });
             return;
           }
+          const cached = writeCache(s, outAbs, s.frames, Number(sec), captureMode);
+          if (cached?.sha256) manifest.segments[s.id].sha256 = cached.sha256;
           if (!quiet) console.log(`[${s.id}] ✓ ${s.frames} frames in ${sec}s (attempt ${attempt})`);
-          writeCache(s, outAbs, s.frames, Number(sec));
           resolve({ id: s.id, ok: true });
         } else {
           manifest.segments[s.id] = {
@@ -305,7 +320,7 @@ function runOneLegacy(s) {
           if (attempt <= retries) setTimeout(attemptOnce, 500 * attempt);
           else resolve({ id: s.id, ok: false, error: String(msg).slice(-600) });
         }
-        fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
+        writeJsonAtomic(manifestPath, manifest);
       }
     };
     attemptOnce();
@@ -327,7 +342,7 @@ async function runLegacy() {
     }
   }
   await Promise.all(Array.from({ length: Math.min(concurrency, segments.length) }, worker));
-  fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
+  writeJsonAtomic(manifestPath, manifest);
 
   const ok = results.filter((r) => r.ok).length;
   const bad = results.filter((r) => !r.ok);
@@ -400,8 +415,7 @@ function mergePartManifests(jobs, codes) {
     }
   }
 
-  fs.mkdirSync(path.dirname(manifestPath), { recursive: true });
-  fs.writeFileSync(manifestPath, JSON.stringify(merged, null, 2));
+  writeJsonAtomic(manifestPath, merged);
   return merged;
 }
 

@@ -22,11 +22,12 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import crypto from 'node:crypto';
-import { spawnSync } from 'node:child_process';
 import {
   withRenderer, parseArgv, optionsFromRenderArgs, normalizeOptions, knobsCacheSuffix,
 } from './render-segment.mjs';
+import { readCacheEntry, writeCacheEntry, copyFileAtomic, probeVideo, sha256File } from './cache-entry.mjs';
+import { pageContentHash } from './plan.mjs';
+import { writeJsonAtomic } from '../scripts/lib/atomic.mjs';
 
 const args = parseArgv(process.argv.slice(2));
 const num = (k, d) => (args[k] === undefined ? d : Number(args[k]));
@@ -64,14 +65,30 @@ if (args.help || !args.plan) {
 
 const planPath = path.resolve(String(args.plan));
 const plan = JSON.parse(fs.readFileSync(planPath, 'utf8'));
-const root = path.resolve(str('root', plan.meta?.root || path.dirname(planPath)));
+const planRoot = plan.meta?.root ? path.resolve(String(plan.meta.root)) : null;
+const root = path.resolve(str('root', planRoot || path.dirname(planPath)));
+const rootMismatch = !!(args.root !== undefined && planRoot && path.resolve(root) !== planRoot);
+if (rootMismatch) {
+  console.error(`[W_ROOT_CACHE] --root ${root} differs from plan root ${planRoot}; cache and resume are disabled for this run`);
+}
+// A plan is a snapshot of page bytes.  Reusing it after the page changed would
+// render new pixels under an old hash; fail closed and ask for a fresh plan.
+for (const s of plan.segments || []) {
+  if (s.pageHash && !/^https?:\/\//i.test(String(s.page))) {
+    const now = pageContentHash(root, s.page);
+    if (now !== s.pageHash) {
+      console.error(`[E_PLAN_STALE] ${s.id}: page content changed since plan generation (${s.pageHash} -> ${now}); regenerate plan.json before rendering`);
+      process.exit(10);
+    }
+  }
+}
 const outDirAbs = (() => {
   const p = str('outdir', plan.meta?.outDir || path.dirname(planPath));
   return path.isAbsolute(String(p)) ? path.resolve(String(p)) : path.resolve(root, String(p));
 })();
 const concurrency = Math.max(1, num('concurrency', 1));
 const retries = Math.max(0, num('retries', 2));
-const resume = !!args.resume;
+const resume = !!args.resume && !rootMismatch;
 const dryRun = !!args['dry-run'];
 const quiet = !!args.quiet;
 const stopOnError = !!args['stop-on-error'];
@@ -79,7 +96,7 @@ const stopOnError = !!args['stop-on-error'];
 // 绝对路径必须原样使用，只有相对路径才相对 outDir 解析（否则出现 <root>/<root>/...）。
 const resolveOut = (p) => (path.isAbsolute(String(p)) ? path.resolve(String(p)) : path.resolve(outDirAbs, String(p)));
 const manifestPath = args.manifest ? resolveOut(args.manifest) : path.join(outDirAbs, 'render-manifest.json');
-const cacheDir = args['no-cache'] ? null : (args.cache ? resolveOut(args.cache) : path.join(outDirAbs, '.cache'));
+const cacheDir = (args['no-cache'] || rootMismatch) ? null : (args.cache ? resolveOut(args.cache) : path.join(outDirAbs, '.cache'));
 // S8/G2-4（审计 F2）：capture/format/quality/crf/preset/browser 等旋钮改像素/字节，
 // 但 segmentHash 是内容口径不含它们——带非默认旋钮直调 batch 时，新字节此前会写进
 // 同一个 `<hash>.mp4` 槽，正常构建命中「异内容同缓存键」混拼。现在非默认旋钮折进
@@ -122,12 +139,7 @@ const segments = selectSegments(plan.segments || []);
 if (!segments.length) { console.error('[batch] no segments selected'); process.exit(1); }
 
 const ffprobe = process.env.FFPROBE || 'ffprobe';
-function probeFrames(file) {
-  if (!fs.existsSync(file)) return -1;
-  const r = spawnSync(ffprobe, ['-v', 'error', '-count_frames', '-select_streams', 'v:0', '-show_entries', 'stream=nb_read_frames', '-of', 'csv=p=0', file], { encoding: 'utf8' });
-  if (r.status !== 0) return -1;
-  return Number(String(r.stdout).trim()) || 0;
-}
+function probeFrames(file) { return probeVideo(file, ffprobe)?.frames ?? -1; }
 
 /** Resolve the segment output path, honouring --outdir and the plan's --out. */
 function segmentOut(s) {
@@ -169,39 +181,37 @@ function saveManifest() {
     sorted[id] = manifest.segments[id];
   }
   manifest.segments = sorted;
-  fs.mkdirSync(path.dirname(manifestPath), { recursive: true });
-  fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
+  writeJsonAtomic(manifestPath, manifest);
+}
+
+function cacheExpected(s) {
+  return {
+    hash: s.hash,
+    knobs: knobsSuffix || 'default',
+    frames: s.frames,
+    width: plan.meta?.width,
+    height: plan.meta?.height,
+    fps: plan.meta?.fps,
+  };
 }
 
 function tryCache(s, outAbs) {
-  if (!cacheDir || !s.hash) return null;
-  const cachedMp4 = path.join(cacheDir, `${cacheBase(s)}.mp4`);
-  const cachedMeta = path.join(cacheDir, `${cacheBase(s)}.json`);
-  if (!fs.existsSync(cachedMp4) || !fs.existsSync(cachedMeta)) return null;
-  try {
-    const m = JSON.parse(fs.readFileSync(cachedMeta, 'utf8'));
-    if (Number(m.frames) !== Number(s.frames)) return null;
-    // 双保险：文件名后缀之外，meta 里的 knobs 也必须与本次一致（防手工拷贝投毒）。
-    if (String(m.knobs === undefined ? '' : m.knobs) !== knobsSuffix) return null;
-    fs.mkdirSync(path.dirname(outAbs), { recursive: true });
-    fs.copyFileSync(cachedMp4, outAbs);
-    return Number(m.frames);
-  } catch {
-    return null;
-  }
+  if (!cacheDir || !s.hash || /^https?:\/\//i.test(String(s.page))) return null;
+  const hit = readCacheEntry(cacheDir, cacheBase(s), cacheExpected(s), ffprobe);
+  if (!hit) return null;
+  copyFileAtomic(hit.file, outAbs);
+  return hit;
 }
 
-function writeCache(s, outAbs, frames, seconds) {
-  if (!cacheDir || !s.hash) return;
+function writeCache(s, outAbs, frames, seconds, capture) {
+  if (!cacheDir || !s.hash || /^https?:\/\//i.test(String(s.page))) return null;
   try {
-    fs.mkdirSync(cacheDir, { recursive: true });
-    fs.copyFileSync(outAbs, path.join(cacheDir, `${cacheBase(s)}.mp4`));
-    fs.writeFileSync(
-      path.join(cacheDir, `${cacheBase(s)}.json`),
-      JSON.stringify({ id: s.id, hash: s.hash, frames, seconds, at: new Date().toISOString(), ...(knobsSuffix ? { knobs: knobsSuffix } : {}) }, null, 2),
-    );
+    return writeCacheEntry(cacheDir, cacheBase(s), outAbs, cacheExpected(s), {
+      id: s.id, seconds, capture, ffprobe,
+    });
   } catch (e) {
     console.warn(`[${s.id}] cache write failed: ${e.message}`);
+    return null;
   }
 }
 
@@ -233,7 +243,7 @@ async function main() {
       // R2-17（N04-F4）：cached 条目也带 expected/framesVerified——完成定义④
       // 「frames===expected」在增量构建下才可执行（旧版 cached 缺 expected，
       // 校验退化成 frames===undefined）。
-      manifest.segments[s.id] = { status: 'cached', frames: hit, expected: s.frames, framesVerified: hit === s.frames, hash: s.hash, knobs: knobsSuffix || 'default', out: path.relative(root, outAbs).split(path.sep).join('/') };
+      manifest.segments[s.id] = { status: 'cached', frames: hit.frames, expected: s.frames, framesVerified: hit.frames === s.frames, hash: s.hash, knobs: knobsSuffix || 'default', sha256: hit.sha256, ...(hit.capture ? { capture: hit.capture } : {}), out: path.relative(root, outAbs).split(path.sep).join('/') };
       if (!quiet) console.log(`[${s.id}] cache hit ${s.hash}`);
       saveManifest();
       results.push({ id: s.id, ok: true, cached: true });
@@ -244,13 +254,17 @@ async function main() {
       // v2.3.5：必须同时满足「上一次 manifest 记录的 hash == 本次 hash」才跳过；
       // 没有上次记录（旧 manifest / 中断后）时保守重渲，避免把旧画面当新画面。
       const prev = manifest.segments[s.id];
-      const got = probeFrames(outAbs);
-      // S8/G2-4：resume 跳过还要求上次 manifest 记录的旋钮 == 本次（旧记录无 knobs
-      // 字段按 'default' 处理）。否则用 --capture cdp 跑过的段会被 --capture canvas
-      // 命中跳过，把非确定字节当已渲好直接复用。
-      const knobsMatch = !prev || prev.knobs === undefined || prev.knobs === (knobsSuffix || 'default');
-      if (got === s.frames && prev && knobsMatch && (!s.hash || prev.hash === s.hash)) {
-        manifest.segments[s.id] = { status: 'skipped', frames: got, expected: s.frames, out: path.relative(root, outAbs).split(path.sep).join('/'), knobs: knobsSuffix || 'default', ...(s.hash ? { hash: s.hash } : {}) };
+      const p = probeVideo(outAbs, ffprobe);
+      const got = p?.frames ?? -1;
+      // Resume is a byte claim too.  Legacy records without knobs or sha256
+      // are misses, never wildcards.
+      const knobsMatch = !!prev && String(prev.knobs ?? 'default') === String(knobsSuffix || 'default');
+      const shaOk = !!prev?.sha256 && fs.existsSync(outAbs) && sha256File(outAbs) === prev.sha256;
+      const geometryOk = !!p && (!plan.meta?.width || p.width === Number(plan.meta.width))
+        && (!plan.meta?.height || p.height === Number(plan.meta.height))
+        && (!plan.meta?.fps || Math.abs(p.fps - Number(plan.meta.fps)) <= 1e-6);
+      if (got === s.frames && prev && knobsMatch && shaOk && geometryOk && (!s.hash || prev.hash === s.hash)) {
+        manifest.segments[s.id] = { status: 'skipped', frames: got, expected: s.frames, out: path.relative(root, outAbs).split(path.sep).join('/'), knobs: knobsSuffix || 'default', sha256: prev.sha256, ...(s.hash ? { hash: s.hash } : {}) };
         if (!quiet) console.log(`[${s.id}] resume hit (${got} frames, hash ${s.hash || '-'})`);
         saveManifest();
         results.push({ id: s.id, ok: true, skipped: true });
@@ -305,15 +319,16 @@ async function main() {
       const sec = Number(((performance.now() - started) / 1000).toFixed(1));
       const got = probeFrames(outAbs);
       if (got === s.frames) {
+        const cached = writeCache(s, outAbs, s.frames, sec, renderCapture);
         manifest.segments[s.id] = {
           status: 'done', frames: got, expected: s.frames, seconds: sec, attempts: attempt,
           out: path.relative(root, outAbs).split(path.sep).join('/'), ...(s.hash ? { hash: s.hash } : {}),
+          ...(cached?.sha256 ? { sha256: cached.sha256 } : {}),
           ...(renderUrl ? { renderUrl } : {}),
           knobs: knobsSuffix || 'default',
           ...(renderCapture ? { capture: renderCapture } : {}),
         };
         if (!quiet) console.log(`[${s.id}] ✓ ${s.frames} frames in ${sec}s (attempt ${attempt})`);
-        writeCache(s, outAbs, s.frames, sec);
         saveManifest();
         return { id: s.id, ok: true };
       }

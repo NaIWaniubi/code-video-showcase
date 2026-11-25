@@ -21,7 +21,7 @@ export const SPEC_VERSION = 1;
  * v2.3.5 → 2：页面开始消费 title/sub/brand/capsule 参数，默认画面文案变了，
  * 所有旧缓存段必须失效一次（一次性全量重渲，是有意为之）。
  */
-export const ENGINE_VERSION = 5; // v4.12/G4：flash 逐段取词/轮转 layout、big-card 时钟按 ?seconds 归一、bpm 进 URL+哈希、logo 字节进哈希、card/more/flash 补 brand 参数——逐帧像素与段哈希面同时变化，历史段缓存一律失效（有意为之，golden 需主线程重录）
+export const ENGINE_VERSION = 6; // v4.14/G14：renderArgs/字体字节/实际工具链进入缓存身份，缓存条目升级 v2（hash+knobs+MP4 sha+geometry），旧缓存与旧 resume 账一律保守失效
 
 const HEX = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
 

@@ -50,18 +50,20 @@ git push -u ship ship-main:main
 
 ## 6. 体积与 LFS 决策
 
-- demo=640×360/24fps/41s ≈ 2–6MB、目录 27×PNG ≈ 10MB 量级，**远低于 GitHub 单文件 100MB / 仓库软上限，不引入 Git LFS**（LFS 会污染 clone-by-agent 体验：`git clone` 即得全部证据是「可验证」叙事的一部分）。
-- 若未来上 1080p 母带 demo：放 GitHub Release **附件**（release asset），仓库内只留 360p + 证书 + `cvs verify` 复现说明。
+- demo=640×360/30fps/41s ≈ 0.6MB、目录 27×PNG ≈ 10MB 量级，**远低于 GitHub 单文件 100MB / 仓库软上限，不引入 Git LFS**（LFS 会污染 clone-by-agent 体验：`git clone` 即得全部证据是「可验证」叙事的一部分）。
+- 仓库内保留 360p + 证书 + `<base>.plan.json` + `<base>.manifest.json`，fresh clone 用 `cvs attest --verify` 可复核四层；若未来上 1080p 母带 demo，放 GitHub Release **附件**。
 
 ## 7. 发版检查单（照抄执行）
 
 ```
-[ ] test:all UNIT 全绿（46+套）
+[ ] test:all UNIT 全绿（52 套 / 656 断言，v4.14.0 实测）
 [ ] test:all --browser 绿（golden/frames/api/…；perf 允许 timing-warn 不许 correctness 红）
-[ ] e2e: mini-41s --strict 出片 + attest→verify 四层 match
+[ ] e2e: mini-41s --strict 出片 + attest→verify 四层证据（跨工具链允许 pass-with-note）
 [ ] theme-audit --strict exit 0（极性修复后摘除 render-smoke 的 continue-on-error）
-[ ] errors.mjs --check coverage 100% / version-sync 4 处一致
+[ ] errors.mjs --check coverage 100% / version-sync 顶层+metadata 一致
 [ ] CHANGELOG 新节 + KNOWN_RED 增删如实
+[ ] 每个 spec 用独立 render.outDir（并发构建共用目录会互相覆写 plan.json →
+    qa 报一堆「url provenance 内容错位」假红；compile 现在有 E_PLAN_MANIFEST_MISMATCH 兜底）
 [ ] tag + push fork/gitee(+ship) → CI 首跑读表 → release 自动同步
 [ ] 擂台文 docs/WHY-VERIFIABLE.md 数字与本版实测一致
 ```

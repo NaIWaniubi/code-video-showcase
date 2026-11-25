@@ -134,6 +134,29 @@ qa-text 像素层当场抓包（96 重叠/倒计时出画）。1080p 母带 + ff
 每页改完用 qa-text overlap/band + determinism 双跑回归；验收=任意 320×180~1920×1080 档 build strict 全绿。
 过渡纪律：ship-demo/README 一律「原生 1080p 母带 → 确定性下采样」，不直渲小横屏（已在 ship-demo.mjs 注释钉死）。
 
+### G14（2026-11-25 新立案，二轮缓存身份审计）同键不同内容假命中
+基线 v4.13.0。六路二轮审计中「确定性/缓存键」一路给出 16 finding（8 high），核心不是性能而是**缓存命中只信文件名与自报帧数**。
+- G14-1 `segment.renderArgs` 进入段哈希（`--vars/--tune/--capture/...` 可改像素，旧版完全不在 key）。
+- G14-2 字体身份改为实际 woff2 字节集合哈希并与 lock 校验；`build-fonts` 刷新同路径字节、清陈旧文件、重写 lock；doctor 同步验字节。
+- G14-3 工具链指纹使用实际 `FFMPEG_EXE/FFMPEG/FFPROBE` 与 Playwright/系统浏览器双候选，渲染器脚本字节摘要自动进指纹（不再靠手 bump `ENGINE_VERSION`）。
+- G14-4 缓存条目升级 v2：命中强制校验 `meta.hash + knobs + MP4 SHA-256 + ffprobe 尺寸/帧率/帧数`；旧条目保守重渲；resume 缺 knobs/sha 一律不跳过。
+- G14-5 `--root` 与 plan root 不一致禁用 cache/resume；页面字节变化直接 `E_PLAN_STALE`，要求重生成 plan；远程页不缓存。
+- G14-6 页面依赖按原始 Buffer 哈希（非法 UTF-8 不再碰撞）、补 srcset/poster/source、深度超限 fail closed。
+- **验收**：`test-cache-identity` 覆盖 vars 哈希、raw/png 键、二进制碰撞、字体同长度替换、真 MP4 四项校验；`test-workflows` 钉死 Node24 action/同款字体栈/apt 最小依赖/pipefail。
+
+### G15（2026-11-25 新立案，CI 首夜归因）镜像抽风与「证明链用错字体栈」
+- 新仓两条 render-smoke 的 cancelled 不是排队：日志显示 `apt-get install ffmpeg fonts-noto-cjk python3-numpy python3-scipy` 在 20 分钟墙内未完成（最后一包 61.2MB fonts-noto-cjk 01:47 才开始）。
+- render-smoke 旧版写占位 `shared/fonts.css` → 用系统字体，而产品用 `@fontsource` woff2；**证明确定性的 workflow 自己用了另一套字体栈**。
+- 修复：runner 自带 ffmpeg 时跳过 apt；缺失时 `--no-install-recommends`；render-smoke 删除系统字体/Python 依赖，改跑 `node scripts/build-fonts.mjs`；action 升 Node24 代；同 ref 并发取消旧 run。
+- **验收**：`test-workflows` 全部通过；新仓 render-smoke 必须再次产出 `out/smoke/final.mp4` 与 QA artifact。
+
+### G16（2026-11-25 新立案，v4.14.0 出片实战）像素文本闸的两类「合法 warn」与一类真缺陷
+v4.14.0 用 mini-41s 真渲 1080p 母带（1230 帧 / 23 段 / 四层证书 pass），QA 给 **21 pass · 1 warn · 1 advisory · 0 fail**；`--strict` 按设计把 warn 升级为 exit 13。三条都不是回归，但类型不同，必须分开记账：
+- **A 类（演示文案，已修）**：1s 大字卡上「科普视频？」这类回声字按行聚合需 2.63s，物理上读不完。修法=派生 spec 用 2 字卡词（`想做/科普`）与 4 字副标题，夹具零改动；闸不动。
+- **B 类（页面排版，已修）**：guofeng 竖排副题「宣纸 / 墨色 / 留白」末字「白」底边 991 > safe() 带顶 972。上一版只对主标题做上移且带 8% 屏高地板，长标题仍溢出。修法=主/副标题都改为「缩字号到整列放得进带上方」的自适应，而非移出画面或放宽安全带。
+- **C 类（KNOWN_GAP，保留）**：`r02-style` 3s 段副标题若超 ~14 字，按语速仍需 3.52s。这是**夹具文案密度**问题，不是排版错误；已在 demo 侧压到 4 字解决，正式项目由 `cvs lint` 的 dwell 预估提前拦（W 级）。
+- 纪律：`--strict` 的 exit 13 是正确行为；不得为了让 CI 变绿而把 dwell 降成 advisory。要绿就改文案或改排版。
+
 G1 ∥ G3 ∥ G5 可先行互不踩；G2 独立热区（render-segment/plan）由主线做；G4 依赖 G2 的哈希 allowlist 骨架；G8 严格在 G2 后；G7 依赖 G4（文案闭环）与 G2（哈希面）；G9 依赖 G1/G2/G3/G8 全绿；G11 的擂台文依赖 G9。
 冲突热区登记：`plan.mjs/spec.mjs/timeline-core.mjs`（G2→G4 串行）、`compile.mjs`（G6 独占）、`workflows/*`（G1 独占）。
 

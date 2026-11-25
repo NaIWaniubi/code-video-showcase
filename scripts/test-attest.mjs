@@ -278,6 +278,20 @@ if (!ffmpegOk()) {
     assert.equal(v2.status, 0);
     assert.equal(JSON.parse(v2.stdout).layers.plan.status, 'match');
   });
+
+  test('B7 分发包血缘自动发现：<mp4base>.manifest.json 无需 --manifest 也能复核 plan 层', () => {
+    const manPath = path.join(tmp, 'auto-manifest.json');
+    fs.writeFileSync(manPath, JSON.stringify({ version: 1, segments: {
+      '01-a': { status: 'done', frames: 10, expected: 10, hash: 'aaaaaaaaaaaaaaaa', out: 'out/01-a.mp4', knobs: 'default' },
+    } }));
+    fs.copyFileSync(manPath, path.join(tmp, 'film.manifest.json'));
+    const certPath = path.join(tmp, 'auto-cert.json');
+    const a = spawnSync(process.execPath, [path.join(ROOT, 'scripts/attest.mjs'), mp4Path(), '--manifest', manPath, '--out', certPath, '--json'], { cwd: ROOT, encoding: 'utf8' });
+    assert.equal(a.status, 0, `auto manifest attest 应绿：${a.stderr}`);
+    const v = spawnSync(process.execPath, [path.join(ROOT, 'scripts/attest.mjs'), mp4Path(), '--verify', certPath, '--json'], { cwd: ROOT, encoding: 'utf8' });
+    assert.equal(v.status, 0, `自动发现分发 manifest 应绿：${v.stdout}${v.stderr}`);
+    assert.equal(JSON.parse(v.stdout).layers.plan.status, 'match');
+  });
 }
 
 // ── C. 真渲闭环（Chrome，可选） ─────────────────────────────────────────────

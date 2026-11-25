@@ -27,11 +27,11 @@ test('cvs --version 与 package.json 一致', () => {
   assert.equal(String(r.stdout).trim(), pkgVersion);
 });
 
-test('SKILL.md frontmatter version 与 package.json 一致', () => {
+test('SKILL.md 顶层与 metadata.version 均与 package.json 一致', () => {
   const fm = fs.readFileSync(path.join(ROOT, 'SKILL.md'), 'utf8');
-  const m = fm.match(/^version:\s*(\S+)/m);
-  assert.ok(m, 'SKILL.md frontmatter 没有 version 字段');
-  assert.equal(m[1], pkgVersion);
+  const versions = [...fm.matchAll(/^\s*version:\s*(\S+)/gm)].map((m) => m[1]);
+  assert.ok(versions.length >= 2, 'SKILL.md frontmatter 应同时有顶层 version 与 metadata.version');
+  for (const v of versions) assert.equal(v, pkgVersion, `SKILL.md version 漂移：${v}`);
 });
 
 test('CHANGELOG 最新条目头与 package.json 一致', () => {

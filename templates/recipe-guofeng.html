@@ -73,19 +73,32 @@ const FAMILIES = Array.from(new Set([
 let L = null;
 
 function buildLayout() {
-  const short = Math.min(W, H);
-  const titleSize = typeSize('title', W, H);
-  probe('title', titleSize, safe(W, H));
-  const lineH = Math.round(titleSize * 1.28);
+  const probeTitle = typeSize('title', W, H);
+  probe('title', probeTitle, safe(W, H));
   const colX = portrait ? Math.round(W * 0.62) : Math.round(W * 0.70);
-  const sealSize = Math.round(titleSize * 1.05);
+  const colTopMin = Math.round(H * 0.08);
+  // G7 像素文本闸实战：长标题时竖排末字（mini-41s r06 的「白」）落进 safe()
+  // 字幕带（交付 SRT/VTT 落位区）。上一版整列上移有 8% 屏高地板，长标题时地板
+  // 生效、列照样溢出（实测末字底边 988 > 带顶 972）。正确修法是缩字号直到整列
+  // 能放进 [8% H, bandTop]，而不是移出画面或放宽安全带。
+  let titleSize = probeTitle;
+  let lineH = Math.round(titleSize * 1.28);
+  const fits = (size) => {
+    const lh = Math.round(size * 1.28);
+    const bandTop = Math.round(H * 0.9) - Math.round(size * 0.62);
+    const bottom = colTopMin + (TITLE.length - 1) * lh + size;
+    return bottom <= bandTop;
+  };
+  while (titleSize > 12 && !fits(titleSize)) {
+    titleSize -= 2;
+    lineH = Math.round(titleSize * 1.28);
+  }
   let colTop = Math.round(H * (portrait ? 0.14 : 0.16));
-  // G7 像素文本闸实战：长标题时竖排末字（mini-41s r06 的「白」）落进 safe() 字幕带
-  // （交付 SRT/VTT 落位区）。整列上移适配，8% 屏高封顶——构图语义不变，字不入带。
   const bandTop = Math.round(H * 0.9) - Math.round(titleSize * 0.62);
   if (colTop + (TITLE.length - 1) * lineH + titleSize / 2 > bandTop) {
-    colTop = Math.max(Math.round(H * 0.08), bandTop - (TITLE.length - 1) * lineH - Math.round(titleSize / 2));
+    colTop = Math.max(colTopMin, bandTop - (TITLE.length - 1) * lineH - Math.round(titleSize / 2));
   }
+  const sealSize = Math.round(titleSize * 1.05);
   // 印章落在末字左侧（落款位置），并夹在安全区内——之前放在列底会掉出画面。
   const lastCharY = colTop + (TITLE.length - 1) * lineH + titleSize / 2;
   const sealX = Math.round(colX - titleSize * 0.62 - sealSize);
@@ -95,14 +108,27 @@ function buildLayout() {
   )));
   const subSize = Math.max(13, Math.round(titleSize * 0.28));
   const subX = portrait ? Math.round(W * 0.30) : Math.round(W * 0.20);
-  const subTop = Math.round(H * (portrait ? 0.18 : 0.22));
-  return {
-    titleSize, lineH, colX, colTop, sealSize, sealX, sealY,
-    subSize, subX, subTop,
-    ruleX1: Math.round(pad * 1.2),
-    ruleX2: Math.round(colX - titleSize * 1.4),
-    ruleY: Math.round(H * 0.5),
-  };
+  let subTop = Math.round(H * (portrait ? 0.18 : 0.22));
+  // 副题也是竖排：4 字以上（如「宣纸 / 墨色 / 留白」的末字「白」）会垂到
+  // safe() 字幕带。G7 闸实测 y1=991 > 带顶 972。整列上移 + 必要时缩字号，
+  // 保证最后一行底边留在带上方。
+  {
+    const subBandTop = Math.round(H * 0.9);
+    let size = subSize;
+    const lastBottom = (s) => subTop + (SUB.length - 1) * Math.round(s * 1.5) + Math.round(s * 0.5);
+    while (size > 11 && lastBottom(size) > subBandTop) size -= 1;
+    const lh = Math.round(size * 1.5);
+    if (subTop + (SUB.length - 1) * lh + Math.round(size * 0.5) > subBandTop) {
+      subTop = Math.max(Math.round(H * 0.10), subBandTop - (SUB.length - 1) * lh - Math.round(size * 0.5));
+    }
+    return {
+      titleSize, lineH, colX, colTop, sealSize, sealX, sealY,
+      subSize: size, subX, subTop,
+      ruleX1: Math.round(pad * 1.2),
+      ruleX2: Math.round(colX - titleSize * 1.4),
+      ruleY: Math.round(H * 0.5),
+    };
+  }
 }
 
 /* ───────────────────────────── 预渲染：纸纹 + 云纹 ───────────────────────────── */

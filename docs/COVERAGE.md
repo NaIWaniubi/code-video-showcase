@@ -51,10 +51,10 @@ mood→BPM：`electronic 120 · restrained 90 · epic 100 · upbeat 128 · guofe
 
 ---
 
-## 2. 风格（20）
+## 2. 风格（27）
 
-13 个原有 + 6 个 v2.5 新增 + 收编此前未注册的 `kinetic`。每个风格映射到真实渲染页
-（`templates/recipe-*.html`），逐帧确定性、横竖屏真重排。
+25 个专属 `recipe-*.html`，另加 `cyber-pixel.html` 与 `segment.html` 两个映射页。每个风格映射到真实渲染页，
+逐帧确定性、横竖屏真重排；兼容矩阵为 17×27。
 
 | id | 名称 | 渲染页 | 档位 | 视觉特征 |
 |----|------|--------|------|----------|

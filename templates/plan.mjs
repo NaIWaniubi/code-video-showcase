@@ -13,10 +13,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
 import { buildPlan as buildLegacyPlan, concatList, formatPlan } from './timeline.mjs';
 import { normalizeSpec, validateSpec, specToTimeline, specDuration, SPEC_VERSION, ENGINE_VERSION } from './spec.mjs';
-import { browserCandidates } from './cdp.mjs';
+import { browserCandidates, resolveOnPath } from './cdp.mjs';
+import { renderIdentity } from './render-segment.mjs';
+import { fontSetIdentity } from '../scripts/lib/font-identity.mjs';
+
+const require = createRequire(import.meta.url);
 // G10/S3-3 seam gate 的数据面：入场向量语义是仓内既有定义，不新造账本——
 // MOTION_PROFILES[level].transition 是「入场转场」（motion-profile.mjs 字段注释），
 // transitionParams(name, 0) 给出该入场在 t=0 的初始位移 {x,y}（motion.js：位移随 t→1
@@ -51,9 +56,10 @@ function localRefs(text) {
     /<script[^>]+src=["']([^"']+)["']/gi,
     // R3-审计（RT-04 #2）：CSS `url()` 与 `<img src>` 以前不在引用面——页面里
     // background-image 指向的素材被换掉，路径不变 hash 不变，缓存命中出旧画面。
-    // 二进制按 utf8 读会得到稳定的乱码哈希，足以让缓存失效（不追求字节精确）。
     /url\(\s*['"]?([^'")\s]+)['"]?\)/g,
     /<img[^>]+src=["']([^"']+)["']/gi,
+    /<img[^>]+srcset=["']([^"']+)["']/gi,
+    /<(?:video|audio|source)[^>]+(?:src|poster)=["']([^"']+)["']/gi,
   ];
   const grab = (pats) => { const s = new Set(); for (const re of pats) for (const m of text.matchAll(re)) s.add(m[1]); return [...s]; };
   return { imports: grab(importish), resources: grab(resourceish) };
@@ -73,33 +79,42 @@ function localRefs(text) {
  * @param {string[]} [bare] 传入数组时收集 bare 模块说明符（S0-4 硬闸探测面）
  * @returns {string} 16 位 sha256；远程页面或缺失文件返回带前缀的标记
  */
-export function pageContentHash(root, pagePath, seen = new Set(), depth = 0, bare = null) {
+export function pageContentHash(root, pagePath, seen = new Set(), depth = 0, bare = null, cache = null) {
   const barePath = String(pagePath || '').split('?')[0].split('#')[0];
   if (!barePath) return 'none';
-  if (isAbsoluteUrl(barePath)) return `remote:${barePath}`;
+  if (isAbsoluteUrl(barePath)) return `remote-uncacheable:${barePath}`;
   const abs = path.resolve(root, barePath);
+  // `seen` is the current DFS path, not a global visited set: a diamond
+  // dependency must hash identically whether it is reached from one page or
+  // another, otherwise plan-time (cached) and render-time (fresh) disagree.
   if (seen.has(abs)) return 'cycle';
   seen.add(abs);
-  if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) return `missing:${barePath}`;
+  if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) { seen.delete(abs); return `missing:${barePath}`; }
+  if (cache && cache.has(abs)) { seen.delete(abs); return cache.get(abs); }
+  if (depth >= 64) {
+    const e = new Error(`E_PAGE_DEPTH: local dependency chain exceeds 64 levels at ${barePath}; simplify the page graph before rendering`);
+    e.code = 'E_PAGE_DEPTH';
+    throw e;
+  }
 
-  const text = fs.readFileSync(abs, 'utf8');
-  const own = crypto.createHash('sha256').update(text).digest('hex');
-  if (depth >= 4) return own.slice(0, 16);
+  // Hash raw bytes.  Decoding binary resources as UTF-8 collapses distinct
+  // invalid byte sequences to U+FFFD and used to let changed assets keep the
+  // same page hash.
+  const bytes = fs.readFileSync(abs);
+  const own = crypto.createHash('sha256').update(bytes).digest('hex');
+  const text = bytes.toString('utf8');
 
   const deps = [];
-  // 字体字形在 woff2 里，fonts.css 只是索引。localRefs 现在会抽 url()，若让
-  // fonts.css 走通用递归，1187 个 woff2 子集全部进哈希（实测每页 +5s、16 页
-  // 全链 >2min）。命中即早退：own + lock 指纹足以代表字体集合变更。
+  // fonts.css is an index over ~1187 woff2 subsets.  Hash the actual font byte
+  // set once per process (memoized by lock + stat signature) instead of either
+  // trusting the lock blindly or re-reading 30 MB for every page.
   const normRel = path.relative(root, abs).split(path.sep).join('/');
   if (normRel === 'shared/fonts.css') {
-    // R3 回归自检：fonts.css 是**索引**不是依赖图——localRefs 的 url() 会把它
-    // 的 1187 个 woff2 子集全部递归哈希（实测每页 +5s、16 页全链 >2min）。
-    // 命中即早退：own + lock 指纹足以代表字体集合变更。
-    const lockAbs = path.join(root, 'shared', 'fonts.lock.json');
-    if (fs.existsSync(lockAbs)) {
-      const lh = crypto.createHash('sha256').update(fs.readFileSync(lockAbs)).digest('hex').slice(0, 16);
-      return crypto.createHash('sha256').update(`${own}|shared/fonts.lock.json:${lh}`).digest('hex').slice(0, 16);
-    }
+    const fonts = fontSetIdentity(root, { allowSystemFonts: process.env.CVS_ALLOW_SYSTEM_FONTS === '1' });
+    const h = crypto.createHash('sha256').update(`${own}|fonts:${fonts.hash}`).digest('hex').slice(0, 16);
+    if (cache) cache.set(abs, h);
+    seen.delete(abs);
+    return h;
   }
   const { imports, resources } = localRefs(text);
   // S0-4 硬闸的探测面：bare 模块说明符（node_modules/CDN 包名）。data:/http/
@@ -121,38 +136,117 @@ export function pageContentHash(root, pagePath, seen = new Set(), depth = 0, bar
     if (ref.startsWith('/')) rel = ref.slice(1);
     else if (ROOT_PREFIXES.some((p) => ref.startsWith(p))) rel = ref;
     else rel = path.relative(root, path.resolve(path.dirname(abs), ref));
-    const h = pageContentHash(root, rel, seen, depth + 1, bare);
+    const h = pageContentHash(root, rel, seen, depth + 1, bare, cache);
     if (h && !h.startsWith('cycle')) deps.push(`${rel.replace(/\\/g, '/')}:${h}`);
   }
   deps.sort();
-  return crypto.createHash('sha256').update(`${own}|${deps.join('|')}`).digest('hex').slice(0, 16);
+  const out = crypto.createHash('sha256').update(`${own}|${deps.join('|')}`).digest('hex').slice(0, 16);
+  if (cache) cache.set(abs, out);
+  seen.delete(abs);
+  return out;
 }
 
-/** 工具链指纹：Node 主版本 + ffmpeg 一行版本 + 渲染浏览器版本。升级编码器后旧段缓存自然失效，
- *  不再把上一个 ffmpeg 的字节当「同内容」交付（R3-审计 RT-04 #4）。
- *  S0-2（内审 F2）：Chrome 一直是像素变量——golden.mjs 把它当位级可比前提
- *  （E_ENV_MISMATCH），但段缓存指纹不含它：浏览器自更新后 warm build 会把新旧
- *  光栅化像素混拼进同一部片子且报缓存命中。现在与 golden 同口径（browserCandidates
- *  探测链同源），浏览器版本进 payload。 */
+/** Resolve a command exactly as the renderer does (bare names via PATH). */
+function resolveExecutable(name) {
+  if (!name) return null;
+  const s = String(name);
+  return s.includes('/') || s.includes('\\') ? path.resolve(s) : (resolveOnPath(s) || s);
+}
+
+function executableVersion(exe, args = ['--version']) {
+  if (!exe) return 'missing';
+  try {
+    const r = spawnSync(exe, args, { encoding: 'utf8', timeout: 8000, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+    const line = (String((r && r.stdout) || '').trim().split('\n')[0] || path.basename(exe)).slice(0, 120);
+    return `${exe}@${line}`;
+  } catch { return `${exe}@unreadable`; }
+}
+
+/** Fast binary identity: path + size + mtime.  Updating Chrome/ffmpeg changes
+ *  this without spawning several multi-second `--version` processes per plan. */
+function executableIdentity(exe) {
+  if (!exe) return 'missing';
+  try {
+    const st = fs.statSync(exe);
+    return `${exe}:${st.size}:${Math.trunc(st.mtimeMs)}`;
+  } catch { return `${exe}:missing`; }
+}
+
+function playwrightExecutable() {
+  for (const pkg of ['playwright', 'playwright-core']) {
+    try {
+      const mod = require(pkg);
+      if (mod && mod.chromium && typeof mod.chromium.executablePath === 'function') {
+        return { pkg, exe: mod.chromium.executablePath() };
+      }
+    } catch { /* try next */ }
+  }
+  return null;
+}
+
+function pythonToolchain() {
+  const py = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
+  const version = executableVersion(resolveExecutable(py), ['--version']);
+  let numerics = 'no-numpy-scipy';
+  try {
+    const r = spawnSync(resolveExecutable(py), ['-c', 'import numpy,scipy; print(numpy.__version__, scipy.__version__)'], {
+      encoding: 'utf8', timeout: 8000, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true,
+    });
+    if (r.status === 0) numerics = String(r.stdout || '').trim().slice(0, 80);
+  } catch { /* keep default */ }
+  return `${version};numerics=${numerics}`;
+}
+
+const RENDER_IDENTITY_FILES = [
+  'templates/render-segment.mjs', 'templates/cdp.mjs', 'templates/concat-and-encode.sh',
+  'templates/synth_audio.py', 'templates/plan.mjs', 'templates/spec.mjs',
+];
+
+function rendererIdentity(root = process.cwd()) {
+  const h = crypto.createHash('sha256');
+  for (const rel of RENDER_IDENTITY_FILES) {
+    try { h.update(rel); h.update(fs.readFileSync(path.join(root, rel))); }
+    catch { h.update(rel); h.update('missing'); }
+  }
+  return h.digest('hex').slice(0, 16);
+}
+
+/** Toolchain identity used by both segment hashes and attestation.
+ *  Shape stays node<...>|ffmpeg<...>|browser<...> for attest.mjs compatibility;
+ *  subfields are semicolon-separated inside the ffmpeg/browser slots. */
 let buildFpCache = null;
 export function toolchainFingerprint() {
-  if (buildFpCache !== null) return buildFpCache;
-  let ffmpeg = 'no-ffmpeg';
-  try {
-    const r = spawnSync('ffmpeg', ['-version'], { encoding: 'utf8', timeout: 8000, stdio: ['ignore', 'pipe', 'ignore'] });
-    ffmpeg = String((r && r.stdout) || '').split('\n')[0].replace(/^ffmpeg version\s*/i, '').trim().slice(0, 40);
-  } catch { /* keep default */ }
-  let browser = 'no-browser';
-  try {
-    const exe = browserCandidates()[0];
-    if (exe) {
-      const r = spawnSync(exe, ['--version'], { encoding: 'utf8', timeout: 8000, stdio: ['ignore', 'pipe', 'ignore'] });
-      const line = (String((r && r.stdout) || '').trim().split('\n')[0] || path.basename(exe)).slice(0, 60);
-      browser = `${path.basename(exe)}@${line}`;
-    }
-  } catch { /* keep default */ }
-  buildFpCache = `node${process.versions.node}|ffmpeg${ffmpeg}|${browser}`;
-  return buildFpCache;
+  const renderer = rendererIdentity();
+  const envKey = JSON.stringify([
+    process.env.FFMPEG_EXE || '', process.env.FFMPEG || '', process.env.FFPROBE || '',
+    process.env.CHROME_EXE || '', process.env.PYTHON || '', browserCandidates().join('|'), renderer,
+  ]);
+  if (buildFpCache && buildFpCache.key === envKey) return buildFpCache.value;
+
+  const versionCache = new Map();
+  const ver = (exe) => {
+    if (!exe) return 'missing';
+    if (!versionCache.has(exe)) versionCache.set(exe, executableIdentity(exe));
+    return versionCache.get(exe);
+  };
+  const segFfmpeg = resolveExecutable(process.env.FFMPEG_EXE || 'ffmpeg');
+  const finalFfmpeg = resolveExecutable(process.env.FFMPEG || process.env.FFMPEG_EXE || 'ffmpeg');
+  const ffprobe = resolveExecutable(process.env.FFPROBE || 'ffprobe');
+  const ffmpeg = `seg=${ver(segFfmpeg)};final=${ver(finalFfmpeg)};probe=${ver(ffprobe)}`;
+
+  const configured = process.env.CHROME_EXE ? resolveExecutable(process.env.CHROME_EXE) : null;
+  const pw = playwrightExecutable();
+  const fallback = browserCandidates()[0] || null;
+  const browser = [
+    `configured=${ver(configured)}`,
+    `playwright=${pw ? `${pw.pkg}:${ver(pw.exe)}` : 'not-installed'}`,
+    `fallback=${ver(fallback)}`,
+    `renderer=${renderer}`,
+  ].join(';');
+
+  const value = `node${process.versions.node};python=${pythonToolchain()}|ffmpeg${ffmpeg}|${browser}`;
+  buildFpCache = { key: envKey, value };
+  return value;
 }
 
 /** 重算本地素材字节哈希。
@@ -225,7 +319,10 @@ export function segmentHash(segment, meta, spec, opts = {}) {
     kind: segment.kind,
     page: segment.page,
     // v2.3.5：页面及其依赖的内容哈希。没有 root（例如单测只调 hash）时留空。
-    pageHash: opts.root ? pageContentHash(opts.root, segment.page) : '',
+    pageHash: opts.root ? pageContentHash(opts.root, segment.page, new Set(), 0, null, opts.pageCache || null) : '',
+    // renderArgs are executable render options (--vars/--tune/--capture/...).
+    // They used to be passed to the renderer but omitted from the cache key.
+    render: renderIdentity(segment.renderArgs || [], opts.root ? { root: opts.root } : {}),
     startFrame: segment.startFrame,
     frames: segment.frames,
     // 分辨率/帧率直接决定像素（竖屏重排、t=i/fps 采样）。缺了它们，换画幅/帧率
@@ -294,8 +391,19 @@ export function seamDirectionIssues(plan) {
   return issues;
 }
 
-function assertPages(spec, root) {
+function assertPages(spec, root, pageCache = null) {
   const missing = [];
+  // fonts.css is only an index; verify the actual woff2 bytes against the lock
+  // before any segment can be cached or rendered.
+  if (fs.existsSync(path.join(root, 'shared', 'fonts.css'))) {
+    const fonts = fontSetIdentity(root, { allowSystemFonts: process.env.CVS_ALLOW_SYSTEM_FONTS === '1' });
+    if (!fonts.ok) {
+      missing.push({
+        code: 'E_FONT_SET_MISMATCH', path: 'shared/fonts', level: 'error',
+        message: `font bytes do not match fonts.lock.json (expected ${fonts.expected || '-'}, actual ${fonts.actual || '-'}, missing ${fonts.missing?.length || 0}); run node scripts/build-fonts.mjs or restore the locked bundle`,
+      });
+    }
+  }
   const pages = [
     ['opening.page', spec.opening.page],
     ...spec.rounds.flatMap((r, i) => [[`rounds[${i}].card.page`, r.card.page], [`rounds[${i}].style.page`, r.style.page]]),
@@ -330,7 +438,7 @@ function assertPages(spec, root) {
     if (scanned.has(p) || !fs.existsSync(path.resolve(root, p))) continue;
     scanned.add(p);
     const bare = [];
-    pageContentHash(root, p, new Set(), 0, bare);
+    pageContentHash(root, p, new Set(), 0, bare, pageCache);
     for (const b of bare) {
       missing.push({ code: 'E_PAGE_BARE', path: `page ${p}`, message: `bare module import escapes segmentHash (zero-dep invariant violated): ${b}`, level: 'error' });
     }
@@ -346,7 +454,8 @@ export function buildPlanFromSpec(input, opts = {}) {
   const spec = normalizeSpec(input);
   const root = path.resolve(opts.root || process.env.CVS_ROOT || process.cwd());
   const issues = validateSpec(spec);
-  if (opts.checkPages !== false) issues.push(...assertPages(spec, root));
+  const pageCache = new Map();
+  if (opts.checkPages !== false) issues.push(...assertPages(spec, root, pageCache));
   // R3（RT-04 #3）：素材字节哈希重算并入校验——声明与实测不符即 E_ASSET_HASH。
   const assetRes = resolveAssetHashes(spec, root);
   issues.push(...assetRes.issues);
@@ -407,10 +516,11 @@ export function buildPlanFromSpec(input, opts = {}) {
   for (const s of plan.segments) {
     // 页面哈希同时写进段对象，便于排查「hash 为什么变了」。
     if (plan.meta.blur) s.renderArgs = [...(s.renderArgs || []), '--motion-blur', plan.meta.blur];
-    s.pageHash = pageContentHash(root, s.page);
+    s.pageHash = pageContentHash(root, s.page, new Set(), 0, null, pageCache);
     s.hash = segmentHash(s, plan.meta, spec, {
       root,
       logoHash,
+      pageCache,
       assetHashes: (spec.assets || []).map((a) => assetRes.hashes.get(String(a.path)) || a.hash || a.sha256 || null),
     });
   }
@@ -463,7 +573,7 @@ function main() {
 
   if (args.check) {
     const spec = normalizeSpec(raw);
-    const issues = [...validateSpec(spec), ...assertPages(spec, root)];
+    const issues = [...validateSpec(spec), ...assertPages(spec, root, new Map())];
     // G10/S3-3：seam gate 只在 spec 无硬错时跑（有错则 timeline 构造可能抛，跳过即可）。
     if (!issues.some((i) => i.level === 'error')) {
       try {

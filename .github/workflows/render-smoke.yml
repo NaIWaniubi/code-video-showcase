@@ -5,6 +5,16 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+# A second push to the same ref supersedes the older run. Without this, the
+# release workflow (main + tag + mirror sync) starts several identical jobs and
+# burns free-runner quota before the newest tree can report.
+concurrency:
+  group: render-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   smoke:
     runs-on: ubuntu-24.04
@@ -14,25 +24,34 @@ jobs:
       FFMPEG: ffmpeg
       FFPROBE: ffprobe
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
 
-      - name: Install ffmpeg
+      # GitHub's Ubuntu image normally ships ffmpeg/ffprobe. The old workflow
+      # always ran apt-get and pulled a large Recommends tree; on a slow mirror
+      # that alone hit the 20-minute job timeout before any test ran.
+      - name: Ensure ffmpeg (preinstalled image or minimal fallback)
         run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg fonts-noto-cjk python3-numpy python3-scipy
+          set -o pipefail
+          if command -v ffmpeg >/dev/null 2>&1 && command -v ffprobe >/dev/null 2>&1; then
+            ffmpeg -version | sed -n '1p'
+          else
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
 
-      - name: Install npm deps (fonts only; Playwright is optional)
+      - name: Install npm deps (fontsource + Playwright core)
         run: npm ci --no-audit --no-fund
 
-      - name: Font placeholder (repo does not ship the 60 MB font set)
-        run: |
-          mkdir -p shared/fonts
-          printf '/* CI smoke: no bundled fonts; system Noto CJK is used. */\n' > shared/fonts.css
+      # Render the same @fontsource woff2 stack used by the authoring machine.
+      # The old placeholder + system fonts-noto-cjk made the determinism smoke
+      # test prove reproducibility of a different font stack.
+      - name: Build local fonts (same stack as product)
+        run: node scripts/build-fonts.mjs
 
       - name: Pure-module tests
         run: node scripts/test-core.mjs
@@ -72,7 +91,7 @@ jobs:
             --ref out/smoke/seg.mp4 --min-vmaf 90 \
             --json out/smoke/qa.json --contact out/smoke/contact.jpg
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: smoke-${{ github.sha }}

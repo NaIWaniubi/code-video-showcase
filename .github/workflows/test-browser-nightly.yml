@@ -13,15 +13,24 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
 
-      - name: Install ffmpeg
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg python3-numpy python3-scipy
+      - name: Ensure ffmpeg (image preinstalled, minimal fallback)
+        run: |
+          if command -v ffmpeg >/dev/null 2>&1 && command -v ffprobe >/dev/null 2>&1; then
+            ffmpeg -version | sed -n '1p'
+          else
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+
+      - name: Install python numerics (qa-audio.py)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends python3-numpy python3-scipy
 
       - name: Install Chrome
         # G1-5：旧版 `sudo apt install ./x.deb || sudo apt -f -y && sudo apt install x.deb`
@@ -64,7 +73,7 @@ jobs:
 
       - name: Upload report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: test-browser-report
           path: out/test-browser.json

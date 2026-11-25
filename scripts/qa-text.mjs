@@ -227,6 +227,24 @@ export function analyzeFrames({ plan, frames, contract = { pagesWithContract: 0,
   }
 
   // 2) 像素文本覆盖率（copy 全量上屏）
+  //
+  // v4.14.0 实测：全片抽样时 opening 页 Page.navigate 超时 → 该段 0 帧；
+  // 旧逻辑把「没采到」直接判成「从未上屏」，产出一条实为假阳的 FAIL
+  // （单段重跑 6/6 PASS，画面里文案确在）。缺样本 ≠ 内容缺陷——必须分开报：
+  //   · 该段确实采到了帧、文案仍找不到 → FAIL（真缺陷）
+  //   · 该段 0 采样（导航/脚本错误）→ WARN「未验证」，并指名段与错误
+  const sampledSegs = new Set((frames || []).map((f) => f.segId));
+  const segErrors = new Map();
+  for (const smp of contract.samples || []) {
+    if (smp.ok) continue;
+    if (!segErrors.has(smp.segId)) segErrors.set(smp.segId, String(smp.error || 'sample failed').slice(0, 120));
+  }
+  const unverifiedSegs = [...segErrors.keys()].filter((id) => !sampledSegs.has(id));
+  const isUnverifiedOrigin = (origin) => {
+    const m = /^(\S+) \?/.exec(String(origin || ''));
+    return m ? unverifiedSegs.includes(m[1]) : false;
+  };
+
   const expected = collectExpectedFromPlan(plan);
   if (!expected.length) {
     checks.push({ name: 'pixel text coverage', status: 'ADVISORY', detail: 'plan 无 copy/title/sub 等期望文案——覆盖率无从断言（非缺陷）' });
@@ -239,15 +257,24 @@ export function analyzeFrames({ plan, frames, contract = { pagesWithContract: 0,
       hay.push(normText((f.texts || []).map((r) => r.text).join('')));
     }
     const joinedHay = hay.join('\u0001');
-    const missing = expected.filter((e) => !joinedHay.includes(normText(e.value)));
+    const notFound = expected.filter((e) => !joinedHay.includes(normText(e.value)));
+    // 归属于「整段未采到」的文案，以及无归属（spec.copy.*）但存在未采样段时的文案，
+    // 都不能判成「没上屏」——只能记未验证。
+    const blocked = notFound.filter((e) => isUnverifiedOrigin(e.origin)
+      || (!/ \?/.test(String(e.origin || '')) && unverifiedSegs.length > 0));
+    const missing = notFound.filter((e) => !blocked.includes(e));
+    const unverifiedNote = blocked.length
+      ? `；${blocked.length} 条未验证（相关段 0 采样：${unverifiedSegs.map((id) => `${id}(${segErrors.get(id)})`).join(', ')}）`
+        + `—— 缺样本不等于未上屏，重跑该段或降低并发后再判`
+      : '';
     checks.push({
       name: 'pixel text coverage',
-      code: 'E_TEXTS_COPY_NOT_RENDERED',
-      status: missing.length ? 'FAIL' : 'PASS',
+      code: missing.length ? 'E_TEXTS_COPY_NOT_RENDERED' : (blocked.length ? 'W_TEXTS_COVERAGE_UNVERIFIED' : undefined),
+      status: missing.length ? 'FAIL' : (blocked.length ? 'WARN' : 'PASS'),
       detail: missing.length
         ? `${missing.length}/${expected.length} 条 plan 文案从未上屏：${missing.map((m) => `"${m.value}"(${m.origin})`).join('；')}` +
-          ` —— 「全绿但画面是内建标题」类（v2.9.0/v4.10.1 病根）`
-        : `${expected.length} 条 spec/round 文案全部在抽样帧像素文本中出现`,
+          ` —— 「全绿但画面是内建标题」类（v2.9.0/v4.10.1 病根）${unverifiedNote}`
+        : `${expected.length} 条 spec/round 文案全部在抽样帧像素文本中出现${unverifiedNote}`,
     });
 
     // 3) 占位兜底词（仅在期望文案存在时有意义；期望文案本就写了该词 → 视为作者意图）
@@ -439,7 +466,7 @@ export async function collectFrames({ root, width, height, plan, step = 0.25, ma
       }
     },
   );
-  return { frames, samples, contract: { pagesWithContract, pagesNaked }, evRecords };
+  return { frames, samples, contract: { pagesWithContract, pagesNaked, samples }, evRecords };
 }
 
 /** 契约单页探针（test-readability 的 B 组用；不判决，验契约形状与零污染）。 */

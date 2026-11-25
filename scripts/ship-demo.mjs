@@ -7,6 +7,9 @@
  *
  *   node scripts/ship-demo.mjs            # 渲 + 拷贝 + attest（--render 的语义即真跑）
  *   node scripts/ship-demo.mjs --dry      # 只算派生 spec 与落点，不渲
+ *   node scripts/ship-demo.mjs --from-existing
+ *                                         # 复用 out/mini-41s 已渲的 master.mp4，只做下采样+入库
+ *                                         # （本机负载高时先用 cvs build 单独出母带）
  *
  * 退出码 0/1（渲染失败/超体积预算时如实报，不产半成品冒充成功）。零依赖。
  */
@@ -20,11 +23,14 @@ const ROOT = path.resolve(HERE, '..');
 const dry = process.argv.includes('--dry');
 const SRC = 'fixtures/mini-41s/spec.json';
 const DERIVED = 'out/demo-360/spec.json';
-// 母带直接吃 out/mini-41s 的 1080p 段缓存（同 spec/画幅/fps → 全命中，秒级），
-// demo 是「母带 + 确定性下采样 + 证书」的派生物，不新烧一轮渲染。
-const OUTDIR = 'out/mini-41s';
+// 独立 outDir：demo 曾与 e2e 共用 out/mini-41s，两个进程交替覆写 plan.json，
+// QA 读到不同源的 plan → 13 条「url provenance 内容错位」假红（v4.14.0 实测）。
+// 演示产物必须在自己的目录里，不能借用别人的渲染树。
+const OUTDIR = 'out/demo-360';
 const DEST_MP4 = 'assets/demos/showcase-360.mp4';
 const DEST_CERT = 'assets/demos/showcase-360.attestation.json';
+const DEST_PLAN = 'assets/demos/showcase-360.plan.json';
+const DEST_MANIFEST = 'assets/demos/showcase-360.manifest.json';
 const MAX_BYTES = 8 * 1024 * 1024; // 预算：GitHub 单文件轻松档，免 LFS（见 docs/PUBLISH.md）
 
 const spec = JSON.parse(fs.readFileSync(path.join(ROOT, SRC), 'utf8'));
@@ -34,18 +40,29 @@ const spec = JSON.parse(fs.readFileSync(path.join(ROOT, SRC), 'utf8'));
 // 标题字号不随画幅缩放压进胶囊区）——小横屏排版是独立专项 GAPS G12，不在本刀
 // 用一半字号常量硬凑。下采样本身由 ffmpeg 完成，证书对**最终入库文件**出。
 spec.render = { ...spec.render, outDir: OUTDIR }; // format 原样（1080p30 = 缓存口径）
-// 演示文案适配（G7 dwell 闸实战）：夹具卡面 first/keyword 组合 + big-card 回声重绘
-// 后按行聚合超 8 码点、1s 拍卡读不完是真判据——demo 是门面片，不放宽闸、改文案。
-// 只动派生 spec，fixtures/mini-41s 共享夹具零改动（test-frames 等依赖原文案）。
-const cp4 = (t) => [...String(t ?? '').replace(/\s+/g, '')].slice(0, 4).join('');
-for (const r of spec.rounds || []) {
-  if (r.card) { r.card.first = cp4(r.card.first); r.card.keyword = cp4(r.card.keyword); }
+// 演示文案适配（G7 dwell 闸实战）：1s 大字卡要读得完，qa-text 的判据是
+// 行聚合后 max(1.8s, 语速+0.6s)。big-card 会把 first 与 keyword 叠成回声字，
+// 所以两块都必须短——4 码点实测仍需 2.63~3.07s。演示片用 2 字词（≈1.3s 读速），
+// 只动派生 spec，共享夹具零改动（test-frames 等依赖原文案）。
+const cp2 = (t) => [...String(t ?? '').replace(/\s+/g, '')].slice(0, 2).join('');
+const cardWords = [
+  ['想做', '科普'], ['想讲', '原理'], ['想做', '产品'],
+  ['想拍', '短片'], ['想做', '培训'], ['想拍', '国风'],
+];
+(spec.rounds || []).forEach((r, i) => {
+  if (r.card) {
+    const [f, k] = cardWords[i % cardWords.length];
+    r.card.first = f;
+    r.card.keyword = k;
+  }
   if (r.style && r.style.copy) {
     r.style.copy.title = [...String(r.style.copy.title || '')].slice(0, 6).join('');
-    r.style.copy.subtitle = cp4(r.style.copy.subtitle);
+    // 副标题在 3s 风格段里要读得完（qa-text 判据 ≈3.52s@3s），原夹具的
+    // “数字滚动 / 条形冲刺” 这类 12 字串超时；演示片压到 4 字，语义保留。
+    r.style.copy.subtitle = [...String(r.style.copy.subtitle || '').replace(/\s*\/\s*/g, '/')].slice(0, 4).join('');
   }
-}
-if (spec.moreCard) { spec.moreCard.first = cp4(spec.moreCard.first); spec.moreCard.keyword = cp4(spec.moreCard.keyword); }
+});
+if (spec.moreCard) { spec.moreCard.first = '还有'; spec.moreCard.keyword = '更多'; }
 // flash 段补词（同一像素闸抓到：不给 words 时 big-card 回落内建「想做/科普视频？」
 // ——S9 病根被 qa-text 当场点名，正证闸有效）。演示片给四个真词。
 if (spec.flash && !(spec.flash.words && spec.flash.words.length)) {
@@ -63,8 +80,11 @@ function run(args, label) {
   return out;
 }
 
-console.log('[ship-demo] building (this renders for real)...');
-run(['bin/cvs.mjs', 'build', DERIVED, '--root', '.', '--strict', '--concurrency', '2'], 'build');
+const fromExisting = process.argv.includes('--from-existing');
+console.log(fromExisting
+  ? `[ship-demo] --from-existing: reuse ${OUTDIR}/master.mp4 (skip build)`
+  : '[ship-demo] building (this renders for real)...');
+if (!fromExisting) run(['bin/cvs.mjs', 'build', DERIVED, '--root', '.', '--strict', '--concurrency', '2'], 'build');
 const master = path.join(ROOT, OUTDIR, 'master.mp4');
 if (!fs.existsSync(master)) { console.error('[ship-demo] master.mp4 missing after build'); process.exit(1); }
 
@@ -85,6 +105,10 @@ if (bytes > MAX_BYTES) {
 
 fs.mkdirSync(path.join(ROOT, 'assets', 'demos'), { recursive: true });
 fs.copyFileSync(small, path.join(ROOT, DEST_MP4));
+// Ship the lineage too.  Without these two small JSON files a fresh clone can
+// verify container/frames but the plan layer is unavailable — not "four layers".
+fs.copyFileSync(path.join(ROOT, OUTDIR, 'plan.json'), path.join(ROOT, DEST_PLAN));
+fs.copyFileSync(path.join(ROOT, OUTDIR, 'render-manifest.json'), path.join(ROOT, DEST_MANIFEST));
 // 证书对**入库文件**出（clone 后即可 cvs attest --verify 闭环）；plan/manifest 层
 // 保留母版血缘（同源 plan、段哈希、ENGINE_VERSION），meta 记派生命令。
 run(['bin/cvs.mjs', 'attest', path.relative(ROOT, DEST_MP4).split(path.sep).join('/'),
@@ -96,4 +120,4 @@ cert.mp4 = DEST_MP4;
 cert.meta = cert.meta || {};
 cert.meta.demoNote = '41s fixture rendered at 1920x1080 then deterministic bicubic downscale (ffmpeg scale=640:360, x264 crf28 threads=1 bitexact-style params); layers.plan preserves master lineage. Rebuild: node scripts/ship-demo.mjs';
 fs.writeFileSync(path.join(ROOT, DEST_CERT), JSON.stringify(cert, null, 2));
-console.log(`[ship-demo] wrote ${DEST_MP4} (${(bytes / 1048576).toFixed(2)} MB) + ${DEST_CERT} (digest ${(cert.digest || '').slice(0, 12)}…)`);
+console.log(`[ship-demo] wrote ${DEST_MP4} (${(bytes / 1048576).toFixed(2)} MB) + ${DEST_CERT} + ${DEST_PLAN} + ${DEST_MANIFEST} (digest ${(cert.digest || '').slice(0, 12)}…)`);

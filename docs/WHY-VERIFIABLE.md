@@ -26,31 +26,31 @@
 
 **没有这一段，第 3 节的证书就是空口白话。** 竞品若认真做审计，大概率也会挖出同族问题——区别只是他们还没人公开挖。
 
-## 3. 我们出示的东西：`cvs attest` / `cvs verify`
+## 3. 我们出示的东西：`cvs attest --verify`
 
 ```
 cvs build spec.json --strict          → QA 全闸（帧数/色彩标签/响度/TruePeek/WCAG flash-rate/冻结帧…）
 cvs attest out/master.mp4             → attestation.json：四层证据分开封存
-    container  = sha256(成片字节)
-    frames     = framemd5 逐帧摘要聚合（丢容器耦合项，1230/1230 帧）+ 首漂移帧定位
-    toolchain  = node|ffmpeg|浏览器 指纹（复用段缓存同款 toolchainFingerprint）
-    plan       = 23 段 segmentHash + ENGINE_VERSION 绑定
+    container  = { sha256, bytes }
+    frames     = { algorithm, count, digest, perFrame }（framemd5 逐帧摘要聚合；首漂移帧在 verify 报告）
+    toolchain  = { fingerprint, node, ffmpeg, browser }（复用段缓存同款 toolchainFingerprint）
+    plan       = { planVersion, engineVersion, toolEngineVersion, segments, statuses }；段记录为 { id, hash, frames }
     digest     = 四层规范化 JSON 的 sha256 —— 生成时间/路径不进 digest，故跨机可重算可比
-cvs verify out/master.mp4 --verify attestation.json
+cvs attest out/master.mp4 --verify attestation.json
     verdict ∈ { pass, pass-with-note(容器异帧同=mux 抖动), fail(帧层异/段绑定断裂) }，exit 码进 CI
 ```
 
 三条与话术的本质区别：
-- **离线复核**：第二台机器不需要构建能力，只要 ffmpeg + 这份证书。
+- **离线复核**：第二台机器不需要构建能力，只需 Node + ffmpeg + 证书，以及同目录下自动发现的 `<mp4base>.plan.json` / `<mp4base>.manifest.json`（或显式 `--plan` / `--manifest`）。缺血缘文件时 plan 层会如实显示 `unavailable`，不会伪装成通过。
 - **分层归因**：不同在哪一层说得出口（mux？编码器？像素？），而不是笼统"不一致"。
 - **闸进交付链**：taste/qa 已接 `ship`，verify 可进 CI——不是给人看的规则文档，是带退出码的判决。
 
 ## 4. 实测证据（本机，全部可复跑）
 
 - 幂等：`determinism-check --video --runs 3`（640×360 cyber-neon，当年漂移复现配置）→ 容器+帧层逐字节同。
-- 全链：mini-41s `--strict` e2e → QA 18 PASS/0 FAIL → attest `digest=40dcac32…` → verify 四层全 match。
+- 全链：mini-41s `--strict` e2e → QA 21 PASS/0 FAIL → 旗舰 demo 入库；fresh-clone `cvs attest --verify` 对 1230 帧/23 段血缘复跑 → container/frames/plan match、toolchain differ、`verdict=pass-with-note`（exit 0）。
 - 负例（防自证）：篡改 attestation 帧摘要 / 重编码像素变体 → verify 必红且指认到层与帧号（`test-attest` B4/C 组固化）。
-- 回归网：UNIT 46 套 / 611 断言 / 0 红；golden 位级基线 12 静帧每次 CI 对账。
+- 回归网：UNIT 全套由 `scripts/test-all.mjs --json` 机器汇总；golden 位级基线 4 projects × 3 frames = 12 静帧每次 CI 对账。
 
 ## 5. 我们不强辩什么（边界即信用）
 
@@ -62,7 +62,7 @@ cvs verify out/master.mp4 --verify attestation.json
 
 ```bash
 git clone <canonical-repo> && cd code-video-showcase
-npm run test:all -- --json            # 46 套 611 断言
+npm run test:all -- --json            # UNIT 全套机器汇总
 node scripts/determinism-check.mjs --video --runs 3 --width 640 --height 360 --fps 24 \
      --page "templates/segment.html?theme=cyber-neon" --duration 2
 node bin/cvs.mjs build fixtures/mini-41s/spec.json --platform douyin --strict

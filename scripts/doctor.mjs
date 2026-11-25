@@ -19,6 +19,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { browserCandidates } from '../templates/cdp.mjs';
+import { fontSetIdentity } from './lib/font-identity.mjs';
 
 const CLI_VERSION = (() => {
   try { return JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version; }
@@ -162,20 +163,15 @@ for (const [name, p, required, code] of [
   }
 }
 try {
-  // 字体锁（v2.4 / P1-07）：字体集合必须是可验证的固定集合，而不是「装了哪些算哪些」。
-  const lockPath = path.join(root, 'shared', 'fonts.lock.json');
-  let lock = null;
-  try { lock = JSON.parse(fs.readFileSync(lockPath, 'utf8')); } catch { /* missing/broken */ }
-  const fontDir = path.join(root, 'shared', 'fonts');
-  const actual = fs.existsSync(fontDir)
-    ? fs.readdirSync(fontDir).filter((f) => /\.(woff2?|ttf|otf)$/i.test(f)).length
-    : 0;
-  const countOk = !lock || !actual || Number(lock.count) === actual;
-  add('assets', 'shared/fonts.lock.json', !!lock && countOk, lock
-    ? `${lock.count} files, set ${String(lock.setSha256 || '').slice(0, 12)}${countOk ? '' : ` (on disk: ${actual})`}`
-    : 'missing', !allowSystemFonts, {
+  // Verify the actual woff2 bytes, not merely the file count.  A same-path
+  // replacement used to pass doctor and then hit an old glyph cache.
+  const fonts = fontSetIdentity(root, { allowSystemFonts });
+  add('assets', 'shared/fonts.lock.json', fonts.ok, fonts.system
+    ? `system fonts (${fonts.hash})`
+    : `${fonts.count} files, set ${String(fonts.actual || '').slice(0, 12)}${fonts.ok ? '' : ` (expected ${String(fonts.expected || '').slice(0, 12)}, missing ${fonts.missing?.length || 0})`}`,
+  !allowSystemFonts, {
     code: 'E_NO_FONT_LOCK',
-    fix: 'node scripts/bundle-fonts.mjs --lock-only',
+    fix: 'node scripts/build-fonts.mjs',
   });
 } catch { /* best effort */ }
 try {

@@ -366,6 +366,18 @@
       "meaning": "页面（或其递归依赖）import 了 bare 模块说明符（node_modules/CDN 包名）。它不进 segmentHash：库一升级缓存就命中旧画面且 build 报成功——正是 plan.mjs 注释点名要防的假绿。CVS 是零依赖产品，第三方渲染库必须自实现或走页面内联脚本",
       "action": "把该 import 换成仓内相对路径（./、templates/、shared/、assets/、content/）或内联实现；确需外部库时写进 docs/DECISIONS.md 并经 --allow-remote-pages 之外的显式评审"
     },
+    "E_PAGE_DEPTH": {
+      "phase": "plan",
+      "exit": 10,
+      "meaning": "页面本地依赖链超过 64 层；继续静默截断会让深层依赖变化不进入缓存键",
+      "action": "拆分页面依赖图或减少嵌套 import；不要用动态加载绕过内容寻址"
+    },
+    "E_FONT_SET_MISMATCH": {
+      "phase": "plan",
+      "exit": 10,
+      "meaning": "shared/fonts 的实际 woff2 字节集合与 fonts.lock.json 不一致（同路径换字、缺字、陈旧文件都会失配）",
+      "action": "运行 npm ci && node scripts/build-fonts.mjs，或恢复与 lock 匹配的字体包"
+    },
     "E_BRAND_MISSING": {
       "phase": "spec",
       "exit": 10,
@@ -1003,6 +1015,24 @@
       "exit": 2,
       "meaning": "qa-audio 的 --plan 是合法 JSON 但缺 audio.bpm/cues（旧行为直接 KeyError 崩溃，脚本无法路由）",
       "action": "重新跑 `cvs plan` 生成完整 plan；残缺 plan 下 cue/tempo/HF 门禁无法执行"
+    },
+    "E_PLAN_STALE": {
+      "phase": "render",
+      "exit": 10,
+      "meaning": "plan 生成后页面/字体字节已变化；继续渲染会把新像素写进旧段哈希，污染缓存与证书",
+      "action": "重新运行 cvs plan/build 生成新 plan；不要手工复用旧 plan.json"
+    },
+    "E_PLAN_MANIFEST_MISMATCH": {
+      "phase": "render",
+      "exit": 11,
+      "meaning": "render-manifest.json 与本次 plan 的段哈希不同源（多个构建共用同一 outDir 时互相覆写 plan.json）",
+      "action": "为每个 spec/构建使用独立的 render.outDir；或用 --no-resume 重渲该目录"
+    },
+    "W_TEXTS_COVERAGE_UNVERIFIED": {
+      "phase": "qa",
+      "exit": 0,
+      "meaning": "部分段 0 采样（页面导航超时等），相关文案的「是否上屏」无法判定；缺样本不等于未上屏",
+      "action": "重跑该段或降低并发；--strict 下该 WARN 会拦"
     },
     "E_REF_VIDEO_UNREADABLE": {
       "phase": "ingest",

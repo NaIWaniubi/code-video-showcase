@@ -4,7 +4,7 @@
 
 An Agent Skill for producing 30–90 s "style showcase" films: an 8 s opening, eleven style segments with 1 s big cards between them, an eight-flash montage, and a cinematic ending — all reproducible frame by frame.
 
-> **中文简介**：这是一个「用代码做视频」的 Agent Skill：画面用 HTML/Canvas/SVG/Three.js 逐帧渲染，配乐用 Python（numpy/scipy）合成，最后由 FFmpeg 合成 30–90 秒的卡点风格展示片，全程不调用任何视频、图像或音乐生成模型。仓库里包含剪辑结构公式、17 套主题、20 种风格配方、24 个垂直领域、26 个确定性效果、35 种段间转场、大字卡系统、120 BPM 配乐方案、零依赖 CDP/Playwright 渲染管线、视频/音频质检和可运行模板。完整覆盖矩阵见 `docs/COVERAGE.md`，完整中文说明见 [中文](#中文)。
+> **中文简介**：这是一个「用代码做视频」的 Agent Skill：画面用 HTML/Canvas/SVG/Three.js 逐帧渲染，配乐用 Python（numpy/scipy）合成，最后由 FFmpeg 合成 30–90 秒的卡点风格展示片，全程不调用任何视频、图像或音乐生成模型。仓库里包含剪辑结构公式、17 套主题、27 种风格配方、24 个垂直领域、26 个确定性效果、35 种段间转场、大字卡系统、120 BPM 配乐方案、零依赖 CDP/Playwright 渲染管线、视频/音频质检和可运行模板。完整覆盖矩阵见 `docs/COVERAGE.md`，完整中文说明见 [中文](#中文)。
 
 > **一键安装 / Install in one sentence**
 >
@@ -27,7 +27,7 @@ An Agent Skill for producing 30–90 s "style showcase" films: an 8 s opening, e
 - **预览帧 == 成片帧的位级硬证据（v4.1）**：frames 服务端取帧可连入与 live iframe 同一浏览器进程（同 URL、同光栅化），测试实测 meanDiff=0；根因修复为预览路径保留页面查询参数（theme/layout 等不再被渲染器剥掉）。
 - **编辑历史可重做 + CLI 建议层（v4.2）**：帧工作台撤销/重做全往返（Ctrl+Shift+Z / Ctrl+Y，指针式历史链）；`cvs edit <spec> --suggest` 打印建议切点表（与 `/frames/api/suggestions` 同口径，`--json` 出 suggestions 数组）。
 - **剪辑闭环索引安全（v4.3）**：帧工作台导出的段表补丁此前按段索引落 rounds（静默错轮）——现按 roundId 定位 + id 对齐校验，文案编辑安全编译回成片，结构改动如实提示走 `cvs edit`。
-- **任意 agent 一行接入（v4.4，MCP stdio）**：`npm run mcp` 暴露 13 个工具（new/lint/plan/build/edit/suggest/qa/image/ship/demo/health/taste/caption），Claude Desktop / Cursor / Claude Code / ZCode 配一行 command 即用；写盘工具默认 dry-run。详见 [mcp/README.md](mcp/README.md)。
+- **任意 agent 一行接入（v4.4，MCP stdio）**：`npm run mcp` 暴露 15 个工具（new/lint/plan/build/edit/suggest/qa/diff/image/ship/demo/health/taste/caption/attest），Claude Desktop / Cursor / Claude Code / ZCode 配一行 command 即用；写盘工具默认 dry-run。详见 [mcp/README.md](mcp/README.md)。
 - **复刻度量（v4.6，对标 openfilm/skill-replicate）**：`cvs ref video 参考片.mp4 --compare 复刻片.mp4` 输出切点对齐（带帧偏移）、节奏相似度、帧级色彩与色板距离、总体判定——agent 拿到的不是「像不像」的直觉而是可复核的分数；实测同源母版对派生件 verdict=match。
 - **OpenFilm IR 互通（v4.7）**：`cvs film <spec>` 导出 OpenFilm SPEC 的 film.html 时间线（sections/tracks + #t 同口径），附 overrides 非破坏编辑层与 locked/hidden 轨道语义，手改可汇总回 spec patch 再编译——与 OpenFilm 生态双向互通；
 - **主观质量评分（v4.7，evals 思想）**：`cvs score <video>` 出五维证据清单（运动/色彩/节奏/同步/叙事）与 A–D 等级，把「好不好」变成可复核分数。
@@ -39,7 +39,7 @@ An Agent Skill for producing 30–90 s "style showcase" films: an 8 s opening, e
 - **交付打包与发布门禁**： v3.7：`ship --check` 打包前双闸质检、`cvs health` 一键全身体检、参考反推 top-3 主题可点切换。`cvs ship <spec>` 把 spec+成片+字幕+清单+自生成 README 打成开箱即用 zip（竞赛「作品四件套」同形，缺成片如实退 13）；`cvs qa` 视频+音频双闸一次跑完；doctor 告知 VP9/MP3lame/Opus/subtitles 编码器是否就位；`npm run gate` 发布前四项一键全查。；向导向可拖入参考片一键套用主题/BPM/时长；golden 位级基线含 demo-skeleton。 v3.8：ship --check 质检报告随包入库、build --ref-patch 直接套用反推结论、health 五项全查。
 - **旁白声道**：spec 里给文案行，编译时自动语音合成（piper 优先）+ sidechain 闪避混音 + 词级时间戳，配音不再需要外部 DAW。
 - **程序化生成画面引擎**：种子化流场群游 / 轨道环系 / 脉冲波 / 弹跳字——全部 (t, seed) 纯函数，逐帧确定性不破例。
-- **第 21 画风 `generative`**：已注册为正式配方页（recipe-generative.html），向导可选、combos 矩阵 17×21 同步。
+- **画风矩阵已扩到 27 种**：25 个专属 `recipe-*.html`，另加 `cyber-pixel.html` 与 `segment.html` 两个映射页；向导可选、combos 矩阵 17×27 同步。
 - **派生导出格式**：`--platform webm|gif|mp3` 直接转码入交付清单。
 
 **Changelog / 更新历史**：[CHANGELOG.md](CHANGELOG.md) · [GitHub Releases](https://github.com/NaIWaniubi/cvs-verifiable-video/releases)
@@ -102,7 +102,7 @@ segment. Error codes live in `schema/errors.json` and are documented in
 
 **Motion profiles** (`templates/motion-profile.mjs`) — `look.motion` picks one of `calm` / `standard` / `dynamic` / `maximal`; omit it and the compiler derives one from *video type × art style* (cyber-pixel → `maximal`, launch/minimal/ink-wash → `calm`, knowledge → `standard`). The level travels to every page as `?mp=<level>` and scales the transition, easing, stagger, impact, shake, flash, push and the grain/scanline/paper texture layers. `standard` reproduces the pre-v2.3 output **byte for byte**, so existing projects are unchanged.
 
-**Style → page** (`templates/style-pages.mjs`) — the single source of truth for "which page renders this art style". Each of the 21 styles maps to a real page (`cyber-pixel` → `templates/cyber-pixel.html`, `guofeng` → `templates/recipe-guofeng.html`, …); `?recipe=` is now only an in-page hint, not what selects the page. Generators (`scripts/nl2spec.mjs`, `app/wizard/`) read this table, and an unknown style falls back to the generic scene page rather than the placeholder skeleton. Before v2.3.1 every style silently rendered the placeholder (audit finding F1).
+**Style → page** (`templates/style-pages.mjs`) — the single source of truth for "which page renders this art style". Each of the 27 styles maps to a real page (`cyber-pixel` → `templates/cyber-pixel.html`, `guofeng` → `templates/recipe-guofeng.html`, …); `?recipe=` is now only an in-page hint, not what selects the page. Generators (`scripts/nl2spec.mjs`, `app/wizard/`) read this table, and an unknown style falls back to the generic scene page rather than the placeholder skeleton. Before v2.3.1 every style silently rendered the placeholder (audit finding F1).
 
 **Accent override** — `look.accentOverride` (brand colour from `cvs brand apply`, or the contrast-safe colour from `content/combos.json` `_meta.accentFix`) is expanded by the plan into `?accent=/#…&accentInk=/#…&accentSoft=/#…` on **every** segment URL, and `themeFromURL()` applies it via `accentOverride()`. Without an override no parameter is added, so existing films are byte-identical. Before v2.3.1 no page ever received the override: brand colours never appeared in the video, and `accentFix` only silenced the linter (audit finding F3). It is part of `segmentHash`, so changing a brand colour always re-renders.
 
@@ -141,7 +141,7 @@ segment. Error codes live in `schema/errors.json` and are documented in
 ```bash
 npm run test:all        # pure-Node suites (spec, script, assets, variants, reflow, ref, brand, ingest)
 npm run test:browser    # canvas contract, wizard reference, 9:16 reflow, recipes, cyber-pixel determinism
-npm run golden          # 3 projects × 3 frames, byte-exact still hashes (fixtures/golden/manifest.json)
+npm run golden          # 4 projects × 3 frames, byte-exact still hashes (fixtures/golden/manifest.json)
 npm run test:perf       # cold vs cached compile wall-time gate
 npm run brand -- check --spec project.spec.json --brand content/brands/tech-dark.json
 ```
@@ -165,7 +165,7 @@ Before the batch worker (one process + one browser per segment) the same cold co
 
 ## Preview
 
-**Ship-ready demo with receipts**: [`assets/demos/showcase-360.mp4`](assets/demos/showcase-360.mp4) — the 41 s fixture rendered at 640×360 by this exact toolchain, shipped together with its attestation [`showcase-360.attestation.json`](assets/demos/showcase-360.attestation.json) (container sha256 + 984-frame framemd5 digest + toolchain fingerprint + 23-segment plan binding). Verify it yourself with one command: `cvs attest assets/demos/showcase-360.mp4 --verify assets/demos/showcase-360.attestation.json`.
+**Ship-ready demo with receipts**: [`assets/demos/showcase-360.mp4`](assets/demos/showcase-360.mp4) — the 41 s fixture rendered at 640×360 by this exact toolchain, shipped together with its attestation [`showcase-360.attestation.json`](assets/demos/showcase-360.attestation.json), [`showcase-360.plan.json`](assets/demos/showcase-360.plan.json) and [`showcase-360.manifest.json`](assets/demos/showcase-360.manifest.json) (container sha256 + 1230-frame framemd5 digest + toolchain fingerprint + 23-segment plan binding). Verify it yourself with one command: `cvs attest assets/demos/showcase-360.mp4 --verify assets/demos/showcase-360.attestation.json`. On a different toolchain the expected result is `pass-with-note`: container/frames/plan match, toolchain is reported as different.
 
 **All 27 style doctrines as one glanceable grid**: open [`assets/catalog.html`](assets/catalog.html) — one representative frame per style plus its colour/type/motion/sound notes and a copy-paste preview command. Regenerate with `node scripts/make-catalog.mjs`.
 
@@ -328,10 +328,10 @@ Pick a theme through the query string. Both templates read it with `themeFromURL
 
 ```bash
 # style segment (relative --page keeps ?theme=; the renderer appends seg/t0/speed/dur)
-node render-segment.mjs --page /segments/01.html?theme=aqua-morandi --out out/01.mp4 --duration 3
+node templates/render-segment.mjs --page templates/segment.html?theme=aqua-morandi --out out/01.mp4 --duration 3
 
 # big-card stills
-node render-segment.mjs --page /big-card.html?theme=graphite-signal --still 0.5,1.0 --outdir out/stills
+node templates/render-segment.mjs --page templates/big-card.html?theme=graphite-signal --still 0.5,1.0 --outdir out/stills
 ```
 
 Theme choice is an intake decision, not a rendering tweak: collect the brief with `references/intake.md` (at most two rounds, lock the theme, write `brief.json`), then read the full spec in `references/themes.md`. Audit every palette change with `node scripts/theme-audit.mjs --strict` — all seventeen themes pass WCAG today. For a real brand colour use `accentOverride(themeRef, input)` in `themes.js` and store the returned `override` in `brief.json`; do not invent an eighteenth theme.
@@ -466,8 +466,8 @@ Once installed, the skill auto-triggers on prompts such as 卡点视频 / 风格
 
 | Component | Requirement | Why |
 |---|---|---|
-| Node.js | ≥ 20 (24 recommended; raw CDP needs the global `WebSocket`, Node ≥ 22) | renderer + raw-CDP driver |
-| npm packages | **none required**; `playwright`/`playwright-core` optional | fallback driver; system Chrome/Edge is enough |
+| Node.js | ≥ 22 (24 recommended; raw CDP needs the global `WebSocket`) | renderer + raw-CDP driver |
+| npm packages | `npm ci` required for the 7 `@fontsource` families and `playwright-core`; raw CDP can fall back to system Chrome/Edge | local fonts + browser automation |
 | Browser | Chrome, Edge or Chromium (Playwright bundled also works) | frame capture; WebGL via SwiftShader args |
 | FFmpeg + ffprobe | libx264, AAC, `loudnorm`, `blackdetect`/`freezedetect`/`silencedetect`; `libvmaf` optional | encode, concat, loudness, QA, contact sheets |
 | Python | ≥ 3.10 with numpy + scipy (matplotlib optional) | soundtrack synthesis, audio QA, spectrogram |
@@ -497,7 +497,7 @@ code-video-showcase/
 │  ├─ intake.md                      # pre-flight brief intake + theme lock (brief.json)
 │  ├─ original-brief.txt             # the original 61 s brief — copy and rebrand
 │  ├─ reference-film-analysis.md     # measured breakdown of the reference (cuts/frames/audio)
-│  ├─ style-recipes.md               # 21 styles: art direction + technique + sound
+│  ├─ style-recipes.md               # 27 styles: art direction + technique + sound
 │  ├─ themes.md                      # 17 themes: palettes, materials, HUD, cardColors, QA
 │  ├─ big-card-and-typography.md     # 4 card layouts, type scale, slam parameters
 │  ├─ audio-recipes.md               # 120 BPM arrangement, synthesis formulas, mix chain
@@ -587,7 +587,7 @@ Credits and provenance:
 - **Original prompt credit:** the seed prompt behind this skill came from the creator **Mixx.ftr**; the templates, theme system, preview tooling, render pipeline and QA checklist in this repository are an independent engineering extension built on top of it.
 - The production brief that this skill operationalizes is included verbatim as `references/original-brief.txt`.
 - No third-party code or media assets are bundled. All artwork is meant to be drawn at runtime; the soundtrack is synthesized.
-- Fonts are **not** bundled — download OFL-licensed font files yourself and serve them locally.
+- Font binaries are **not committed**. `npm ci` installs the 7 OFL `@fontsource` families and `node scripts/build-fonts.mjs` generates `shared/fonts.css` + `shared/fonts/` locally; rendering never fetches fonts from a CDN.
 - The coral `#d97757` brand colour and the sample copy are placeholders; replace them with your own brand and script.
 
 ## Language
@@ -610,14 +610,14 @@ This README is bilingual: English first, Chinese below. `SKILL.md` itself is wri
 - **时间结构公式**：总时长 = `O + N·R + 1 + 2 + E`；每段帧数 `round(duration × 30)`，全片合计必须为 1830。
 - **大字卡系统**：强调色底 / 米白底 / 黑底居中 / 黑底左对齐 4 套版式；砸入缩放 1.7→1、模糊 16→0 px、0.11 秒 `outExpo`；速度线、径向光晕、6/12 px 抖动、600 px 描边回声字。
 - **17 套主题配色**：珊瑚暗夜（默认，与原版逐值一致）、橙光白、水蓝白·莫兰迪、琥珀黑金、蓝图纸、石墨信号、青瓷白、绯墨剧场、赛博霓虹、纸质手账、暗金电影、冰蓝极简、波普酸色。一套主题 = 角色色板 + 材质 + HUD 规格 + 点缀色；后 5 套由 OKLCH 派生并过 WCAG + APCA 审计。数据源 `templates/themes.js`，规范见 `references/themes.md`。
-- **20 种风格配方**：每种都给出调色板、构图、6 拍动效表、技术实现要点和专属音色（完整清单见 `docs/COVERAGE.md`）。
+- **27 种风格配方**：每种都给出调色板、构图、6 拍动效表、技术实现要点和专属音色（完整清单见 `docs/COVERAGE.md`）。
 - **120 BPM 配乐方案**：A 小调、纯 numpy/scipy 合成；大字卡音乐压到 6% 形成 drop-out，风格段第一帧是六层叠加的「啪」；侧链 55%、2.2 秒混响、`tanh` 软削波、归一化到 −0.6 dBFS。
 - **渲染管线与质检**：`timeline.mjs` 生成 plan → Playwright 或系统 Chrome/Edge 原生 CDP →（单 canvas 页用 `toDataURL`，否则 CDP 截图）→ `image2pipe` → libx264 CRF12 中间片（bt709）→ 并行 `render-farm`（重试/续渲）→ concat + 平台预设 CRF + 两遍 loudnorm −14 LUFS → `qa-video` / `qa-audio`（帧数、黑帧、冻结、静音、VMAF、BPM、cue ±30 ms、高频克制、频谱图）。
 - **参考样片拆解与原始任务书**：`references/reference-film-analysis.md` 记录实测切点、画面与音频数据；`references/original-brief.txt` 是可改品牌直接复用的完整任务书。
 
 ### 预览说明
 
-仓库里**没有**提交成片视频，参考样片文件也不随仓库分发。预览素材是样片拆解图和模板占位实拍帧，图注与说明见上方英文 [Preview](#preview) 一节：`assets/contact-1fps.jpg`（全片 1 fps 接触表）、`style-tiles.jpg`（11 种风格各取一帧）、`card-tiles.jpg`（12 张大字卡）、`audio-spectrogram.png`（音频频谱）、`template-demo-card.jpg`（模板占位实拍）。
+仓库包含 **360p 旗舰 demo + attestation + plan/manifest 血缘文件**（见上方 [Preview](#preview)），但 61 秒参考样片本身不随仓库分发。其余预览素材是样片拆解图和模板占位实拍帧：`assets/contact-1fps.jpg`（全片 1 fps 接触表）、`style-tiles.jpg`（11 种风格各取一帧）、`card-tiles.jpg`（12 张大字卡）、`audio-spectrogram.png`（音频频谱）、`template-demo-card.jpg`（模板占位实拍）。
 
 主题预览图单独放在 `assets/theme-previews/`：三拼对比 `theme-three-up.jpg`、全集联系表 `theme-contact-sheet.jpg`、单主题 `01-coral-noir.jpg`–`17-sand-linen.jpg`，见下文 [主题配色](#主题配色)。
 
@@ -657,10 +657,10 @@ This README is bilingual: English first, Chinese below. `SKILL.md` itself is wri
 
 ```bash
 # 风格段（相对 --page 保留 ?theme=，渲染器自动追加 seg/t0/speed/dur）
-node render-segment.mjs --page /segments/01.html?theme=aqua-morandi --out out/01.mp4 --duration 3
+node templates/render-segment.mjs --page templates/segment.html?theme=aqua-morandi --out out/01.mp4 --duration 3
 
 # 大字卡静帧
-node render-segment.mjs --page /big-card.html?theme=graphite-signal --still 0.5,1.0 --outdir out/stills
+node templates/render-segment.mjs --page templates/big-card.html?theme=graphite-signal --still 0.5,1.0 --outdir out/stills
 ```
 
 主题选择属于「信息采集」，不是渲染参数：先按 `references/intake.md` 收信息（最多 2 轮）、锁定主题、写 `brief.json`，完整规范见 `references/themes.md`。任何配色改动都跑 `node scripts/theme-audit.mjs --strict`——当前 17 套 WCAG 全部通过。用户有真实品牌色时用 `themes.js` 的 `accentOverride(themeRef, input)`，把返回的 `override` 写进 `brief.json`，不要自创第 18 套主题。
@@ -748,8 +748,8 @@ bash templates/concat-and-encode.sh --platform master out/segments.txt audio/mix
 
 | 组件 | 要求 | 用途 |
 |---|---|---|
-| Node.js | ≥ 20（推荐 24；原生 CDP 需要全局 `WebSocket`，即 Node ≥ 22） | 渲染脚本 + 原生 CDP |
-| npm 包 | **非必需**；`playwright` / `playwright-core` 可选 | 系统 Chrome/Edge 即可渲染 |
+| Node.js | ≥ 22（推荐 24；原生 CDP 需要全局 `WebSocket`） | 渲染脚本 + 原生 CDP |
+| npm 包 | 需 `npm ci`：7 个 `@fontsource` 字族 + `playwright-core`；原生 CDP 可回退系统 Chrome/Edge | 本地字体 + 浏览器自动化 |
 | 浏览器 | Chrome、Edge 或 Chromium（Playwright 自带也支持） | 逐帧截图；WebGL 走 SwiftShader |
 | FFmpeg + ffprobe | 含 libx264、AAC、`loudnorm`、`blackdetect`/`freezedetect`/`silencedetect`；`libvmaf` 可选 | 编码、拼接、响度、质检、接触表 |
 | Python | ≥ 3.10 + numpy + scipy（matplotlib 可选） | 配乐合成、音频 QA、频谱图 |
@@ -757,7 +757,7 @@ bash templates/concat-and-encode.sh --platform master out/segments.txt audio/mix
 
 平台要点：Windows 下渲染器先试 Playwright（若装），再走系统 Chrome/Edge 原生 CDP；`CHROME_EXE` / `--browser` 可指定版本。Chrome 的 stderr 写入临时日志、profile 由 detached 进程清理，避免每段进程拖尾。WSL/Linux 下若 Playwright 浏览器下载慢，可直接用 Chrome for Testing + `--browser`（原生 CDP 路径不需要 npm 包）；缺 `libnss3/libnspr4/libasound2` 时可用 `apt-get download` + `dpkg-deb -x` 解到用户目录并设 `LD_LIBRARY_PATH`。`node_modules`、venv、浏览器缓存和临时帧建议放 Linux 文件系统：实测 `/mnt/e` 写 2000 个小文件约 4.9 秒，ext4 约 0.05 秒；逐帧渲染直接管道给 ffmpeg，不落盘。整个过程在本地 CPU 完成，不调用云端服务。
 
-### 风格速查（原 11 种；完整 20 种见 `docs/COVERAGE.md`）
+### 风格速查（原 11 种；完整 27 种见 `docs/COVERAGE.md`）
 
 | # | 风格 | 核心手法 | 关键元素 | 专属音色 |
 |---|---|---|---|---|

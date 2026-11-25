@@ -29,6 +29,19 @@ test('demo 的 attestation 在且 digest 字段齐', () => {
   const j = JSON.parse(fs.readFileSync(f, 'utf8'));
   assert.ok(j.digest && j.layers && j.layers.frames && j.layers.container, 'attestation layers/digest present');
 });
+test('demo 血缘随包分发，离线 verify 的 plan 层必须 match（四层证书不是话术）', () => {
+  for (const n of ['showcase-360.plan.json', 'showcase-360.manifest.json']) {
+    assert.ok(fs.existsSync(path.join(ROOT, 'assets/demos', n)), `缺分发血缘 ${n}`);
+  }
+  const r = spawnSync(process.execPath, ['bin/cvs.mjs', 'attest', 'assets/demos/showcase-360.mp4',
+    '--verify', 'assets/demos/showcase-360.attestation.json', '--json'], { cwd: ROOT, encoding: 'utf8', timeout: 120000 });
+  assert.equal(r.status, 0, `离线 verify 应 exit 0：${r.stdout}${r.stderr}`);
+  const rep = JSON.parse(r.stdout);
+  assert.equal(rep.layers.container.status, 'match');
+  assert.equal(rep.layers.frames.status, 'match');
+  assert.equal(rep.layers.plan.status, 'match');
+  assert.ok(rep.verdict === 'pass' || rep.verdict === 'pass-with-note');
+});
 test('.gitignore 豁免生效：demo 与 catalog PNG 被 git 跟踪（不是被 *.mp4 吞掉的幽灵）', () => {
   const probe = (p) => {
     // 语义：不带 -v 的 check-ignore，exit 0=被忽略、1=不被忽略；
