@@ -649,15 +649,15 @@ export async function openBrowser(opts) {
   // 端点被静默忽略，位级一致性就无从谈起。
   if (!opts.cdp && opts.endpoint) {
     try { return await openCdp(opts); }
-    catch (e) { throw new Error('no renderer available:\n  - cdp(shared): ' + String(e.message).split('\n')[0]); }
+    catch (e) { throw new Error('no renderer available:\n  - cdp(shared): ' + String(e.message)); }
   }
   const tried = [];
   if (!opts.cdp && !opts.noPlaywright) {
     try { return await openPlaywright(opts); }
-    catch (e) { tried.push(`playwright: ${String(e.message).split('\n')[0]}`); }
+    catch (e) { tried.push(`playwright: ${String(e.message)}`); }
   }
   try { return await openCdp(opts); }
-  catch (e) { tried.push(`cdp: ${String(e.message).split('\n')[0]}`); }
+  catch (e) { tried.push(`cdp: ${String(e.message)}`); }
   throw new Error('no renderer available:\n  - ' + tried.join('\n  - '));
 }
 
