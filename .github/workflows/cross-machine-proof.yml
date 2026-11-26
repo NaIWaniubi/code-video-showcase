@@ -1,0 +1,93 @@
+name: cross-machine-proof
+
+# 护城河实证：同一 spec / 同一页面 / 同一参数，在 Ubuntu 与 Windows 上各渲一次，
+# 比较**解码帧 framemd5**（不是容器 sha——mux 元数据跨平台本就可能不同）。
+# 触发：发版 tag + 手动。结果是 README 徽章与 docs/WHY-VERIFIABLE 的活体证据。
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install ffmpeg (Windows image lacks it)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: choco install ffmpeg -y --no-progress
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Build local fonts (same @fontsource stack on both OS)
+        run: node scripts/build-fonts.mjs
+
+      - name: Render identical 2s probe
+        shell: bash
+        env:
+          CHROME_EXE: ${{ runner.os == 'Windows' && 'C:\Program Files\Google\Chrome\Application\chrome.exe' || '/usr/bin/google-chrome' }}
+        run: |
+          set -o pipefail
+          mkdir -p out/cross-machine
+          node templates/render-segment.mjs \
+            --page "templates/segment.html?theme=cyber-neon" \
+            --out out/cross-machine/probe.mp4 \
+            --duration 2 --fps 30 --width 320 --height 180 \
+            --browser "$CHROME_EXE"
+          ffmpeg -v error -i out/cross-machine/probe.mp4 -f framemd5 - \
+            | grep -v '^#' > out/cross-machine/framemd5.txt
+          sha256sum out/cross-machine/probe.mp4 | cut -d' ' -f1 \
+            > out/cross-machine/container.sha256
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: cross-machine-${{ runner.os }}
+          path: out/cross-machine/
+          if-no-files-found: error
+          retention-days: 14
+
+  compare:
+    needs: render
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          pattern: cross-machine-*
+          path: artifacts
+
+      - name: Compare decoded frames (container difference is only a note)
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "container sha256 (informational):"
+          for f in artifacts/*/container.sha256; do echo "  $f: $(cat "$f")"; done
+          # Each artifact keeps its own directory (cross-machine-Linux /
+          # cross-machine-Windows), so the two framemd5 files cannot collide.
+          ubuntu=$(find artifacts -path '*Linux*' -name framemd5.txt | head -1)
+          windows=$(find artifacts -path '*Windows*' -name framemd5.txt | head -1)
+          test -n "$ubuntu" && test -n "$windows"
+          echo "ubuntu framemd5: $ubuntu"
+          echo "windows framemd5: $windows"
+          if diff -u "$ubuntu" "$windows"; then
+            echo "PASS: decoded frames are byte-identical across Ubuntu and Windows"
+          else
+            echo "FAIL: decoded frames differ across operating systems"
+            exit 1
+          fi

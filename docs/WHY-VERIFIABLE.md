@@ -51,6 +51,7 @@ cvs attest out/master.mp4 --verify attestation.json
 - 全链：mini-41s `--strict` e2e → QA 21 PASS/0 FAIL → 旗舰 demo 入库；fresh-clone `cvs attest --verify` 对 1230 帧/19 段血缘复跑 → container/frames/plan match、toolchain differ、`verdict=pass-with-note`（exit 0）。
 - 负例（防自证）：篡改 attestation 帧摘要 / 重编码像素变体 → verify 必红且指认到层与帧号（`test-attest` B4/C 组固化）。
 - 回归网：UNIT 全套由 `scripts/test-all.mjs --json` 机器汇总；golden 位级基线 4 projects × 3 frames = 12 静帧每次 CI 对账。
+- **跨机实证**：`cross-machine-proof.yml` 在 Ubuntu 与 Windows 上用同一 @fontsource 字体栈、同一页面、同一参数各渲 2s，比较**解码帧 framemd5**（容器 sha 只作 note，因为 mux 元数据跨平台本就可能不同）。徽章结果即活体证据，不是 README 话术。
 
 ## 5. 我们不强辩什么（边界即信用）
 

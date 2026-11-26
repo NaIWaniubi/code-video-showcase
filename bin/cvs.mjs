@@ -132,6 +132,7 @@ usage: cvs <command> [args]
   ref <image> [--spec spec] [--out f]    reference image -> theme / accent / density
   ref video <mp4> [--apply spec.json]     reference film -> structure / BPM / theme -> spec patch
   lint <spec> [--root .] [--strict]      pages / theme / APCA / placeholder gates
+               [--fix] [--write]          copy-readability suggestions; --write applies + .bak
   plan <spec> [--print]                  spec -> plan.json with per-segment hashes
   build <spec> [--audio f|--no-audio] [--platform douyin] [--strict] [--burn-subtitles] [--cover]
                [--transition fade|wipeleft|circleopen|...] [--transition-duration 0.4]

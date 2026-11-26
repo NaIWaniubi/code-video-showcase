@@ -17,6 +17,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { deepValidate } from '../templates/spec-check.mjs';
+import { analyzeCopy, applySuggestions } from './lib/copy-fix.mjs';
 
 const EXIT_SPEC = 10;
 const EXIT_WARN = 11;
@@ -38,6 +39,8 @@ if (args.help || !args.spec) {
   console.log(`Usage: node scripts/spec-lint.mjs --spec <project.spec.json> [options]
   --root <dir>    project root (default cwd)
   --strict        warnings are failures
+  --fix           show copy-readability suggestions (shorten / extend duration)
+  --write         apply shorten suggestions to the spec (implies --fix; makes .bak)
   --json          machine-readable report (always parseable, even on fatal errors)
   --quiet         only summary`);
   process.exit(args.help ? 0 : 2);
@@ -78,6 +81,16 @@ try {
 const errors = issues.filter((i) => i.level === 'error');
 const warnings = issues.filter((i) => i.level === 'warn');
 const exitCode = errors.length ? EXIT_SPEC : (strict && warnings.length ? EXIT_WARN : 0);
+const wantFix = !!args.fix || !!args.write;
+const suggestions = wantFix ? analyzeCopy(spec) : [];
+let written = null;
+if (args.write && !errors.length && suggestions.some((s) => s.suggestionType === 'shorten' && s.suggestion && s.suggestion !== s.original)) {
+  const fixed = applySuggestions(raw, suggestions, 'shorten');
+  const bak = `${specPath}.bak`;
+  fs.copyFileSync(specPath, bak);
+  fs.writeFileSync(specPath, `${JSON.stringify(fixed, null, 2)}\n`);
+  written = { path: specPath, backup: bak, changed: suggestions.filter((s) => s.suggestionType === 'shorten' && s.suggestion && s.suggestion !== s.original).length };
+}
 
 if (args.json) {
   console.log(JSON.stringify({
@@ -91,10 +104,18 @@ if (args.json) {
     warnings: warnings.length,
     errorCodes: [...new Set(errors.map((i) => i.code))],
     issues,
+    ...(wantFix ? { suggestions, written } : {}),
   }, null, 2));
 } else {
   if (!args.quiet) {
     for (const i of issues) console.log(`[${i.level}] [${i.code}] ${i.path}: ${i.message}`);
+    if (wantFix) {
+      if (!suggestions.length) console.log('[fix] 文案可读性：无需建议');
+      for (const s of suggestions) {
+        console.log(`[fix] ${s.segId} ${s.kind} (${s.duration}s需${s.requiredSeconds}s): "${s.original}" → "${s.suggestion || `延长到 ${s.extendDurationTo}s`}" [${s.suggestionType}]`);
+      }
+      if (written) console.log(`[fix] 已写 ${written.path}（备份 ${written.backup}，${written.changed} 处）`);
+    }
   }
   console.log(`${errors.length ? '✗' : '✓'} ${spec.meta.name} · ${spec.format.width}×${spec.format.height} · ${spec.format.duration}s · ${spec.rounds.length} rounds · ${spec.look.theme} — ${errors.length} error(s), ${warnings.length} warning(s)`);
 }

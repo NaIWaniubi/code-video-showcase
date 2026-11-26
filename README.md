@@ -14,6 +14,7 @@ An Agent Skill for producing 30–90 s "style showcase" films: an 8 s opening, e
 
 [![MIT License](https://img.shields.io/badge/license-MIT-d97757?style=flat-square)](LICENSE)
 [![CI](https://github.com/NaIWaniubi/cvs-verifiable-video/actions/workflows/compiler.yml/badge.svg)](https://github.com/NaIWaniubi/cvs-verifiable-video/actions/workflows/compiler.yml) <!-- CANONICAL-URL: 切新仓时同步替换 badge/clone/release 三处 -->
+[![Cross-machine proof](https://github.com/NaIWaniubi/cvs-verifiable-video/actions/workflows/cross-machine-proof.yml/badge.svg)](https://github.com/NaIWaniubi/cvs-verifiable-video/actions/workflows/cross-machine-proof.yml) <!-- Ubuntu × Windows：比解码帧 framemd5，不比容器元数据 -->
 [![Node 22+](https://img.shields.io/badge/node-%E2%89%A5%2022-3c873a?style=flat-square)](https://nodejs.org/)
 [![FFmpeg](https://img.shields.io/badge/ffmpeg-libx264%20%2B%20AAC-007808?style=flat-square)](https://ffmpeg.org/)
 [![No generative models](https://img.shields.io/badge/generative%20models-none-d97757?style=flat-square)](#design-constraints)

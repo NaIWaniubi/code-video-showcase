@@ -3,6 +3,24 @@
 本项目的版本更新记录。版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 每个版本同时发布在 [GitHub Releases](https://github.com/NaIWaniubi/cvs-verifiable-video/releases)。
 
+## [v4.16.0] - 2026-11-26 — 文案闸从「拦」变「助手」+ 跨机 framemd5 活体证明
+
+产品评审后的第一刀正向优化：不加功能表，只改善「迭代成本」与「护城河自证」。
+
+- **`cvs lint --fix` 文案收敛助手**：`scripts/lib/copy-fix.mjs` 用与 qa-text 同源的语速判据（CJK≈4.5字/s、拉丁≈12字符/s、+0.25s 起落、最短 1.8s）扫描 opening / 大字卡 / 风格段 / moreCard，给出每条可读性建议：
+  - `{segId, kind, path, original, duration, requiredSeconds, suggestion, suggestionType, extendDurationTo, reason}`
+  - 默认只建议不改文件；`--write` 才把短写建议落盘并留 `<spec>.bak`
+  - `extend` 建议**不静默改 structure**（改段时长会改变整片节奏），只报告
+  - 回归 `test-copy-fix` **5/0**（含 CLI 默认不改 / --write 留备份）
+- **跨机 framemd5 证明 workflow**：新增 `.github/workflows/cross-machine-proof.yml`，在 Ubuntu 与 Windows 上用同一 @fontsource 字体栈、同一页面、同一参数各渲 2s，比较**解码帧 framemd5**；容器 sha 只作 note（mux 元数据跨平台本就可能不同）。README 徽章 + WHY-VERIFIABLE 同步，tag 推送即出活体证据。
+- **文档数字闸再扩**：README 新增跨机证明徽章，`test-doc-numbers` 继续从单一真值校验所有宣称数字与命令存在性。
+
+### 被实测否决的方向（不 ship）
+- **草稿档 `--draft`**：1/4 画幅 + 10fps 的预览片在本机实测 **650s**，比正式构建 4m30s 更慢——19 段的浏览器启动/导航开销远大于降帧收益，且 4 路 SwiftShader 并发会触发 `Page.navigate` / raw POST 超时。已完整撤回，不留半成品。
+- 原因不是实现 bug，而是**这个方向的经济性不成立**：真正该优化的是浏览器启动次数（batch 已做）与段级增量（已做），不是把每帧画小。
+
+- **本版实测**：UNIT **54 套 / 689 断言 / 0 失败**（分 4 组串行：286+166+92+145）；`test-copy-fix` 5/0；`test-workflows` 5/0；`test-doc-numbers` 9/0；`test-version-sync` 3/0；跨机 workflow YAML 解析通过（真实 Ubuntu×Windows 结果以 tag 推送后的徽章为准）。
+
 ## [v4.15.0] - 2026-11-26 — 任意画幅成立 + 度量自动化 + G13 归因推翻重写
 
 四路集群（含一次运行时 OOM 崩溃后的接手）。主题：**把「我们以为的」换成「实测的」**。

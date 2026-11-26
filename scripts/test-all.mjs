@@ -75,6 +75,7 @@ const UNIT_SUITES = [
   'scripts/test-bypass-security.mjs', // G5：安全旁路回归（XSS/逃逸/CORS/原型污染/cue 注入/数值闸），与 test-spec-security 等尺
   'scripts/test-version-sync.mjs',
   'scripts/test-cache-identity.mjs', // 2026-11-25：段哈希/字体字节/缓存命中真字节校验
+  'scripts/test-copy-fix.mjs',       // 2026-11-26：lint --fix 文案收敛建议（默认只建议，--write 才落盘）
   'scripts/test-workflows.mjs',      // 2026-11-25：CI 字体栈、action 运行时、apt 依赖树与 pipefail
   'scripts/test-demo-spec.mjs',
   'scripts/test-ui.mjs',
