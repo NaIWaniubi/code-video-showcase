@@ -18,6 +18,8 @@ import { loadFonts, clamp, ease, rng, mulberry32, motionProfile } from './common
 import { themeFromURL, cardColors, mix } from './themes.js';
 import { createEditBridge, mergePatches } from './edit-bridge.mjs';
 import { transitionParams, rateFunc, springs, drawGrain, drawScanlines, drawPaperTexture } from './motion.js';
+// G12：画幅缩放唯一真值（K = min(W/1920, H/1080)）+ 字阶下限 + 安全区。
+import { scaleK, safe as safeArea, typeSize } from './tokens.mjs';
 
 // ---------- 画布 = 视口（D7） ----------
 // 不再硬编码 1920×1080：取 window.innerWidth / innerHeight，取整、偶数、最小 320；
@@ -27,12 +29,14 @@ function viewportCanvasSize() {
   const ih = Number(window.innerHeight);
   const rawW = Number.isFinite(iw) && iw > 0 ? iw : 1920;
   const rawH = Number.isFinite(ih) && ih > 0 ? ih : 1080;
+  // G12：每轴地板从 320 降到 2。旧地板让 320×180 视口变成 320×320 画布——
+  // 多出来的 140px 根本不在屏幕上，等于「出画」。画布必须 == 视口。
   const evenAtLeast = (v, min) => {
     let n = Math.floor(Number(v));
     if (!Number.isFinite(n) || n < min) n = min;
     return n - (n % 2);
   };
-  return { W: evenAtLeast(rawW, 320), H: evenAtLeast(rawH, 320) };
+  return { W: evenAtLeast(rawW, 2), H: evenAtLeast(rawH, 2) };
 }
 
 const SIZE = viewportCanvasSize();
@@ -40,6 +44,14 @@ const W = SIZE.W, H = SIZE.H;
 const ASPECT = W / H;
 // >1.05 横屏 / <0.95 竖屏 / 其余按方图处理（D7）
 const ORIENT = ASPECT > 1.05 ? 'landscape' : (ASPECT < 0.95 ? 'portrait' : 'square');
+// ---------- G12：画幅缩放唯一真值 ----------
+// K = min(W/1920, H/1080)。design 画幅（1920×1080）横屏分支走原常量直通——
+// golden/attest/determinism 的 1080p 基线逐像素不变（验收契约，不是优化）。
+// 非设计画幅才按 K 缩放；字号另有 typeSize() 地板，坐标贴 safe()。
+const K = scaleK(W, H);
+const SAFE = safeArea(W, H);
+const px = (v) => (K.design ? v : Math.max(1, Math.round(v * K.K)));
+const fpx = (v, role = 'body') => (K.design ? v : Math.max(typeSize(role === 'title' ? 'body' : role, W, H), Math.round(v * K.K)));
 
 const canvas = document.getElementById('c');
 canvas.width = W;
@@ -298,10 +310,10 @@ function computePal(layout, colorHex, explicitColor = false) {
 }
 
 // ---------- 布局（D7：横 / 竖 / 方） ----------
-// 所有 rect 与字号都由这里算出。横屏分支复刻旧模板的逐值常量，
-// 所以 1920×1080 的输出（D7 基线哈希）不受重排代码影响。
+// 所有 rect 与字号都由这里算出。**设计画幅横屏**复刻旧模板的逐值常量，所以 1920×1080
+// 的输出（D7 基线哈希）不受重排代码影响；其余画幅（G12）按 K + safe() 参数化。
 function layoutFor(S) {
-  if (ORIENT === 'landscape') {
+  if (ORIENT === 'landscape' && K.design) {
     return {
       mode: 'landscape',
       firstY: H / 2 - 116,
@@ -324,6 +336,81 @@ function layoutFor(S) {
       layoutRect: [96, 56, 220, 48],
       speed: { x: W / 2, y: H / 2 + 30, scale: 1 },
       glow: { cx: W / 2, cy: H / 2, r: 900 },
+    };
+  }
+
+  if (ORIENT === 'landscape') {
+    // ---------- G12：非设计横屏 ----------
+    // 旧横屏分支把 116/60/182/1016/1824 这些设计绝对量直接用在任意画幅上：
+    // 640×360 时页脚 y=1016 在画布外，190px 关键词比画布还宽。这里改成
+    // 「一切从 safe() 推导」：文本块在 [顶栏下沿, 字幕带顶] 之间竖直居中、宽度按
+    // W-2·safe.x fit，页脚贴安全底边且不进字幕带。字号走 fpx()：K 缩放 + token 地板。
+    const safeX = SAFE.left;
+    const maxTextW = Math.max(1, W - 2 * safeX);
+    const bandTop = SAFE.subtitle.y0;
+    const footIndexSize = fpx(22, 'caption');
+    const footBrandSize = fpx(20, 'caption');
+    // 顶栏/页脚占位：框体按设计比例缩，但至少容下自身字号。
+    const topBar = Math.max(SAFE.top, Math.round(px(56)));
+    const headBottom = topBar + px(8);
+    // 页脚基线贴安全底边，且 bbox 底缘不进字幕带（页脚在小画幅属 HUD 级，不判带，
+    // 但视觉上也不该骑在字幕上）。
+    const footerY = Math.max(
+      headBottom + footBrandSize * 3,
+      Math.min(H - SAFE.bottom, bandTop - px(14)),
+    );
+    const blockLimit = Math.min(footerY - footBrandSize - px(10), bandTop - px(8));
+    const avail = Math.max(typeSize('body', W, H) * 2, blockLimit - headBottom);
+
+    // 字号：K 缩放 + token 地板；再用竖直预算等比压（同样不低于地板）。
+    const bodyFloor = typeSize('body', W, H);
+    let firstSize = Math.max(bodyFloor, Math.round(fpx(S.first.size, 'body')));
+    let keySize = Math.max(bodyFloor, Math.round(fpx(S.keyword.size, 'body')));
+    let gap = Math.round(Math.max(firstSize, keySize) * 0.36);
+    for (let guard = 0; guard < 24 && firstSize + gap + keySize > avail; guard++) {
+      if (gap > Math.round(bodyFloor * 0.2)) { gap = Math.round(gap * 0.7); continue; }
+      if (firstSize <= bodyFloor && keySize <= bodyFloor) break;
+      firstSize = Math.max(bodyFloor, firstSize - 1);
+      keySize = Math.max(bodyFloor, keySize - 1);
+    }
+
+    const blockH = firstSize + gap + keySize;
+    const blockTop = Math.round(headBottom + (avail - blockH) / 2);
+    const firstY = blockTop + firstSize / 2;
+    const keyY = blockTop + firstSize + gap + keySize / 2;
+
+    const underlineW = Math.round(Math.min(900 * K.K, maxTextW));
+    const underlineY = Math.round(Math.min(keyY + keySize * 0.62, bandTop - px(6)));
+    const underlineH = Math.max(4, Math.round(14 * K.K));
+
+    // echo 大字按宽度 fit：在 K 缩放后的字号量宽，超宽再等比缩到 92% 画宽。
+    const echoMaxW = Math.round(W * 0.92);
+    let echoSize = Math.max(24, Math.round(600 * K.K));
+    ctx.save();
+    ctx.font = `900 ${echoSize}px ${FONT}`;
+    const echoW = ctx.measureText(S.keyword.text).width;
+    ctx.restore();
+    if (echoW > echoMaxW) echoSize = Math.max(24, Math.round(echoSize * (echoMaxW / echoW)));
+    echoSize = Math.round(clamp(echoSize, 24, Math.round(H * 0.4)));
+
+    return {
+      mode: 'landscape',
+      firstY, keyY, firstSize, keySize, maxTextW,
+      echo: { font: echoSize, y: Math.round(keyY), drift: Math.round(W * 0.03) },
+      underline: {
+        x: W / 2 - underlineW / 2, y: underlineY, w: underlineW, h: underlineH,
+        hit: [W / 2 - underlineW / 2, underlineY - 8, underlineW, underlineH + 16],
+      },
+      footerY,
+      footerLeft: safeX,
+      footerRight: W - safeX,
+      footIndexFont: `500 ${footIndexSize}px "JetBrains Mono", monospace`,
+      footBrandFont: `500 ${footBrandSize}px "JetBrains Mono", monospace`,
+      footIndexSize,
+      footBrandSize,
+      layoutRect: [safeX, SAFE.top, Math.min(px(220), maxTextW), px(48)],
+      speed: { x: W / 2, y: Math.round(keyY), scale: K.K },
+      glow: { cx: W / 2, cy: Math.round(blockTop + blockH / 2), r: Math.round(Math.min(W, H) * 0.85) },
     };
   }
 
@@ -384,15 +471,19 @@ function layoutFor(S) {
 }
 
 // ---------- pre-rendered text layers (blur 16px once, never per frame) ----------
-function textLayer(text, { size, weight, color, blur = 0, y = H / 2, align = 'center', x = W / 2, maxW = W - 2 * 96 }) {
+// G12：auto fit 的下限从硬编码 40 改为调用方给的 minSize（默认 40 = 旧行为，
+// 所以 1920×1080 逐字节不变）；非设计画幅由 layoutFor 传 typeSize('body') 地板。
+// 每步收缩从固定 4px 改为 4% 比例——320×180 上 4px 一步要跑 15 轮才够，比例步更稳。
+function textLayer(text, { size, weight, color, blur = 0, y = H / 2, align = 'center', x = W / 2, maxW = W - 2 * 96, minSize = 40 }) {
   const c = document.createElement('canvas');
   c.width = W; c.height = H;
   const g = c.getContext('2d');
   g.font = `${weight} ${size}px ${FONT}`;
   // auto fit
-  let s = size;
-  while (g.measureText(text).width > maxW && s > 40) {
-    s -= 4; g.font = `${weight} ${s}px ${FONT}`;
+  let s = Math.max(minSize, size);
+  while (g.measureText(text).width > maxW && s > minSize) {
+    s = Math.max(minSize, s - (K.design ? 4 : Math.max(1, Math.round(s * 0.04))));
+    g.font = `${weight} ${s}px ${FONT}`;
   }
   if (blur > 0) g.filter = `blur(${blur}px)`;
   g.fillStyle = color;
@@ -414,15 +505,18 @@ function makeLayers(S) {
   const L = layoutFor(S);
   const firstColor = S.first.color || PAL.firstColor;
   const keyColor = S.keyword.color || PAL.keyColor;
+  // G12：非设计画幅的 auto fit 地板 = typeSize('body')；设计画幅保持旧值 40
+  // （textLayer 的默认值即 40，逐字节不变）。
+  const minSize = K.design ? 40 : typeSize('body', W, H);
   const layers = [];
   for (const [text, size, weight, color, y, align] of [
     [S.first.text, L.firstSize, 700, firstColor, L.firstY, 'center'],
     [S.keyword.text, L.keySize, 900, keyColor, L.keyY, 'center'],
   ]) {
-    const sharp = textLayer(text, { size, weight, color, y, align, maxW: L.maxTextW });
+    const sharp = textLayer(text, { size, weight, color, y, align, maxW: L.maxTextW, minSize });
     layers.push({
       sharp,
-      blur: textLayer(text, { size, weight, color, blur: 16, y, align, maxW: L.maxTextW }),
+      blur: textLayer(text, { size, weight, color, blur: 16, y, align, maxW: L.maxTextW, minSize }),
       align,
       y,
       size: sharp.__fontSize,

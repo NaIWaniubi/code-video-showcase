@@ -3,6 +3,19 @@
 本项目的版本更新记录。版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 每个版本同时发布在 [GitHub Releases](https://github.com/NaIWaniubi/cvs-verifiable-video/releases)。
 
+## [v4.15.0] - 2026-11-26 — 任意画幅成立 + 度量自动化 + G13 归因推翻重写
+
+四路集群（含一次运行时 OOM 崩溃后的接手）。主题：**把「我们以为的」换成「实测的」**。
+
+- **G12 任意画幅排版（完成）**：`segment.html` / `big-card.html` / `tokens.mjs` 引入 `K = min(W/1920, H/1080)` 的缩放层（字号设 body 地板、坐标夹 safe()），1080p 走原路径不动像素。新增 `scripts/test-scale-adapt.mjs`：**5 档画幅 × 6 页 × 6 项断言 = 191 条全过**（无出画 / 无硬重叠 / 不越字幕带 / 字号不低于地板 / canvas==视口）。`golden --selfcheck` 仍 **4 specs × 12 stills 全 match**——证明默认画幅逐字节未变。
+- **度量自动化（新增两闸）**：`test-doc-numbers`（9/0）从单一真值推导并断言文档数字——画风 27 / 主题 17 / MCP 15 工具 / golden 4×3 / demo 19 段 1230 帧（ffprobe 直读）；并逐条校验文档里的 `node x.mjs` 文件存在、`cvs <cmd>` 在命令表里（此前 `node render-segment.mjs` 错路径能存活整个版本）。`errors.mjs --check` 增文档漂移闸：注册表有码、`docs/ERRORS.md` 没有 → exit 1（实测故意删码即红）。
+- **磁盘回收（真跑）**：`gc.mjs` 增 `--dir` 显式白名单模式（只删匹配可再生 job 模式的目录；仓库根/assets/母带目录即便点名也拒删；`^_` 刮擦前缀不放行 `out/_ai`），回归 9→**18/0**。实收：`out/` **15GB → 4.8GB**（清掉 11-23 的 107 个 API job 等），E 盘 82G→90G。
+- **G13 归因推翻并重写（诚实修正）**：v4.13 记的「负载相关光栅抖动」**不成立**——机器完全空闲时 `test-recipes` 仍 2 红。决定性探针（同进程 `renderFrame(0.3)→0.3→1.77→0.3`）在**无 theme/impact 的裸页**上三次同 t 完全同 sha，说明帧函数本身是纯的；差异只在带 theme 的真实 plan（`applyImpact2D` 施加非整数 scale/translate）下出现，59px/maxDelta=17 的分布与「字形边缘 AA 在非整数相位上的光栅缓存历史依赖」一致。裁定：Skia 光栅层物理边界，不改像素无法根除；**两条断言保持红着报警**，G13 改记为「已知物理边界 + 观测位」，候选根治路线（量化 impact 相位 + 重录 golden）写入 `docs/ROADMAP-v4.15.md`。
+- **契约版本进哈希（G14-F 收口）**：`CONTRACT_VERSION` 在 `common.js` 与 `spec.mjs` 同值，进 segmentHash payload，进 attestation plan 层（跨机复核时契约不同只出 note、不误判 fail）；回归钉住「两处同值 + payload 含该字段」。
+- **实施规格先落盘**：新增 `docs/ROADMAP-v4.15.md`（六目标 + 五档验收断言 + 冲突热区 + 风险），取代口头计划。
+- **已知边界（如实）**：G13 两条断言红；`applyImpact2D` 相位量化与 golden 重录留待下版人审；v4.13 提到的「8 个离屏缓存候选页」经复核为**候选清单而非已观测盲区**——`test-readability` 在零豁免账本下 23/0 绿，未发现新的文本失明页。
+- **本版实测**：UNIT **53 套 / 684 断言 / 0 失败**（分 4 组串行：286+166+87+145）；新增 `test-scale-adapt` 191/0、`test-gc` 18/0、`test-doc-numbers` 9/0；`test-readability` 23/0；`errors --check` 205 码 / E 码覆盖 100%；`golden --selfcheck` 4×12 match；`theme-audit --strict` exit 0。
+
 ## [v4.14.0] - 2026-11-25 — 缓存键终于描述字节 + CI 首夜归因 + 文档宣称对齐实物
 
 第二轮六维审计（CI/缓存身份/测试完整性/CLI/安全/文档）。缓存身份一路给出 16 finding（8 high），文档一路 13 条（4 high）；其余四路模型网关拒连或库锁，关键面由主线补审。主题一句话：**同键必须同字节，文档必须等于实物。**

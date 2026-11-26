@@ -158,14 +158,14 @@ Measured on this machine (Windows 10, 41 s fixture, 1230 frames, 1080p30):
 |---|---|---|
 | cold compile @4 | **4m30s** | batch workers (one browser per shard), 600 ms stagger; 1230 frames |
 | cold compile @2 | **4m48s** | same output; 4-way Chrome cold start contends on this box |
-| warm recompile | **1.9–3.2s** | 23/23 segments served from the content cache |
+| warm recompile | **1.9–3.2s** | 19/19 segments served from the content cache |
 | QA | 10 pass / 1 warn / 0 fail | warn = no audio track |
 
 Before the batch worker (one process + one browser per segment) the same cold compile took `9m34s`. `npm run test:perf` re-runs this gate（`--quick` 档已进 CI BROWSER 组；**表内绝对值为 v2.2 旧机型口径，S8 raw-capture 与 ENGINE v5 后待重测**——诚实口径见 docs/ROADMAP-GAPS-2026-11.md G6-3，墙钟只作 advisory 看板项）。
 
 ## Preview
 
-**Ship-ready demo with receipts**: [`assets/demos/showcase-360.mp4`](assets/demos/showcase-360.mp4) — the 41 s fixture rendered at 640×360 by this exact toolchain, shipped together with its attestation [`showcase-360.attestation.json`](assets/demos/showcase-360.attestation.json), [`showcase-360.plan.json`](assets/demos/showcase-360.plan.json) and [`showcase-360.manifest.json`](assets/demos/showcase-360.manifest.json) (container sha256 + 1230-frame framemd5 digest + toolchain fingerprint + 23-segment plan binding). Verify it yourself with one command: `cvs attest assets/demos/showcase-360.mp4 --verify assets/demos/showcase-360.attestation.json`. On a different toolchain the expected result is `pass-with-note`: container/frames/plan match, toolchain is reported as different.
+**Ship-ready demo with receipts**: [`assets/demos/showcase-360.mp4`](assets/demos/showcase-360.mp4) — the 41 s fixture rendered at 640×360 by this exact toolchain, shipped together with its attestation [`showcase-360.attestation.json`](assets/demos/showcase-360.attestation.json), [`showcase-360.plan.json`](assets/demos/showcase-360.plan.json) and [`showcase-360.manifest.json`](assets/demos/showcase-360.manifest.json) (container sha256 + 1230-frame framemd5 digest + toolchain fingerprint + 19-segment plan binding). Verify it yourself with one command: `cvs attest assets/demos/showcase-360.mp4 --verify assets/demos/showcase-360.attestation.json`. On a different toolchain the expected result is `pass-with-note`: container/frames/plan match, toolchain is reported as different.
 
 **All 27 style doctrines as one glanceable grid**: open [`assets/catalog.html`](assets/catalog.html) — one representative frame per style plus its colour/type/motion/sound notes and a copy-paste preview command. Regenerate with `node scripts/make-catalog.mjs`.
 

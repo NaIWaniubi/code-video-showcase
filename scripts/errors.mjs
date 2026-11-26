@@ -113,3 +113,15 @@ ${unknown.length ? `\n未注册清单（按文件）：\n\n${unknown.map((c) => 
 }
 
 if (args.has('--check') && unknown.length) process.exit(1);
+
+// v4.15：--check 顺带校验 docs/ERRORS.md 与注册表同步。此前新增 5 个码后
+// 文档整整落后一个版本（用户查错误码查不到动作），文档漂移必须能自己报警。
+if (args.has('--check') && fs.existsSync(DOC)) {
+  const docText = fs.readFileSync(DOC, 'utf8');
+  const missingInDoc = [...registered].filter((c) => !docText.includes(c));
+  if (missingInDoc.length) {
+    console.error(`[errors] docs/ERRORS.md is stale: ${missingInDoc.length} registered code(s) missing — run node scripts/errors.mjs --write`);
+    for (const c of missingInDoc.slice(0, 10)) console.error(`  - ${c}`);
+    process.exit(1);
+  }
+}

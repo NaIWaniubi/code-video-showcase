@@ -42,7 +42,7 @@ import { fileURLToPath } from 'node:url';
 import { parseStrict, rejectUnknown } from './lib/strict-flags.mjs';
 import { toolchainFingerprint } from '../templates/plan.mjs';
 import { writeJsonAtomic } from './lib/atomic.mjs';
-import { ENGINE_VERSION } from '../templates/spec.mjs';
+import { ENGINE_VERSION, CONTRACT_VERSION } from '../templates/spec.mjs';
 
 export const ATTEST_SCHEMA = 'cvs-attestation/v1';
 export const FRAME_ALGORITHM = 'framemd5-md5column-v1';
@@ -123,7 +123,7 @@ export function toolchainLayer(fp = toolchainFingerprint()) {
  */
 export function planLayerFromDocs({ plan, manifest }) {
   if (!plan && !manifest) {
-    return { planVersion: null, engineVersion: null, toolEngineVersion: ENGINE_VERSION, segments: [], statuses: [] };
+    return { planVersion: null, engineVersion: null, toolEngineVersion: ENGINE_VERSION, contractVersion: CONTRACT_VERSION, segments: [], statuses: [] };
   }
   const order = [];
   const byId = new Map();
@@ -153,6 +153,9 @@ export function planLayerFromDocs({ plan, manifest }) {
     planVersion: plan && Number.isFinite(plan.version) ? plan.version : null,
     engineVersion: plan && plan.spec && plan.spec.engine != null ? plan.spec.engine : null,
     toolEngineVersion: ENGINE_VERSION,
+    // v4.15/G14-F：页面契约版本。证书带上它，跨机复核才能判断「可读性判据
+    // 是否同口径」——契约不同不等于画面错，但结论不可直接复用。
+    contractVersion: CONTRACT_VERSION,
     segments: order.map((id) => byId.get(id)),
     statuses,
   };
@@ -221,6 +224,10 @@ export function compareLayers(certLayers, freshLayers) {
     }
     if (a.plan.engineVersion != null && b.plan.engineVersion != null && a.plan.engineVersion !== b.plan.engineVersion) {
       notes.push(`plan.spec.engine 不同：证书 ${a.plan.engineVersion} vs 本机 ${b.plan.engineVersion}`);
+    }
+    // v4.15：契约版本差异只影响「可读性判据是否同口径」，不影响像素层结论。
+    if (a.plan.contractVersion != null && b.plan.contractVersion != null && a.plan.contractVersion !== b.plan.contractVersion) {
+      notes.push(`页面契约版本不同：证书 v${a.plan.contractVersion} vs 本机 v${b.plan.contractVersion}——像素比对仍有效，可读性结论需按各自契约单独跑`);
     }
   } else {
     notes.push('plan 绑定证据不全（任一侧缺 render-manifest.json/plan.json）：段哈希未复核 —— 未检 ≠ 通过');

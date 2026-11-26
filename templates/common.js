@@ -196,6 +196,12 @@ export function createSegment(options = {}) {
 // 零像素影响纪律：CanvasRenderingContext2D 原型钩子**只在 __textsAt/__evAt 调用
 // 栈内挂载/摘除**；正常渲染路径（渲染器只调 renderFrame）根本不换原型。
 // 记录器全程 try/catch——它坏了只丢数据，绝不能带崩一帧。
+//
+// CONTRACT_VERSION（v4.15/G14-F）：上面这些字段的集合与语义版本。必须与
+// templates/spec.mjs 的 CONTRACT_VERSION 同值，并由 test-cache-identity 钉住。
+// 改字段面（加/删/改单位）= 两处同改 + 版本 +1 → 段缓存整体失效，避免旧片
+// 被拿去跑新的可读性判据。
+export const CONTRACT_VERSION = 1;
 let __REC = null;
 
 /**

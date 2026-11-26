@@ -127,4 +127,16 @@ test('pageContentHash：菱形依赖顺序无关（plan 缓存值必须等于渲
   } finally { rm(d); }
 });
 
+test('CONTRACT_VERSION 跨文件一致，且进入段哈希（契约变了缓存必失效）', () => {
+  const commonSrc = fs.readFileSync(path.join(ROOT, 'templates/common.js'), 'utf8');
+  const specSrc = fs.readFileSync(path.join(ROOT, 'templates/spec.mjs'), 'utf8');
+  const planSrc = fs.readFileSync(path.join(ROOT, 'templates/plan.mjs'), 'utf8');
+  const c = /export const CONTRACT_VERSION\s*=\s*(\d+)/.exec(commonSrc);
+  const s = /export const CONTRACT_VERSION\s*=\s*(\d+)/.exec(specSrc);
+  assert.ok(c, 'common.js 必须导出 CONTRACT_VERSION');
+  assert.ok(s, 'spec.mjs 必须导出 CONTRACT_VERSION');
+  assert.equal(Number(c[1]), Number(s[1]), 'common.js 与 spec.mjs 的 CONTRACT_VERSION 必须同值');
+  assert.match(planSrc, /contract:\s*CONTRACT_VERSION/, 'segmentHash payload 必须包含 contract 版本（否则改契约不会失效缓存）');
+});
+
 console.log(`\n${passed} checks passed`);

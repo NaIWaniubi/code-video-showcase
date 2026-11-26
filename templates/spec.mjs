@@ -17,6 +17,17 @@ import { THEMES } from './themes.js';
 
 export const SPEC_VERSION = 1;
 /**
+ * 页面契约版本（v4.15/G14-F）：`window.__textsAt(t)` / `__evAt(t)` 输出字段的
+ * 集合与语义。必须与 templates/common.js 导出的 CONTRACT_VERSION 同值
+ * （test-cache-identity 会断言两者一致）。
+ *
+ * 为什么进段哈希：QA/可读性闸消费的是「某段渲染出来的像素 + 该页契约吐出的
+ * 文本记录」。契约字段面变了（增删字段、改坐标系、改 kind 语义），同一段像素
+ * 在旧缓存里对应的可读性结论就不再成立。把它纳入内容身份，比要求人记得
+ * 手动 bump 更可靠。
+ */
+export const CONTRACT_VERSION = 1;
+/**
  * 引擎版本：任何会改变逐帧像素的实现变更都必须 +1（进入段哈希）。
  * v2.3.5 → 2：页面开始消费 title/sub/brand/capsule 参数，默认画面文案变了，
  * 所有旧缓存段必须失效一次（一次性全量重渲，是有意为之）。

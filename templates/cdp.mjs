@@ -98,7 +98,17 @@ export function browserCandidates() {
   return out;
 }
 
-/** Minimal CDP client over one browser WebSocket. */
+/** G13：两条启动路径（Playwright / 原始 CDP）共用的确定性光栅参数表。
+ *  只影响光栅/合成的调度与舍入，不改构图常量（尺寸、颜色、字体栈均由页面决定）。
+ *  实测依据见 docs/ROADMAP-GAPS-2026-11.md 的 G13 节。 */
+export const DETERMINISTIC_RASTER_ARGS = [];
+
+/** 仅供测量/排障：CVS_CHROME_ARGS="--a,--b" 追加到默认参数表之后（默认不设 → 无影响）。 */
+export function extraChromeArgsFromEnv() {
+  const raw = String(process.env.CVS_CHROME_ARGS || '').trim();
+  return raw ? raw.split(',').map((s) => s.trim()).filter(Boolean) : [];
+}
+
 export class Cdp {
   constructor(ws) {
     this.ws = ws;
@@ -227,6 +237,8 @@ export async function launch({
     '--run-all-compositor-stages-before-draw', '--disable-frame-rate-limit', '--disable-gpu-vsync',
     '--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--enable-webgl', '--ignore-gpu-blocklist',
     '--disable-dev-shm-usage', '--disable-gpu-sandbox', '--disable-search-engine-choice-screen',
+    ...DETERMINISTIC_RASTER_ARGS,
+    ...extraChromeArgsFromEnv(),
     ...extraArgs,
     'about:blank',
   ];

@@ -22,9 +22,14 @@ import {
 } from './common.js';
 import { themeFromURL, chrome, drawThemeBackground, drawGlassPanel, hexToRgba } from './themes.js';
 import { createEditBridge, mergePatches } from './edit-bridge.mjs';
+// G12：画幅缩放唯一真值（K = min(W/1920, H/1080)）+ 字阶下限 + 安全区。
+import { scaleK, scaleFont, scalePx, safe as safeArea, typeSize } from './tokens.mjs';
 import { drawGrain, drawScanlines, drawPaperTexture } from './motion.js';
 
 // ---------- 画布 = 视口（D7：不再硬编码 1920×1080） ----------
+// G12：每轴地板从 320 降到 2。旧地板会让 320×180 变成 320×320 的画布——画布比视口
+// 高 140px，下半截根本不在屏幕上（「不出画」在契约下界先失守）。画布必须 == 视口，
+// 只保留「偶数 + 非零」这两条纯技术约束。
 function viewportCanvasSize() {
   const iw = Number(window.innerWidth);
   const ih = Number(window.innerHeight);
@@ -35,7 +40,7 @@ function viewportCanvasSize() {
     if (!Number.isFinite(n) || n < min) n = min;
     return n - (n % 2);
   };
-  return { W: evenAtLeast(rawW, 320), H: evenAtLeast(rawH, 320) };
+  return { W: evenAtLeast(rawW, 2), H: evenAtLeast(rawH, 2) };
 }
 
 const SIZE = viewportCanvasSize();
@@ -44,8 +49,20 @@ const ASPECT = W / H;
 const ORIENT = ASPECT > 1.05 ? 'landscape' : (ASPECT < 0.95 ? 'portrait' : 'square');
 const IS_PORTRAIT = ORIENT === 'portrait';
 const IS_SQUARE = ORIENT === 'square';
-// 竖屏按短边换算字号；横屏 SCALE=1，保证旧输出逐像素不变。
-const SCALE = IS_PORTRAIT ? 0.62 : IS_SQUARE ? 0.8 : 1;
+// ---------- G12：画幅缩放唯一真值 ----------
+// K = min(W/1920, H/1080)。design 画幅（1920×1080）走 SCALE=1 直通：旧常量逐像素保留，
+// golden/attest/determinism 三层的 1080p 基线不受本改动影响（这是验收契约，不是优化）。
+// 非设计画幅才按 K 缩放；字号另有 typeSize() 下限，坐标一律夹在 safe() 内。
+const K = scaleK(W, H);
+const SCALE = K.design ? 1 : K.K;
+const SAFE = safeArea(W, H);
+// 坐标/线宽/半径：设计像素 → 画幅像素。
+const scaled = (v) => (K.design ? v : Math.max(1, Math.round(v * SCALE)));
+// 字号：设计像素 → 画幅像素，但不低于该角色的 token 下限（正文/大标题都以 body 为地板，
+// 这样竖屏不会因为 typeSize('title') 按短边归一反而比现在更大）。
+const fontFor = (v, role = 'body') => (K.design
+  ? v
+  : Math.max(typeSize(role === 'title' ? 'body' : role, W, H), Math.round(v * SCALE)));
 
 const canvas = document.getElementById('c');
 canvas.width = W;
@@ -144,21 +161,44 @@ const SPEC = {
 };
 
 // 本页默认值（主题/旧版各自一套），__inspect 的 props 报的是实际生效值。
-// 横屏 SCALE=1，逐值不变；竖屏/方图按短边缩放。
-const scaled = (v) => (SCALE === 1 ? v : Math.max(10, Math.round(v * SCALE)));
+// G12：全部设计字号经 fontFor() —— K=1（1920×1080）逐值不变，其余画幅按 K 缩放
+// 且不低于 token 下限。HUD（倒计时/水印）用 caption 地板，正文（标题/副题）用 body 地板。
 const DEF = {
   capsuleColor: HAS_THEME ? HUD.capsule.numberColor : '#d97757',
   countdownColor: HAS_THEME ? HUD.countdown.color : 'rgba(245,240,232,0.72)',
-  countdownSize: scaled(34),
+  countdownSize: fontFor(34, 'caption'),
   stampColor: HAS_THEME ? HUD.stamp.color : 'rgba(245,240,232,0.42)',
-  stampSize: scaled(22),
+  stampSize: fontFor(22, 'caption'),
   titleColor: HAS_THEME ? TC.ink : '#f5f0e8',
-  titleSize: scaled(IS_GLASS ? 116 : 160),
+  titleSize: fontFor(IS_GLASS ? 116 : 160, 'body'),
   subColor: HAS_THEME ? TC.accent : '#d97757',
-  subSize: scaled(IS_GLASS ? 32 : 40),
+  subSize: fontFor(IS_GLASS ? 32 : 40, 'body'),
   // v2.3.5 漏网的占位文案：玻璃主题曾把材质描述当副标题烧进成片。副标题只能来自内容。
   subText: SUB,
 };
+
+// ---------- G12：HUD 锚点（胶囊 / 倒计时 / 水印） ----------
+// 设计画幅（1920×1080）走原常量直通；其余画幅贴 safe() 内边，绝不再用 1824/1016
+// 这类设计绝对坐标（640×360 下 1824 直接出画——G12 病根）。
+const HUD_LAYOUT = K.design
+  ? {
+    capsule: { x: 96, y: 72, h: 58, padX: 26, font: '600 26px "Noto Sans SC", sans-serif' },
+    countdown: { x: 1824, y: 1016 },
+    stamp: { x: 1824, y: 72 },
+  }
+  : (() => {
+    const padX = Math.max(6, Math.round(26 * SCALE));
+    const capFont = fontFor(26, 'caption');
+    const capH = Math.max(capFont + 8, Math.round(58 * SCALE));
+    return {
+      capsule: {
+        x: SAFE.left, y: SAFE.top, h: capH, padX,
+        font: `600 ${capFont}px "Noto Sans SC", sans-serif`,
+      },
+      countdown: { x: W - SAFE.right, y: H - SAFE.bottom },
+      stamp: { x: W - SAFE.right, y: SAFE.top + DEF.stampSize / 2 },
+    };
+  })();
 
 const SCHEMA = {
   capsule: {
@@ -279,12 +319,12 @@ function addTextHit(id, role, text, x, y, opt) {
 }
 
 function addCapsuleHit(E, opts) {
-  const { x = 96, y = 72, h = 58, padX = 26, font = '600 26px "Noto Sans SC", sans-serif' } = opts;
+  const { x = scaled(96), y = scaled(72), h = scaled(58), padX = scaled(26), font = `600 ${fontFor(26, 'body')}px "Noto Sans SC", sans-serif` } = opts;
   const num = '01';
   const label = E.category ? `${E.text} · ${E.category}` : E.text;
   ctx.save();
   ctx.font = font;
-  const w = padX * 2 + ctx.measureText(num).width + 14 + ctx.measureText(label).width;
+  const w = padX * 2 + ctx.measureText(num).width + scaled(14) + ctx.measureText(label).width;
   ctx.restore();
   bridge.add({
     id: 'hud.capsule', role: 'hud',
@@ -295,7 +335,7 @@ function addCapsuleHit(E, opts) {
 }
 
 function addCountdownHit(text, opts) {
-  const { x = 1824, y = 1016, size = DEF.countdownSize, font = 'JetBrains Mono, monospace' } = opts;
+  const { x = W - SAFE.right, y = H - SAFE.bottom, size = DEF.countdownSize, font = 'JetBrains Mono, monospace' } = opts;
   ctx.save();
   ctx.font = `${size}px ${font}`;
   const w = ctx.measureText(text).width;
@@ -310,7 +350,7 @@ function addCountdownHit(text, opts) {
 
 function addStampHit(text, opts) {
   if (!text) return;   // 无品牌时不宣告零宽命中区（与 addTextHit 同一约定）
-  const { x = 1824, y = 72, size = DEF.stampSize, align = 'right', font = 'JetBrains Mono, monospace' } = opts;
+  const { x = W - SAFE.right, y = SAFE.top + DEF.stampSize / 2, size = DEF.stampSize, align = 'right', font = 'JetBrains Mono, monospace' } = opts;
   ctx.save();
   ctx.font = `${size}px ${font}`;
   const w = ctx.measureText(text).width;
@@ -336,7 +376,7 @@ function drawCountdownMaybe(u, E, opts) {
     drawCountdown(ctx, u, seg.duration, opts);
     return countdownText(u);
   }
-  const { x = 1824, y = 1016, size = DEF.countdownSize, color = DEF.countdownColor, font = 'JetBrains Mono, monospace' } = opts;
+  const { x = HUD_LAYOUT.countdown.x, y = HUD_LAYOUT.countdown.y, size = DEF.countdownSize, color = DEF.countdownColor, font = 'JetBrains Mono, monospace' } = opts;
   const text = String(E.text).slice(0, 8);
   ctx.save();
   ctx.font = `${size}px ${font}`;
@@ -348,23 +388,13 @@ function drawCountdownMaybe(u, E, opts) {
   return text;
 }
 
-/** 竖屏/方图的 chrome 安全区；横屏返回空对象，保持 common.js 缺省值逐值不变。 */
+/** 竖屏/方图的 chrome 安全区；设计画幅返回空对象，保持 common.js 缺省值逐值不变。 */
 function chromeLayout() {
-  if (!IS_PORTRAIT && !IS_SQUARE) return {};
-  const xL = Math.round(W * 0.08);
-  const xR = W - xL;
-  const yTop = Math.round(H * (IS_PORTRAIT ? 0.055 : 0.06));
-  const yBottom = Math.round(H * (IS_PORTRAIT ? 0.945 : 0.94));
-  return {
-    capsule: {
-      x: xL, y: yTop,
-      h: IS_PORTRAIT ? 52 : 54,
-      padX: IS_PORTRAIT ? 20 : 22,
-      font: `600 ${IS_PORTRAIT ? 22 : 24}px "Noto Sans SC", sans-serif`,
-    },
-    countdown: { x: xR, y: yBottom, size: IS_PORTRAIT ? 30 : 32 },
-    stamp: { x: xR, y: yTop, size: IS_PORTRAIT ? 20 : 22, align: 'right' },
-  };
+  if (K.design) return {};
+  // G12：不再按 IS_PORTRAIT/IS_SQUARE 分支手算百分比——所有非设计画幅统一走
+  // HUD_LAYOUT（贴 safe() 内边 + K 缩放字号）。旧分支在 640×360 仍返回 {}，
+  // 于是 common.js 的 1824/1016 缺省值直接出画。
+  return HUD_LAYOUT;
 }
 
 /** 标准 chrome：胶囊 / 倒计时 / 水印。默认参数与 common.js 缺省值逐值一致。 */
@@ -390,7 +420,7 @@ function drawChrome(u, E) {
   const cdText = drawCountdownMaybe(u, E.countdown, cdOpts);
   addCountdownHit(cdText, cdOpts);
 
-  const stBase = HAS_THEME ? { y: 72, size: 22, ...HUD.stamp } : { y: 72, size: 22 };
+  const stBase = HAS_THEME ? { y: HUD_LAYOUT.stamp.y, size: DEF.stampSize, ...HUD.stamp } : { y: HUD_LAYOUT.stamp.y, size: DEF.stampSize };
   const stOpts = {
     ...stBase,
     ...(LAYOUT.stamp || {}),
@@ -399,6 +429,119 @@ function drawChrome(u, E) {
   };
   drawStamp(ctx, E.stamp.text, stOpts);
   addStampHit(E.stamp.text, stOpts);
+}
+
+// ---------- G12：正文自适应排版 ----------
+// 目标（任意画幅都成立，不只是 1080p）：
+//   1. 每行宽度 ≤ W - 2*safe.x；
+//   2. 整块下沿 ≤ 字幕带顶（正文不压平台字幕/SRT 落位区）；
+//   3. 整块上沿 ≥ 胶囊下沿（大标题不压胶囊）；
+//   4. 字号有地板：正文不小于 typeSize('body', W, H)。
+// 1080p 不走这里（K.design 直接返回 null → 调用方用原常量），保证母带逐像素不变。
+
+const LINE_H = 1.18;
+
+/** 量一段文本在给定字号下的宽度。 */
+function measureAt(text, size, weight) {
+  ctx.save();
+  ctx.font = `${weight} ${size}px ${HEAD_FONT}`;
+  const w = ctx.measureText(String(text)).width;
+  ctx.restore();
+  return w;
+}
+
+/**
+ * 文本块排布：先按宽度缩字号（地板 minSize），地板还放不下就按字符断行。
+ * @returns {{lines:string[], size:number, lineH:number, width:number}}
+ */
+function fitBlock(text, reqSize, maxW, minSize, weight) {
+  const chars = Array.from(String(text || ''));
+  if (!chars.length) return { lines: [], size: reqSize, lineH: Math.round(reqSize * LINE_H), width: 0 };
+  let size = Math.max(minSize, Math.round(reqSize));
+  // 单行缩字号：每步 4%，直到放得下或触底。
+  while (size > minSize && measureAt(chars.join(''), size, weight) > maxW) {
+    size = Math.max(minSize, size - Math.max(1, Math.round(size * 0.04)));
+  }
+  const oneLine = measureAt(chars.join(''), size, weight);
+  if (oneLine <= maxW) {
+    return { lines: [chars.join('')], size, lineH: Math.round(size * LINE_H), width: oneLine };
+  }
+  // 地板字号仍超宽（超长文案）→ 按实测宽度断行，绝不让 bbox 出画。
+  const lines = [];
+  let cur = '';
+  let widest = 0;
+  ctx.save();
+  ctx.font = `${weight} ${size}px ${HEAD_FONT}`;
+  for (const ch of chars) {
+    const next = cur + ch;
+    if (cur && ctx.measureText(next).width > maxW) {
+      lines.push(cur);
+      widest = Math.max(widest, ctx.measureText(cur).width);
+      cur = ch;
+    } else {
+      cur = next;
+    }
+  }
+  ctx.restore();
+  if (cur) { lines.push(cur); widest = Math.max(widest, measureAt(cur, size, weight)); }
+  return { lines, size, lineH: Math.round(size * LINE_H), width: widest };
+}
+
+/**
+ * 正文块（主标题 + 副标题）在竖直可用区间里居中；放不下就整体缩字号到底。
+ * @returns {{title:object, sub:object, titleY:number, subY:number, gap:number}}
+ */
+function headlineLayout(E) {
+  const maxW = W - 2 * SAFE.left;
+  const bandTop = SAFE.subtitle.y0;
+  const topLimit = SAFE.top + HUD_LAYOUT.capsule.h + Math.round(16 * SCALE);
+  const avail = Math.max(1, bandTop - Math.round(8 * SCALE) - topLimit);
+  const bodyFloor = typeSize('body', W, H);
+  const titleFloor = bodyFloor;
+  const subFloor = Math.max(typeSize('caption', W, H), Math.round(bodyFloor * 0.72));
+
+  let titleSize = Math.max(titleFloor, Math.round(E.title.size));
+  let subSize = Math.max(subFloor, Math.round(E.sub.size));
+  let title = fitBlock(E.title.text, titleSize, maxW, titleFloor, 900);
+  let sub = fitBlock(E.sub.text, subSize, maxW, subFloor, 500);
+  let gap = Math.round(Math.max(title.size, sub.size) * 0.34);
+
+  // 竖直预算：先砍 gap，再等比砍字号（都不低于各自地板）。
+  const blockH = () => title.lines.length * title.lineH + gap
+    + (sub.lines.length ? sub.lines.length * sub.lineH : 0);
+  for (let guard = 0; guard < 24 && blockH() > avail; guard++) {
+    if (gap > Math.round(title.size * 0.12)) {
+      gap = Math.round(gap * 0.75);
+      continue;
+    }
+    const over = blockH() / avail;
+    const nextTitle = Math.max(titleFloor, Math.floor(title.size / over));
+    const nextSub = Math.max(subFloor, Math.floor(sub.size / over));
+    if (nextTitle === title.size && nextSub === sub.size) break;   // 已到双地板，停
+    title = fitBlock(E.title.text, nextTitle, maxW, titleFloor, 900);
+    sub = fitBlock(E.sub.text, nextSub, maxW, subFloor, 500);
+  }
+
+  const total = blockH();
+  let y = Math.round(topLimit + (avail - total) / 2);
+  const titleY = y + (title.lines.length * title.lineH) / 2;
+  y += title.lines.length * title.lineH + gap;
+  const subY = y + (sub.lines.length ? (sub.lines.length * sub.lineH) / 2 : 0);
+
+  return { title, sub, titleY, subY, gap, total, topLimit, bandTop, avail };
+}
+
+/** 逐行绘制文本块（居中），每行都登记命中区（同一 id，取整块 bbox）。 */
+function drawBlock(block, centerX, firstLineCenterY, color, id, role, schema) {
+  if (!block.lines.length) return;
+  ctx.fillStyle = color;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  block.lines.forEach((line, i) => {
+    const y = firstLineCenterY + i * block.lineH;
+    ctx.fillText(line, centerX, y);
+    addTextHit(id, role, line, centerX, y, { color, size: block.size, schema });
+  });
 }
 
 // ---------- themed helpers ----------
@@ -437,37 +580,61 @@ function drawThemedScene(t, u) {
 
   if (isGlass) {
     // 信息卡：1 块液态玻璃 + 卡后淡绿/淡粉柔光
-    const pw = IS_PORTRAIT ? Math.round(W * 0.84) : IS_SQUARE ? Math.round(W * 0.82) : 1060;
-    const ph = IS_PORTRAIT ? Math.round(H * 0.34) : IS_SQUARE ? Math.round(H * 0.46) : 470;
-    const px = (W - pw) / 2, py = H * 0.5 - ph / 2 - 8;
-    radialGlow(px + 90, py - 40, 430, tintA, 0.5);
-    radialGlow(px + pw - 130, py + ph + 20, 460, tintB, 0.46);
-    radialGlow(cx, cy, 720, accent, 0.18);
-    drawGlassPanel(ctx, THEME, { x: px, y: py, w: pw, h: ph, r: 42 });
+    // G12：设计画幅用原常量；其余画幅由 safe() + 字幕带顶推导，卡片绝不越带/出画。
+    const pw = K.design
+      ? (IS_PORTRAIT ? Math.round(W * 0.84) : IS_SQUARE ? Math.round(W * 0.82) : 1060)
+      : Math.min(W - 2 * SAFE.left, Math.round(1060 * SCALE));
+    const ph = K.design
+      ? (IS_PORTRAIT ? Math.round(H * 0.34) : IS_SQUARE ? Math.round(H * 0.46) : 470)
+      : Math.max(1, Math.round(Math.min(H - 2 * SAFE.top - HUD_LAYOUT.capsule.h, 470 * SCALE)));
+    const px = (W - pw) / 2;
+    const py = K.design ? H * 0.5 - ph / 2 - 8 : Math.round(SAFE.top + HUD_LAYOUT.capsule.h + (H - 2 * SAFE.top - HUD_LAYOUT.capsule.h - ph) / 2);
+    const glowScale = K.design ? 1 : Math.max(0.1, SCALE);
+    radialGlow(px + 90 * glowScale, py - 40 * glowScale, 430 * glowScale, tintA, 0.5);
+    radialGlow(px + pw - 130 * glowScale, py + ph + 20 * glowScale, 460 * glowScale, tintB, 0.46);
+    radialGlow(cx, cy, 720 * glowScale, accent, 0.18);
+    drawGlassPanel(ctx, THEME, { x: px, y: py, w: pw, h: ph, r: Math.max(6, Math.round(42 * (K.design ? 1 : SCALE))) });
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = hexToRgba(c.ink, 0.5);
-    ctx.font = `500 ${Math.round(22 * SCALE)}px "JetBrains Mono", monospace`;
-    ctx.fillText(`LIQUID GLASS · ${String(THEME.nameEn || THEME.id).toUpperCase()}`, cx, py + (SCALE === 1 ? 74 : ph * 0.16));
+    ctx.font = `500 ${fontFor(22, 'caption')}px "JetBrains Mono", monospace`;
+    ctx.fillText(`LIQUID GLASS · ${String(THEME.nameEn || THEME.id).toUpperCase()}`, cx,
+      py + (K.design ? 74 : ph * 0.16));
 
-    ctx.fillStyle = E.title.color;
-    ctx.font = `900 ${E.title.size}px ${HEAD_FONT}`;
-    const titleY = py + ph * 0.42;
-    ctx.fillText(E.title.text, cx, titleY);
-    addTextHit('title.main', 'title', E.title.text, cx, titleY, { color: E.title.color, size: E.title.size, schema: SCHEMA.title });
+    if (K.design) {
+      // 设计画幅：原常量直通（1080p 逐像素基线）
+      ctx.fillStyle = E.title.color;
+      ctx.font = `900 ${E.title.size}px ${HEAD_FONT}`;
+      const titleY = py + ph * 0.42;
+      ctx.fillText(E.title.text, cx, titleY);
+      addTextHit('title.main', 'title', E.title.text, cx, titleY, { color: E.title.color, size: E.title.size, schema: SCHEMA.title });
 
-    ctx.fillStyle = E.sub.color;
-    ctx.font = `500 ${E.sub.size}px ${HEAD_FONT}`;
-    const subY = py + ph * 0.655;
-    ctx.fillText(E.sub.text, cx, subY);
-    addTextHit('title.sub', 'title', E.sub.text, cx, subY, { color: E.sub.color, size: E.sub.size, schema: SCHEMA.sub });
+      ctx.fillStyle = E.sub.color;
+      ctx.font = `500 ${E.sub.size}px ${HEAD_FONT}`;
+      const subY = py + ph * 0.655;
+      ctx.fillText(E.sub.text, cx, subY);
+      addTextHit('title.sub', 'title', E.sub.text, cx, subY, { color: E.sub.color, size: E.sub.size, schema: SCHEMA.sub });
+    } else {
+      // G12：卡内自适应（宽度 fit + 卡内竖直居中），字号有 body 地板。
+      const innerW = Math.max(1, pw - 2 * Math.round(34 * SCALE));
+      const titleB = fitBlock(E.title.text, E.title.size, innerW, typeSize('body', W, H), 900);
+      const subB = fitBlock(E.sub.text, E.sub.size, innerW,
+        Math.max(typeSize('caption', W, H), Math.round(typeSize('body', W, H) * 0.72)), 500);
+      const gap = Math.round(Math.max(titleB.size, subB.size) * 0.30);
+      const blockH = titleB.lines.length * titleB.lineH + (subB.lines.length ? gap + subB.lines.length * subB.lineH : 0);
+      const blockTop = Math.round(py + ph * 0.30 + Math.max(0, (ph * 0.52 - blockH) / 2));
+      const titleCY = blockTop + (titleB.lines.length * titleB.lineH) / 2;
+      const subCY = blockTop + titleB.lines.length * titleB.lineH + gap + (subB.lines.length * subB.lineH) / 2;
+      drawBlock(titleB, cx, titleCY, E.title.color, 'title.main', 'title', SCHEMA.title);
+      drawBlock(subB, cx, subCY, E.sub.color, 'title.sub', 'title', SCHEMA.sub);
+    }
 
     // 两块主题色片：证明淡绿 / 淡粉确实来自主题数据
-    const pillW = Math.round(168 * SCALE), pillH = Math.round(54 * SCALE), gap = Math.round(24 * SCALE);
-    const x0 = cx - pillW - gap / 2;
+    const pillW = Math.round(168 * SCALE), pillH = Math.round(54 * SCALE), gapP = Math.round(24 * SCALE);
+    const x0 = cx - pillW - gapP / 2;
     const y0 = py + ph - Math.round(100 * SCALE);
-    for (const [x, fill, label] of [[x0, tintA, '淡绿'], [x0 + pillW + gap, tintB, '淡粉']]) {
+    for (const [x, fill, label] of [[x0, tintA, '淡绿'], [x0 + pillW + gapP, tintB, '淡粉']]) {
       roundRect(x, y0, pillW, pillH, pillH / 2);
       ctx.fillStyle = hexToRgba(fill, 0.78);
       ctx.fill();
@@ -475,37 +642,50 @@ function drawThemedScene(t, u) {
       ctx.strokeStyle = 'rgba(255,255,255,0.85)';
       ctx.stroke();
       ctx.fillStyle = c.ink;
-      ctx.font = `600 ${Math.max(12, Math.round(24 * SCALE))}px "Noto Sans SC", sans-serif`;
+      ctx.font = `600 ${fontFor(24, 'caption')}px "Noto Sans SC", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
       ctx.fillText(label, x + pillW / 2, y0 + pillH / 2 + 1);
     }
   } else {
     // 其他主题：材质背景 + 主题强调色圆环/柔光 + 主题色文字，不塞玻璃。
     const glowColor = THEME.mode === 'dark' ? accent : (c.accentSoft || accent);
-    const glowR = IS_PORTRAIT ? W * 0.55 : IS_SQUARE ? W * 0.5 : 640;
+    const glowR = K.design
+      ? (IS_PORTRAIT ? W * 0.55 : IS_SQUARE ? W * 0.5 : 640)
+      : Math.max(Math.min(W, H) * 0.25, 640 * SCALE);
     radialGlow(cx, cy, glowR, glowColor, THEME.mode === 'dark' ? 0.34 : 0.4);
 
-    const baseR = IS_PORTRAIT ? W * 0.30 : IS_SQUARE ? W * 0.28 : 230;
+    const baseR = K.design
+      ? (IS_PORTRAIT ? W * 0.30 : IS_SQUARE ? W * 0.28 : 230)
+      : Math.max(12, 230 * SCALE);
     const amp = IS_PORTRAIT ? 12 : IS_SQUARE ? 10 : 14;
     const r = baseR + amp * Math.sin(t * 2.1);
     ctx.strokeStyle = hexToRgba(accent, 0.9);
-    ctx.lineWidth = 4;
+    ctx.lineWidth = Math.max(1, Math.round(4 * (K.design ? 1 : SCALE)));
     ctx.beginPath();
     ctx.arc(cx, cy, r, t * 0.9, t * 0.9 + Math.PI * 1.5);
     ctx.stroke();
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = E.title.color;
-    ctx.font = `900 ${E.title.size}px ${HEAD_FONT}`;
-    const titleY = cy - 20 * SCALE;
-    ctx.fillText(E.title.text, cx, titleY);
-    addTextHit('title.main', 'title', E.title.text, cx, titleY, { color: E.title.color, size: E.title.size, schema: SCHEMA.title });
+    if (K.design) {
+      ctx.fillStyle = E.title.color;
+      ctx.font = `900 ${E.title.size}px ${HEAD_FONT}`;
+      const titleY = cy - 20 * SCALE;
+      ctx.fillText(E.title.text, cx, titleY);
+      addTextHit('title.main', 'title', E.title.text, cx, titleY, { color: E.title.color, size: E.title.size, schema: SCHEMA.title });
 
-    ctx.fillStyle = E.sub.color;
-    ctx.font = `500 ${E.sub.size}px ${HEAD_FONT}`;
-    const subY = cy + 150 * SCALE;
-    ctx.fillText(E.sub.text, cx, subY);
-    addTextHit('title.sub', 'title', E.sub.text, cx, subY, { color: E.sub.color, size: E.sub.size, schema: SCHEMA.sub });
+      ctx.fillStyle = E.sub.color;
+      ctx.font = `500 ${E.sub.size}px ${HEAD_FONT}`;
+      const subY = cy + 150 * SCALE;
+      ctx.fillText(E.sub.text, cx, subY);
+      addTextHit('title.sub', 'title', E.sub.text, cx, subY, { color: E.sub.color, size: E.sub.size, schema: SCHEMA.sub });
+    } else {
+      // G12：safe() 内竖直居中，宽度 fit，下沿不越字幕带，上沿不压胶囊。
+      const HL = headlineLayout(E);
+      drawBlock(HL.title, cx, HL.titleY, E.title.color, 'title.main', 'title', SCHEMA.title);
+      drawBlock(HL.sub, cx, HL.subY, E.sub.color, 'title.sub', 'title', SCHEMA.sub);
+    }
   }
 
   // standard chrome（胶囊 / 倒计时 / 水印）
@@ -540,24 +720,31 @@ function drawLegacyScene(t, u) {
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, W, H);
 
-  const r = 230 + 14 * Math.sin(t * 2.1);
+  const r = K.design ? 230 + 14 * Math.sin(t * 2.1) : Math.max(12, 230 * SCALE) + 14 * Math.sin(t * 2.1);
   ctx.strokeStyle = 'rgba(217,119,87,0.9)';
-  ctx.lineWidth = 4;
+  ctx.lineWidth = Math.max(1, Math.round(4 * (K.design ? 1 : SCALE)));
   ctx.beginPath(); ctx.arc(cx, cy, r, t * 0.9, t * 0.9 + Math.PI * 1.5); ctx.stroke();
 
-  ctx.fillStyle = E.title.color;
-  ctx.font = `900 ${E.title.size}px ${HEAD_FONT}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  const titleY = cy - 20 * SCALE;
-  ctx.fillText(E.title.text, cx, titleY);
-  addTextHit('title.main', 'title', E.title.text, cx, titleY, { color: E.title.color, size: E.title.size, schema: SCHEMA.title });
+  if (K.design) {
+    ctx.fillStyle = E.title.color;
+    ctx.font = `900 ${E.title.size}px ${HEAD_FONT}`;
+    const titleY = cy - 20 * SCALE;
+    ctx.fillText(E.title.text, cx, titleY);
+    addTextHit('title.main', 'title', E.title.text, cx, titleY, { color: E.title.color, size: E.title.size, schema: SCHEMA.title });
 
-  ctx.fillStyle = E.sub.color;
-  ctx.font = `500 ${E.sub.size}px ${HEAD_FONT}`;
-  const subY = cy + 150 * SCALE;
-  ctx.fillText(E.sub.text, cx, subY);
-  addTextHit('title.sub', 'title', E.sub.text, cx, subY, { color: E.sub.color, size: E.sub.size, schema: SCHEMA.sub });
+    ctx.fillStyle = E.sub.color;
+    ctx.font = `500 ${E.sub.size}px ${HEAD_FONT}`;
+    const subY = cy + 150 * SCALE;
+    ctx.fillText(E.sub.text, cx, subY);
+    addTextHit('title.sub', 'title', E.sub.text, cx, subY, { color: E.sub.color, size: E.sub.size, schema: SCHEMA.sub });
+  } else {
+    // G12：与主题路径同一套自适应（safe() + 字幕带 + body 地板）。
+    const HL = headlineLayout(E);
+    drawBlock(HL.title, cx, HL.titleY, E.title.color, 'title.main', 'title', SCHEMA.title);
+    drawBlock(HL.sub, cx, HL.subY, E.sub.color, 'title.sub', 'title', SCHEMA.sub);
+  }
   // === end demo content ===
 
   // standard chrome

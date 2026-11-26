@@ -28,6 +28,60 @@ export const SAFE_RATIO = {
 
 const clampInt = (n, min, max) => Math.max(min, Math.min(max, Math.round(n)));
 
+/** 设计面（这两页的常量是按它写死的：1824 / 96 / 116 / 160 …）。 */
+export const DESIGN_W = 1920;
+export const DESIGN_H = 1080;
+
+/**
+ * G12：统一画幅缩放常量。
+ *
+ *   K = min(W/1920, H/1080)          —— 设计面 1920×1080 上的等比缩放因子
+ *   design = (K === 1 且画幅就是 1920×1080)
+ *
+ * 关键语义：`design === true` 时页面必须走**设计值直通**分支（像素零变化），
+ * 只有非设计画幅才按 K 缩放。这不是性能优化，是验收契约——1080p 母带是交付
+ * 基线，golden/attest/determinism 三层都在它上面钉死；缩放一旦渗进默认画幅，
+ * 整条证明链同时失效（G12 纪律：宁可加条件分支，也不许动 1080p 像素）。
+ *
+ * 尺寸的另一半（字号下限）不在这里：调用方按元素角色取 typeSize(role, W, H)
+ * 当下限，避免「等比缩到不可读」。
+ * @param {number} W
+ * @param {number} H
+ * @returns {{K:number, design:boolean}}
+ */
+export function scaleK(W, H) {
+  const w = Number(W) || DESIGN_W;
+  const h = Number(H) || DESIGN_H;
+  const K = Math.min(w / DESIGN_W, h / DESIGN_H);
+  return { K, design: w === DESIGN_W && h === DESIGN_H };
+}
+
+/**
+ * 设计字号 → 当前画幅字号：按 K 缩放，但不低于 typeSize(role) 的 token 下限。
+ * design 画幅原值返回（1080p 逐值不变）。
+ * @param {number} px 设计面字号
+ * @param {'display'|'title'|'body'|'caption'} role 该文本的字阶角色（下限来源）
+ * @param {number} W
+ * @param {number} H
+ * @param {{K:number, design:boolean}} [k] scaleK 的结果（省一次计算）
+ */
+export function scaleFont(px, role, W, H, k) {
+  const s = k || scaleK(W, H);
+  if (s.design) return px;
+  return Math.max(typeSize(role, W, H), Math.round(px * s.K));
+}
+
+/**
+ * 设计像素 → 当前画幅像素（坐标 / 线宽 / 半径）。design 画幅原值返回。
+ * @param {number} px
+ * @param {{K:number, design:boolean}} k
+ */
+export function scalePx(px, k) {
+  const s = k || scaleK(DESIGN_W, DESIGN_H);
+  if (s.design) return px;
+  return Math.max(1, Math.round(px * s.K));
+}
+
 /**
  * 取某一级字号。按短边归一，竖屏不会因为画布变高而字变大。
  * @param {'display'|'title'|'body'|'caption'} role

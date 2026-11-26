@@ -48,7 +48,7 @@ cvs attest out/master.mp4 --verify attestation.json
 ## 4. 实测证据（本机，全部可复跑）
 
 - 幂等：`determinism-check --video --runs 3`（640×360 cyber-neon，当年漂移复现配置）→ 容器+帧层逐字节同。
-- 全链：mini-41s `--strict` e2e → QA 21 PASS/0 FAIL → 旗舰 demo 入库；fresh-clone `cvs attest --verify` 对 1230 帧/23 段血缘复跑 → container/frames/plan match、toolchain differ、`verdict=pass-with-note`（exit 0）。
+- 全链：mini-41s `--strict` e2e → QA 21 PASS/0 FAIL → 旗舰 demo 入库；fresh-clone `cvs attest --verify` 对 1230 帧/19 段血缘复跑 → container/frames/plan match、toolchain differ、`verdict=pass-with-note`（exit 0）。
 - 负例（防自证）：篡改 attestation 帧摘要 / 重编码像素变体 → verify 必红且指认到层与帧号（`test-attest` B4/C 组固化）。
 - 回归网：UNIT 全套由 `scripts/test-all.mjs --json` 机器汇总；golden 位级基线 4 projects × 3 frames = 12 静帧每次 CI 对账。
 

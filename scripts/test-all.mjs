@@ -71,6 +71,7 @@ const UNIT_SUITES = [
   'scripts/test-motionmd.mjs',      // G10/S3-4：spec→五维 Motion.md 导出 + parse 只出建议不改 spec
   'scripts/test-theme-polarity.mjs', // R2-05 收口：点缀极性一般解（KNOWN_RED 清零回归）+ layout0 双档 + 显式覆盖优先
   'scripts/test-catalog.mjs',       // G11：demo/目录实物——体积、豁免语义、catalog 条目数、README 不自认无成片
+  'scripts/test-doc-numbers.mjs',   // G17：文档数字闸——画风/主题/MCP/golden/demo 帧段数锚到单一真值 + 命令存在性
   'scripts/test-bypass-security.mjs', // G5：安全旁路回归（XSS/逃逸/CORS/原型污染/cue 注入/数值闸），与 test-spec-security 等尺
   'scripts/test-version-sync.mjs',
   'scripts/test-cache-identity.mjs', // 2026-11-25：段哈希/字体字节/缓存命中真字节校验

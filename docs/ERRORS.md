@@ -18,7 +18,7 @@
 
 脚本可以用退出码做粗分流，用 `--json` / `error.json` 的 `code` 做精确重试。
 
-## 已注册错误码（200）
+## 已注册错误码（205）
 
 | 错误码 | 阶段 | 退出码 | 含义 | 唯一动作 |
 |---|---|---|---|---|
@@ -116,6 +116,8 @@
 | `E_ASR_ENV` | render | 14 | 词级 ASR 环境缺失：python 无 faster-whisper 或模型不可得（在线首拉失败/离线无 HF_HOME 缓存） | pip install faster-whisper；离线机预置 huggingface 缓存（Systran/faster-whisper-large-v3）后用 --model 指本地目录 |
 | `E_ASR_RUN` | render | 13 | 词级 ASR 运行失败（设备/解码/超时） | 看 stderr python 侧原因；CPU 慢可 --device cpu 显式避免探测超时 |
 | `E_BLUR` | render | 11 | cvs build --motion-blur：tmix 后置 pass 失败（ffmpeg 非零 / 权重串非法 / 权重数不足 2） | 确认 ffmpeg 带 tmix（7.x 自带）；spec 里只填三档名 |
+| `E_PLAN_MANIFEST_MISMATCH` | render | 11 | render-manifest.json 与本次 plan 的段哈希不同源（多个构建共用同一 outDir 时互相覆写 plan.json） | 为每个 spec/构建使用独立的 render.outDir；或用 --no-resume 重渲该目录 |
+| `E_PLAN_STALE` | render | 10 | plan 生成后页面/字体字节已变化；继续渲染会把新像素写进旧段哈希，污染缓存与证书 | 重新运行 cvs plan/build 生成新 plan；不要手工复用旧 plan.json |
 | `E_RENDER` | render | 11 | 段渲染失败 | 看 failedSegments + render-manifest.json，修该段后重跑 |
 | `E_CONCAT` | concat | 12 | 拼接/转码失败 | 看 segments.txt 与 ffmpeg 输出 |
 | `E_ASR_PARSE` | qa | 2 | captions JSON 不可读/缺 segments[]（--apply 注入侧同样触发） | caption JSON 必须由 cvs caption 产出；手改保持 {segments:[{start,end,text,words[]}]} 结构 |
@@ -147,6 +149,7 @@
 | `E_TEXTS_OVERLAP` | qa | 1 | G7：同一帧两条正文级文本包围盒硬重叠（相交面积 >30% 小盒且 >400px²）——可读性破坏 | 调整文案长度/布局/出现时间；layout 冲突见 assets/catalog.html 代表帧定位 |
 | `E_TEXTS_PLACEHOLDER` | qa | 1 | G7：抽样帧出现了内建占位/兜底文案（表见 scripts/qa-text.mjs PLACEHOLDER 名单），说明页面在某参数路径下回落到开发者文案 | 给页面对应参数补消费（params.get 优先、内建压轴），或修正 plan 下发 |
 | `E_VERSION_UNKNOWN` | qa | 13 | 指定的版本快照不存在 | cvs history 查看可用版本 |
+| `W_TEXTS_COVERAGE_UNVERIFIED` | qa | 0 | 部分段 0 采样（页面导航超时等），相关文案的「是否上屏」无法判定；缺样本不等于未上屏 | 重跑该段或降低并发；--strict 下该 WARN 会拦 |
 | `W_TEXTS_DWELL` | qa | 0 | G7：文本停留 <max(1.8s, 语速+0.6s)。默认 WARN（存量 0.8s opening 类会全片红，不宜 error）；--strict 拦 | 加长段时长或拆短文案；flash/≤8码点短词已豁免 |
 | `W_TEXTS_GATE_SKIPPED` | qa | 0 | G7：qa-text 因无浏览器/降级链失败被跳过（exit 3 转译）——WARN 明示，绝不装绿 | 补 CHROME_EXE 后复跑 qa |
 | `W_TEXTS_NO_CONTRACT` | qa | 0 | G7：段页未暴露 window.__textsAt 契约——像素文本闸对该页盲（31 页续账中的未接页） | 页面 import common.js 管线即自动获得；自定义页按 references/skill-canvas-contract.md 接 __textsAt |
@@ -198,6 +201,7 @@
 | `E_FFPROBE` | ingest | 15 | E_FFPROBE：该模块的校验/运行错误（自动登记） | 按报错位置修正；无法判断时运行 `cvs doctor` 并附 out/error.json |
 | `E_FFPROBE_JSON` | ingest | 15 | E_FFPROBE_JSON：该模块的校验/运行错误（自动登记） | 按报错位置修正；无法判断时运行 `cvs doctor` 并附 out/error.json |
 | `E_FILM` | film | 10 | cvs film：spec 读取/解析失败或 OpenFilm IR 导出异常（含 --overrides 文件坏 JSON） | 确认 <spec.json> 可读且过 lint；overrides 文件须是 [{clipId, overrides}] 或其 {overrides:[…]} 包装 |
+| `E_FONT_SET_MISMATCH` | plan | 10 | shared/fonts 的实际 woff2 字节集合与 fonts.lock.json 不一致（同路径换字、缺字、陈旧文件都会失配） | 运行 npm ci && node scripts/build-fonts.mjs，或恢复与 lock 匹配的字体包 |
 | `E_FORBIDDEN_WORD` | brand | 10 | E_FORBIDDEN_WORD：该模块的校验/运行错误（自动登记） | 按报错位置修正；无法判断时运行 `cvs doctor` 并附 out/error.json |
 | `E_FRAME` | preview | 0 | 帧请求非法（越界/非整数） | 帧号取 0..frames-1 的整数 |
 | `E_INGEST` | ingest | 15 | E_INGEST：该模块的校验/运行错误（自动登记） | 按报错位置修正；无法判断时运行 `cvs doctor` 并附 out/error.json |
@@ -208,6 +212,7 @@
 | `E_NO_FILE_PART` | preview | 0 | multipart 里没有带 filename 的文件分段 | 用 fetch FormData 附加 File |
 | `E_OUTPATH_ESCAPE` | mcp | 2 | G5-2：cvs_new 的 outPath 逃逸项目根（../ 穿越、绝对路径或 symlink 解析后落在 ROOT 之外），写盘被拒 | 把 outPath 指到仓库内路径（相对项目根或仓库内绝对路径）；需要写仓库外请显式换用文件系统工具 |
 | `E_PAGE_BARE` | plan | 10 | 页面（或其递归依赖）import 了 bare 模块说明符（node_modules/CDN 包名）。它不进 segmentHash：库一升级缓存就命中旧画面且 build 报成功——正是 plan.mjs 注释点名要防的假绿。CVS 是零依赖产品，第三方渲染库必须自实现或走页面内联脚本 | 把该 import 换成仓内相对路径（./、templates/、shared/、assets/、content/）或内联实现；确需外部库时写进 docs/DECISIONS.md 并经 --allow-remote-pages 之外的显式评审 |
+| `E_PAGE_DEPTH` | plan | 10 | 页面本地依赖链超过 64 层；继续静默截断会让深层依赖变化不进入缓存键 | 拆分页面依赖图或减少嵌套 import；不要用动态加载绕过内容寻址 |
 | `E_PATH` | preview | 0 | 预览路径非法（穿越/隐藏目录） | 路径必须落在仓库根内 |
 | `E_PAYLOAD_TOO_LARGE` | preview | 413 | 反代请求体超过 1MB 上限（源头掐断，不向上游灌数据） | 缩小提交体：拆小 spec 或分次评论 |
 | `E_READ_ERROR` | preview | 0 | 读取上传数据出错（连接中断或超限已断） | 重试；大文件建议先裁剪 |
@@ -225,8 +230,8 @@
 
 ## 覆盖情况
 
-- 代码中出现的 `E_*`：187
-- 已注册且被使用：187
+- 代码中出现的 `E_*`：195
+- 已注册且被使用：195
 - 未注册：0
 
-- 已注册但当前未使用：13（E_OUTPATH_ESCAPE, E_TEXTS_BAND_INVASION, E_TEXTS_COPY_NOT_RENDERED, E_TEXTS_OVERLAP, E_TEXTS_PLACEHOLDER, W_COPY_CAPTION_UNCONSUMED, W_FLASH_DEAD, W_FLASH_WORDS_REUSE, W_FLASH_WORDS_UNUSED, W_SEAM_DIRECTION, W_TEXTS_DWELL, W_TEXTS_GATE_SKIPPED, W_TEXTS_NO_CONTRACT）
+- 已注册但当前未使用：10（E_OUTPATH_ESCAPE, W_COPY_CAPTION_UNCONSUMED, W_FLASH_DEAD, W_FLASH_WORDS_REUSE, W_FLASH_WORDS_UNUSED, W_SEAM_DIRECTION, W_TEXTS_COVERAGE_UNVERIFIED, W_TEXTS_DWELL, W_TEXTS_GATE_SKIPPED, W_TEXTS_NO_CONTRACT）

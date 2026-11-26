@@ -16,7 +16,7 @@ import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
 import { buildPlan as buildLegacyPlan, concatList, formatPlan } from './timeline.mjs';
-import { normalizeSpec, validateSpec, specToTimeline, specDuration, SPEC_VERSION, ENGINE_VERSION } from './spec.mjs';
+import { normalizeSpec, validateSpec, specToTimeline, specDuration, SPEC_VERSION, ENGINE_VERSION, CONTRACT_VERSION } from './spec.mjs';
 import { browserCandidates, resolveOnPath } from './cdp.mjs';
 import { renderIdentity } from './render-segment.mjs';
 import { fontSetIdentity } from '../scripts/lib/font-identity.mjs';
@@ -313,6 +313,9 @@ export function segmentHash(segment, meta, spec, opts = {}) {
   const payload = JSON.stringify({
     plan: PLAN_VERSION,
     engine: ENGINE_VERSION,
+    // v4.15/G14-F：页面契约字段面版本。QA 的可读性结论依赖它——契约变了，
+    // 缓存里的旧片就不再是「同一份可判读输入」。
+    contract: CONTRACT_VERSION,
     // R3（RT-04 #4）：Node/ffmpeg 版本进 payload，换工具链后缓存自然全量失效。
     toolchain: opts.root ? toolchainFingerprint() : '',
     id: segment.id,
