@@ -24,6 +24,7 @@ import os
 import shutil
 import subprocess
 import sys
+import hashlib
 
 import numpy as np
 from scipy.io import wavfile
@@ -190,6 +191,7 @@ def main() -> int:
     ap.add_argument('--out', default=os.path.join('audio', 'vo.wav'))
     ap.add_argument('--provider', choices=['piper', 'offline'], default=offline_probe())
     ap.add_argument('--timing', help='output word timings JSON')
+    ap.add_argument('--seed', type=int, default=7, help='deterministic offline synth seed (default: 7)')
     args = ap.parse_args()
 
     if args.lines:
@@ -209,7 +211,22 @@ def main() -> int:
         return 2
 
     total = max(l['start'] + l.get('duration', 0) for l in lines)
-    mono, timings = synthesize_offline(lines, total=total)
+
+    if any((l.get('source') or {}).get('kind') == 'asset' for l in lines):
+        try:
+            timings = consume_asset_lines(lines, args.out)
+        except ValueError as e:
+            print(f'[E_VOICE_ASSET] {e}', file=sys.stderr)
+            return 4
+        if args.timing:
+            os.makedirs(os.path.dirname(os.path.abspath(args.timing)), exist_ok=True)
+            with open(args.timing, 'w', encoding='utf-8') as fh:
+                json.dump(timings, fh, ensure_ascii=False, indent=1)
+            print(f'timings: {len(timings)} tokens -> {args.timing}', file=sys.stderr)
+        print(f'wrote {args.out}  {total:.2f}s  provider=asset (verbatim, no synthesis)')
+        return 0
+
+    mono, timings = synthesize_offline(lines, total=total, seed=args.seed)
 
     if args.provider == 'piper' and run_provider_piper(
             [(l['text'], l['start'], l.get('duration', 0)) for l in lines], args.out):
@@ -232,6 +249,100 @@ def main() -> int:
 
 def offline_probe() -> str:
     return 'offline'
+
+
+def _sha256_file(path: str) -> str:
+    h = hashlib.sha256()
+    with open(path, 'rb') as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b''):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def consume_asset_lines(lines, out_path: str):
+    """用户/已物化 VO 资产直通：校验哈希后复制或按行 offset 混音，绝不重复合成。
+
+    返回 timings；任一行不是 asset 源时拒绝混合模式，避免一部分资产、一部分
+    模型调用在构建期偷偷发生。词级时间戳沿用 spec 的绝对时间轴。
+    """
+    root = os.path.realpath(os.getcwd())
+    resolved = []
+    for line in lines:
+        source = line.get('source') or {}
+        if source.get('kind') != 'asset':
+            raise ValueError('mixed VO sources are not supported; bind every row to an asset')
+        rel = source.get('path')
+        expected = str(source.get('sha256') or '').lower()
+        if not rel or not expected:
+            raise ValueError('asset source requires path and sha256')
+        candidate = os.path.realpath(os.path.join(root, rel))
+        if os.path.commonpath([root, candidate]) != root:
+            raise ValueError('asset path escapes project root')
+        if not os.path.isfile(candidate):
+            raise ValueError(f'asset file not found: {rel}')
+        actual = _sha256_file(candidate)
+        if actual != expected:
+            raise ValueError(f'asset sha256 mismatch: {rel}')
+        resolved.append((candidate, float(line.get('start', 0) or 0)))
+        if resolved[-1][1] < 0:
+            raise ValueError('asset VO start must be non-negative')
+
+    if not resolved:
+        raise ValueError('no asset source')
+    os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
+    unique = {candidate for candidate, _ in resolved}
+    if len(unique) == 1 and len(resolved) == 1:
+        shutil.copyfile(resolved[0][0], out_path)
+    else:
+        from scipy.signal import resample_poly
+
+        clips = []
+        channels = 1
+        for candidate, start in resolved:
+            rate, data = wavfile.read(candidate)
+            if data.ndim == 1:
+                data = data[:, None]
+            if np.issubdtype(data.dtype, np.integer):
+                info = np.iinfo(data.dtype)
+                audio = data.astype(np.float32) / float(max(abs(info.min), info.max))
+            else:
+                audio = data.astype(np.float32)
+            if rate != SR:
+                audio = resample_poly(audio, SR, rate, axis=0).astype(np.float32)
+            channels = max(channels, audio.shape[1])
+            clips.append((start, audio))
+        total_frames = max(int(round(start * SR)) + audio.shape[0] for start, audio in clips)
+        mixed = np.zeros((total_frames, channels), dtype=np.float32)
+        for start, audio in clips:
+            offset = max(0, int(round(start * SR)))
+            end = min(total_frames, offset + audio.shape[0])
+            if end <= offset:
+                continue
+            block = audio[:end - offset]
+            if block.shape[1] == 1 and channels > 1:
+                block = np.repeat(block, channels, axis=1)
+            elif block.shape[1] < channels:
+                block = np.pad(block, ((0, 0), (0, channels - block.shape[1])))
+            mixed[offset:end] += block[:, :channels]
+        peak = float(np.max(np.abs(mixed))) if mixed.size else 0.0
+        if peak > 0.95:
+            mixed *= 0.95 / peak
+        wavfile.write(out_path, SR, np.ascontiguousarray((np.clip(mixed, -1, 1) * 32767.0).astype(np.int16)))
+
+    timings = []
+    for line in lines:
+        words = line.get('words') or []
+        if words:
+            for word in words:
+                t0 = float(word.get('t0', line.get('start', 0)))
+                t1 = float(word.get('t1', t0))
+                timings.append({'text': str(word.get('w', '')), 'start': round(t0, 3),
+                                'duration': round(max(0.0, t1 - t0), 3)})
+        else:
+            start = float(line.get('start', 0))
+            timings.append({'text': str(line.get('text', '')), 'start': round(start, 3),
+                            'duration': round(float(line.get('duration', 0)), 3)})
+    return timings
 
 
 if __name__ == '__main__':

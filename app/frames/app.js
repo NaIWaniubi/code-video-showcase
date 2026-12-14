@@ -55,6 +55,13 @@ const el = {
   segList: $('segList'),
   sourceInfo: $('sourceInfo'),
   recent: $('recent'),
+  masterVideo: $('masterVideo'),
+  loadMaster: $('loadMaster'),
+  masterStatus: $('masterStatus'),
+  fullscreenBtn: $('fullscreenBtn'),
+  safeToggle: $('safeToggle'),
+  safeArea: $('safe-area'),
+  letterboxToggle: $('letterboxToggle'),
 };
 
 const state = {
@@ -87,9 +94,13 @@ const state = {
   raf: 0,
   playT0: 0,
   playF0: 0,
+  master: { active: false, job: null, projectId: null, fps: 30, dirty: false, seeking: false, token: 0 },
 };
 
 import { splitSegmentAt, EditStack } from '../shared/segment-edit.mjs';
+import { loadProject } from '../shared/project.mjs';
+import { specHash } from '../script/model.mjs';
+import { masterUrl, selectMasterJob, previewStatus, clampSeek, frameAtTime, shouldCorrectDrift, loopBounds } from '../timeline/preview.mjs';
 
 const CACHE_LIMIT = 260;
 const LIVE_POOL_MAX = 6;
@@ -484,7 +495,7 @@ function showLive(idx) {
 
 // ── 显示一帧（统一入口） ───────────────────────────────────────────────────
 
-function show(n, { force = false } = {}) {
+function show(n, { force = false, fromMaster = false } = {}) {
   const m = state.meta;
   if (!m) return;
   const idx = clamp(Math.round(Number(n) || 0), 0, m.frames - 1);
@@ -492,6 +503,7 @@ function show(n, { force = false } = {}) {
   state.n = idx;
   state.shown = true;
   updateHud();
+  if (state.master.active && !fromMaster) { seekMaster(idx); return; }
 
   if (state.mode === 'live') {
     showLive(idx);
@@ -520,6 +532,7 @@ function show(n, { force = false } = {}) {
 // ── 播放 ────────────────────────────────────────────────────────────────────
 
 function stopPlay() {
+  if (state.master.active) el.masterVideo.pause();
   state.playing = false;
   cancelAnimationFrame(state.raf);
   el.play.textContent = '播放';
@@ -530,6 +543,18 @@ function stopPlay() {
 function startPlay() {
   const m = state.meta;
   if (!m) return;
+  if (state.master.active) {
+    el.masterVideo.playbackRate = state.rate;
+    el.masterVideo.play().then(() => {
+      state.playing = true;
+      el.play.textContent = '暂停';
+      el.play.classList.add('playing');
+      state.playT0 = performance.now();
+      state.playF0 = state.n;
+      state.raf = requestAnimationFrame(tick);
+    }).catch((error) => setStatus(`母版播放失败：${error.message}`, 'err'));
+    return;
+  }
   const [lo, hi] = activeRange();
   if (state.n >= hi) show(lo, { force: true });
   const seg = segmentAt(state.n);
@@ -561,7 +586,11 @@ function tick(now) {
     if (state.loop) target = lo + ((target - lo) % span);
     else { show(hi, { force: true }); stopPlay(); return; }
   }
-  if (target !== state.n) show(target);
+  if (target !== state.n) show(target, { fromMaster: true });
+  if (state.master.active) {
+    const drift = el.masterVideo.currentTime - state.n / m.fps;
+    if (shouldCorrectDrift(drift, state.master.seeking)) el.masterVideo.currentTime = clampSeek(state.n / m.fps, el.masterVideo.duration);
+  }
   state.raf = requestAnimationFrame(tick);
 }
 
@@ -918,6 +947,7 @@ window.addEventListener('pagehide', () => { if (state.id) releaseServerSource(st
 function clearSource() {
   const prevId = state.id;
   stopPlay();
+  resetMaster();
   clearInterval(state.poll);
   state.poll = 0;
   if (state.statsTimer) { clearInterval(state.statsTimer); state.statsTimer = 0; }
@@ -1095,6 +1125,24 @@ async function downloadFrame() {
   if (!m) return;
   const n = state.n;
   const name = `frame-${String(n).padStart(6, '0')}`;
+
+  if (state.master.active) {
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = el.masterVideo.videoWidth;
+      canvas.height = el.masterVideo.videoHeight;
+      canvas.getContext('2d').drawImage(el.masterVideo, 0, 0);
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+      if (!blob) throw new Error('当前视频帧无法编码');
+      const url = URL.createObjectURL(blob);
+      triggerDownload(url, `${name}.png`);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setStatus(`已导出母版第 ${n} 帧 PNG`, 'ok');
+    } catch (error) {
+      setStatus(`母版帧导出失败：${error.message}`, 'err');
+    }
+    return;
+  }
 
   if (state.mode === 'live') {
     const seg = segmentAt(n);
@@ -1402,6 +1450,122 @@ function renderRange() {
   el.rangebar.style.width = `${((hi - lo + 1) / m.frames) * 100}%`;
 }
 
+// ── E2: built-master audible preview ─────────────────────────────────────────
+
+function updateMasterFrame(mediaTime) {
+  if (!state.master.active || !state.meta) return;
+  const frame = clamp(frameAtTime(mediaTime, state.meta.fps), 0, state.meta.frames - 1);
+  if (frame === state.n) return;
+  state.n = frame;
+  state.shown = true;
+  updateHud();
+  el.prev.disabled = frame <= 0;
+  el.first.disabled = frame <= 0;
+  el.next.disabled = frame >= state.meta.frames - 1;
+  el.last.disabled = frame >= state.meta.frames - 1;
+  scheduleStrip();
+}
+
+function seekMaster(frame) {
+  if (!state.master.active) return;
+  state.master.seeking = true;
+  el.masterVideo.currentTime = clampSeek(frame / state.meta.fps, el.masterVideo.duration || frame / state.meta.fps);
+}
+
+function armVideoFrameCallback() {
+  if (!state.master.active) return;
+  if (typeof el.masterVideo.requestVideoFrameCallback === 'function') {
+    el.masterVideo.requestVideoFrameCallback((_now, metadata) => {
+      updateMasterFrame(metadata.mediaTime);
+      armVideoFrameCallback();
+    });
+  } else {
+    el.masterVideo.addEventListener('timeupdate', () => updateMasterFrame(el.masterVideo.currentTime), { passive: true });
+  }
+}
+
+async function loadMaster() {
+  el.loadMaster.disabled = true;
+  el.masterStatus.textContent = '正在查找当前项目的构建…';
+  try {
+    const project = await loadProject();
+    state.master.projectId = project.projectId;
+    if (project.projectId) window.CVSUI?.projectScope.set(project.projectId);
+    const response = await fetch(`/jobs?project=${encodeURIComponent(project.projectId || 'default')}`, { headers: { Accept: 'application/json' }, cache: 'no-store' });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const body = await response.json();
+    const job = selectMasterJob(body.jobs, project.projectId);
+    if (!job) {
+      el.masterStatus.textContent = '当前项目没有已构建母版；低清有声草稿暂不支持，保留无声帧预览。';
+      return;
+    }
+    let builtSpec = null;
+    if (job.specPath) {
+      const specResponse = await fetch(`/${job.specPath.replace(/^\/+/, '')}`, { cache: 'no-store' });
+      if (specResponse.ok) builtSpec = await specResponse.json();
+    }
+    const dirty = builtSpec ? specHash(builtSpec) !== specHash(project.spec) : true;
+    const status = previewStatus({ built: true, dirty, draftAvailable: false, fps: project.spec.format?.fps || 30 });
+    stopPlay();
+    state.master = { active: true, job, projectId: project.projectId, fps: Number(project.spec.format?.fps) || 30, dirty, seeking: false, token: state.master.token + 1 };
+    const token = state.master.token;
+    el.masterVideo.src = masterUrl(job, project.projectId);
+    el.masterVideo.hidden = false;
+    el.masterVideo.classList.toggle('letterbox', el.letterboxToggle.checked);
+    el.img.hidden = true;
+    for (const entry of livePool.values()) entry.el.classList.add('off');
+    el.stageWrap.classList.remove('no-source');
+    el.masterStatus.textContent = status.message;
+    setStatus(status.message, dirty ? 'warn' : 'ok');
+    el.masterVideo.addEventListener('loadedmetadata', () => {
+      if (token !== state.master.token) return;
+      const fps = state.master.fps;
+      const frames = Math.max(1, Math.round(el.masterVideo.duration * fps));
+      if (!state.meta) {
+        state.meta = { kind: 'master', frames, fps, width: project.spec.format?.width || 1920, height: project.spec.format?.height || 1080, segments: [] };
+        state.mode = 'master';
+        el.slider.max = String(frames - 1);
+        el.frameNum.max = String(frames - 1);
+        el.total.textContent = fmtInt(frames);
+      }
+      setControlsEnabled(true);
+      state.n = clamp(state.n, 0, frames - 1);
+      updateHud();
+      armVideoFrameCallback();
+    }, { once: true });
+    el.masterVideo.addEventListener('seeking', () => { state.master.seeking = true; }, { passive: true });
+    el.masterVideo.addEventListener('seeked', () => { state.master.seeking = false; updateMasterFrame(el.masterVideo.currentTime); }, { passive: true });
+    el.masterVideo.addEventListener('ended', () => {
+      if (state.loop) { seekMaster(activeRange()[0]); el.masterVideo.play().catch(() => {}); }
+      else stopPlay();
+    });
+    el.masterVideo.load();
+  } catch (error) {
+    el.masterStatus.textContent = `母版载入失败：${error.message}。无声帧预览仍可使用。`;
+    setStatus(`母版载入失败：${error.message}`, 'err');
+  } finally {
+    el.loadMaster.disabled = false;
+  }
+}
+
+function resetMaster() {
+  state.master.token++;
+  state.master.active = false;
+  el.masterVideo.pause();
+  el.masterVideo.removeAttribute('src');
+  el.masterVideo.load();
+  el.masterVideo.hidden = true;
+  el.safeArea.hidden = true;
+}
+
+el.loadMaster.addEventListener('click', loadMaster);
+el.fullscreenBtn.addEventListener('click', () => {
+  if (!document.fullscreenElement) el.stageWrap.requestFullscreen?.().catch(() => {});
+  else document.exitFullscreen?.().catch(() => {});
+});
+el.safeToggle.addEventListener('change', () => { el.safeArea.hidden = !el.safeToggle.checked; });
+el.letterboxToggle.addEventListener('change', () => el.masterVideo.classList.toggle('letterbox', el.letterboxToggle.checked));
+
 // ── boot ────────────────────────────────────────────────────────────────────
 
 async function boot() {
@@ -1428,6 +1592,10 @@ async function boot() {
   else if (params.get('plan')) { el.kind.value = 'spec'; el.path.value = params.get('plan'); q.set('plan', params.get('plan')); }
   else if (params.get('spec')) { el.kind.value = 'spec'; el.path.value = params.get('spec'); q.set('spec', params.get('spec')); }
   if (params.get('fps')) { el.fps.value = params.get('fps'); q.set('fps', params.get('fps')); }
+  if (params.get('master') && !state.id) {
+    await loadMaster();
+    return;
+  }
   if (![...q.keys()].length) {
     // 防御：boot 重入/查询串丢失时不得打断已挂载的会话（历史缺陷曾让控件集体失灵）。
     if (state.id) { setStatus('已就绪 · ' + fmtInt(state.meta?.frames || 0) + ' 帧', 'ok'); return; }

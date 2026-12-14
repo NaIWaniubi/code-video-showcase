@@ -5,6 +5,7 @@
  *   node scripts/doctor.mjs            # human table
  *   node scripts/doctor.mjs --json     # machine-readable (+ cliVersion / resolved paths)
  *   node scripts/doctor.mjs --strict   # exit 1 when *anything* is missing (including optional)
+ *   node scripts/doctor.mjs --preflight-only [--json]  # disk/memory only; no browser/FFmpeg/Python probes
  *
  * v2.3.5:
  *   - Node 22+ 是默认渲染路径的硬要求（raw CDP 依赖全局 WebSocket）；
@@ -18,8 +19,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { browserCandidates } from '../templates/cdp.mjs';
-import { fontSetIdentity } from './lib/font-identity.mjs';
+import { collectPreflight, formatPreflightFailure } from './lib/preflight.mjs';
+import { resolveBash } from './lib/shell.mjs';
 
 const CLI_VERSION = (() => {
   try { return JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version; }
@@ -29,9 +30,60 @@ const CLI_VERSION = (() => {
 const args = process.argv.slice(2);
 const json = args.includes('--json');
 const strict = args.includes('--strict');
+const preflightOnly = args.includes('--preflight-only');
+const root = process.cwd();
 const rows = [];
 const add = (group, name, ok, detail, required = true, extra = {}) =>
   rows.push({ group, name, ok, detail, required, ...extra });
+
+// Lightweight resource check: deliberately returns before runtime/browser/FFmpeg/Python probes.
+if (preflightOnly) {
+  let preflight;
+  try {
+    preflight = collectPreflight({ outputPath: root, env: process.env });
+  } catch (error) {
+    preflight = {
+      ok: false,
+      checks: [{
+        kind: 'config', path: root, freeBytes: null, totalBytes: null, freePercent: null,
+        requiredBytes: null, requiredPercent: null, ok: false,
+        message: `preflight configuration error: ${error.message}`,
+      }],
+      summary: 'preflight failed: config',
+    };
+  }
+  const preflightRows = preflight.checks.map((check) => ({
+    group: 'preflight',
+    name: check.kind === 'disk' ? 'disk preflight' : check.kind === 'memory' ? 'memory preflight' : 'preflight config',
+    ok: check.ok,
+    detail: check.message,
+    required: true,
+    code: 'E_ENV',
+    fix: formatPreflightFailure(preflight),
+  }));
+  const failed = preflightRows.filter((r) => !r.ok).length;
+  if (json) {
+    console.log(JSON.stringify({
+      ok: preflight.ok,
+      cliVersion: CLI_VERSION,
+      strict,
+      preflightOnly: true,
+      preflight,
+      rows: preflightRows,
+      failed,
+      warnings: 0,
+      strictFailed: failed,
+    }, null, 2));
+  } else {
+    for (const row of preflightRows) {
+      console.log(`  ${row.ok ? '✓' : '✗'} ${row.name.padEnd(22)} ${row.detail}`);
+      if (!row.ok) console.log(`      ${row.code}: ${row.fix}`);
+    }
+    console.log(`\n${preflight.ok ? '✓ preflight ready' : `✗ ${failed} preflight check(s) failed`}`);
+    console.log(`  cli ${CLI_VERSION} · ${process.platform} · node ${process.versions.node}`);
+  }
+  process.exit(preflight.ok ? 0 : 1);
+}
 
 function run(cmd, a = []) {
   const r = spawnSync(cmd, a, { encoding: 'utf8', windowsHide: true });
@@ -82,6 +134,8 @@ add('ffmpeg', 'ffprobe', fp.ok, fp.ok ? fp.out.split('\n')[0] : 'not found', tru
 });
 
 // ── renderer ───────────────────────────────────────────────────────────────
+// Loaded only after the preflight-only early return above.
+const { browserCandidates } = await import('../templates/cdp.mjs');
 const candidates = browserCandidates();
 let pw = false;
 try { await import('playwright'); pw = true; } catch { try { await import('playwright-core'); pw = true; } catch { /* none */ } }
@@ -104,9 +158,25 @@ add('browser', 'renderer', candidates.length > 0 && (pw || hasWs),
     code: 'E_RENDERER',
     fix: 'use Node 22+ with system Chrome, or install Playwright with browsers (`npx playwright install chromium`)',
   });
+// 慢盘探测：Chrome 的 user-data-dir 在慢盘上会把启动拖到十几秒。
+// 实测（不猜盘符类型）：小文件追加 + 目录创建的延迟。
+{
+  const { probeProfileDisk } = await import('../lib/browser/profile-cache.mjs');
+  const probe = await probeProfileDisk({ root }).catch((error) => ({ level: 'unknown', error: String(error?.code ?? error) }));
+  const cacheRoot = process.env.CVS_BROWSER_PROFILE_CACHE || '';
+  const slow = probe.level === 'slow';
+  add('browser', 'profile disk', !slow || Boolean(cacheRoot),
+    probe.error
+      ? `probe failed: ${probe.error}`
+      : `append=${probe.appendMs}ms mkdir=${probe.mkdirMs}ms level=${probe.level}${cacheRoot ? ` cache=${cacheRoot}` : ''}`,
+    false, {
+      code: 'W_SLOW_PROFILE_DISK',
+      ...(probe.advice ? { fix: probe.advice } : {}),
+    });
+}
 
 // ── shell / python ─────────────────────────────────────────────────────────
-const BASH = process.env.BASH || 'bash';
+const BASH = resolveBash();
 const bash = run(BASH, ['--version']);
 add('shell', 'bash', bash.ok, bash.ok ? bash.out.split('\n')[0] : 'not found (needed for --audio concat)', true, {
   code: 'E_NO_BASH', fix: 'Windows: install Git for Windows (Git Bash); Linux/macOS: built-in',
@@ -139,7 +209,6 @@ if (py.ok) {
 }
 
 // ── project assets ─────────────────────────────────────────────────────────
-const root = process.cwd();
 // 容器镜像里可以把字体交给系统（fonts-noto-cjk）；此时 shared/fonts 缺失不算硬失败。
 const allowSystemFonts = process.env.CVS_ALLOW_SYSTEM_FONTS === '1';
 for (const [name, p, required, code] of [
@@ -165,6 +234,7 @@ for (const [name, p, required, code] of [
 try {
   // Verify the actual woff2 bytes, not merely the file count.  A same-path
   // replacement used to pass doctor and then hit an old glyph cache.
+  const { fontSetIdentity } = await import('./lib/font-identity.mjs');
   const fonts = fontSetIdentity(root, { allowSystemFonts });
   add('assets', 'shared/fonts.lock.json', fonts.ok, fonts.system
     ? `system fonts (${fonts.hash})`
@@ -181,6 +251,31 @@ try {
     add('disk', 'free space', freeGb > 2, `${freeGb.toFixed(1)} GB`, false, { code: 'W_DISK', fix: 'free at least 2 GB' });
   }
 } catch { /* statfs optional */ }
+
+// S1-2: keep the legacy probes above, but expose the same fail-closed gate used
+// by compile. JSON consumers get the full preflight object as well as rows.
+let preflight;
+try {
+  preflight = collectPreflight({ outputPath: root, env: process.env });
+} catch (error) {
+  preflight = {
+    ok: false,
+    checks: [{
+      kind: 'config', path: root, freeBytes: null, totalBytes: null, freePercent: null,
+      requiredBytes: null, requiredPercent: null, ok: false,
+      message: `preflight configuration error: ${error.message}`,
+    }],
+    summary: 'preflight failed: config',
+  };
+}
+for (const check of preflight.checks) {
+  const name = check.kind === 'disk' ? 'disk preflight'
+    : check.kind === 'memory' ? 'memory preflight' : 'preflight config';
+  add('preflight', name, check.ok, check.message, true, {
+    code: 'E_ENV',
+    fix: formatPreflightFailure(preflight),
+  });
+}
 
 const failed = rows.filter((r) => r.required && !r.ok);
 const warnings = rows.filter((r) => !r.required && !r.ok);
@@ -203,6 +298,7 @@ if (json) {
     cliVersion: CLI_VERSION,
     strict,
     resolved,
+    preflight,
     rows,
     failed: failed.length,
     warnings: warnings.length,

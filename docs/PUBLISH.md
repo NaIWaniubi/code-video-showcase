@@ -6,7 +6,7 @@
 
 ## 1. 版本号与标签
 
-1. 四方同步由 `test-version-sync` 钉死（package.json / SKILL.md frontmatter / cvs --version / CHANGELOG 头）。发版只改前三处 + CHANGELOG 新节。
+1. 五方同步由 `test-version-sync` 钉死（package.json / package-lock.json / SKILL.md frontmatter / cvs --version / CHANGELOG 头）。发版只改前四处 + CHANGELOG 新节；lock 的根包版本与 Node engines 必须一起更新。
 2. `git tag v<X.Y.Z>`；**sync-releases.yml 以 `git tag --list` 为唯一驱动**，CHANGELOG 有节无 tag = 该版本对外不存在。
 3. 补历史账：v4.2.0–v4.6.0 在 CHANGELOG 有节但无 tag（审计 G11/F8）——补打前先 `git log --oneline` 找到各节对应 feat 提交，逐个 tag（宁缺勿错，找不到锚点的在 CHANGELOG 节头标 `(untagged)`，不硬造）。
 
@@ -14,24 +14,25 @@
 
 ```bash
 # 先 unset 代理（面板只吃 TUN；github 推送走系统直连/梯子由 TUN 决定）
-git push fork main --follow-tags          # 触发 fork 上的 4 条 workflow
+git push fork main --follow-tags          # 触发 fork 上的全部 workflow
 git push gitee main --follow-tags         # 国内镜像；gitee 偶发拒绝大 tag 集合时分批：git push gitee --tags
 ```
-- 验证 CI：`gh run list -R NaIWaniubi/code-video-showcase --limit 6`；compiler 绿 + render-smoke 走到 Video QA 步 = 门禁首次全活（G1 修复的判定点）。
-- **首跑校准项**：render-smoke 各步在 ubuntu runner 的耗时、`perf --quick`（BROWSER 组）是否 900s 内完成、nightly `--video` determinism 探针首绿。红则按 KNOWN_RED 台账逐条销，不放宽阈值换绿。
+- 验证 CI：`gh run list -R NaIWaniubi/cvs-verifiable-video --limit 6`；compiler 绿 + render-smoke 走到 Video QA 步 = 门禁首次全活（G1 修复的判定点）。
+- **首跑校准项**：render-smoke 各步在 ubuntu runner 的耗时、`perf --quick`（BROWSER 组）是否 900s 内完成、nightly `--video` determinism 探针首绿。红则按 `docs/KNOWN-RED.md` 与 `fixtures/known-red.json` 逐条销，不放宽阈值换绿。
+- **发布证据**：`npm run release:evidence -- --out out/release-evidence --tests out/test-all.json --image cvs:<version> --attestation assets/demos/showcase-360.attestation.json`，把生成的 JSON/Markdown 一并放入 Release 正文或附件。
 
 ## 3. 转正：全新单提交公开仓
 
 ```bash
 cd code-video-showcase
 git checkout --orphan ship-main
-git add -A                     # .gitignore 已排除 out//.team/.cluster；assets/demos、assets/catalog 为显式豁免的对外证据
+git add -A                     # .gitignore 已排除 out/、.team/.cluster/.zcode-fleet、assets/imported/generated 与本地规划草稿；assets/demos、assets/catalog 为显式豁免的对外证据
 git commit -m "CVS v<X.Y.Z> — pure-code deterministic video compiler (verifiable reproducibility)"
 git remote add ship https://github.com/NaIWaniubi/cvs-verifiable-video.git
 git push -u ship ship-main:main
 ```
 1. 新仓用 `gh repo create NaIWaniubi/cvs-verifiable-video --public`（描述含 "same input, same video — with receipts"）。
-2. 把 `.github/workflows/` 原样带入（fork 上验证过的四条），新仓首跑作为最终验收。
+2. 把 `.github/workflows/` 原样带入（fork 上验证过的全部 workflow），新仓首跑作为最终验收。
 3. README 门面（clone 地址/徽章/release badge/CANONICAL-URL 锚点）切到新仓；旧 fork 与 Moessif 线留档不动。
 4. gitee 镜像同步新仓内容（保持单一对外源：gitee 跟 ship 不跟 fork）。
 5. **转正后每次发版的固定再同步（实测教训）**：新仓与 main 无共同历史，增量 push 必被 non-fast-forward 拒——一律重建孤儿单提交并强推：
@@ -50,18 +51,21 @@ git push -u ship ship-main:main
 
 ## 6. 体积与 LFS 决策
 
-- demo=640×360/30fps/41s ≈ 0.6MB、目录 27×PNG ≈ 10MB 量级，**远低于 GitHub 单文件 100MB / 仓库软上限，不引入 Git LFS**（LFS 会污染 clone-by-agent 体验：`git clone` 即得全部证据是「可验证」叙事的一部分）。
+- demo=640×360/30fps/41s，含 AAC 音轨；目录 27×PNG ≈ 10MB 量级，**远低于 GitHub 单文件 100MB / 仓库软上限，不引入 Git LFS**（LFS 会污染 clone-by-agent 体验：`git clone` 即得全部证据是「可验证」叙事的一部分）。
 - 仓库内保留 360p + 证书 + `<base>.plan.json` + `<base>.manifest.json`，fresh clone 用 `cvs attest --verify` 可复核四层；若未来上 1080p 母带 demo，放 GitHub Release **附件**。
 
 ## 7. 发版检查单（照抄执行）
 
 ```
-[ ] test:all UNIT 全绿（52 套 / 656 断言，v4.14.0 实测）
-[ ] test:all --browser 绿（golden/frames/api/…；perf 允许 timing-warn 不许 correctness 红）
+[ ] test:all UNIT 全绿（断言数见本版 CHANGELOG 实测）
+[ ] test:all --browser 绿（含 scale-adapt/readability/recipes；perf 允许 timing-warn 不许 correctness 红）
 [ ] e2e: mini-41s --strict 出片 + attest→verify 四层证据（跨工具链允许 pass-with-note）
+[ ] 视频级 determinism 3 连跑 framemd5 全同（硬门禁）
 [ ] theme-audit --strict exit 0（极性修复后摘除 render-smoke 的 continue-on-error）
 [ ] errors.mjs --check coverage 100% / version-sync 顶层+metadata 一致
 [ ] CHANGELOG 新节 + KNOWN_RED 增删如实
+[ ] npm pack --dry-run 含 shared/fonts 二进制、demo、证书，且不含 .team/.tower/out/node_modules
+[ ] release-evidence JSON/Markdown 已生成并随 Release 分发
 [ ] 每个 spec 用独立 render.outDir（并发构建共用目录会互相覆写 plan.json →
     qa 报一堆「url provenance 内容错位」假红；compile 现在有 E_PLAN_MANIFEST_MISMATCH 兜底）
 [ ] tag + push fork/gitee(+ship) → CI 首跑读表 → release 自动同步

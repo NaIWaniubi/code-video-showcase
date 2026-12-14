@@ -5,6 +5,12 @@ node_modules/
 # agent swarm scratch / collaboration ledgers (never ship in the public repo — audit FINDING-13)
 .team/
 .cluster/
+.zcode-fleet/
+
+# local agent runtime state — browser profiles may contain cookies/login sessions
+.cvs/browser/
+.cvs/bot/
+.cvs/active-project.json
 
 # build products / rendered media
 out/
@@ -22,6 +28,11 @@ tmp/
 !assets/catalog/**.png
 *.log
 
+# local planning scratch (durable roadmap lives in docs/ROADMAP-*.md)
+task_plan.md
+findings.md
+progress.md
+
 # OS / editor noise
 .DS_Store
 Thumbs.db
@@ -32,13 +43,25 @@ Thumbs.db
 __pycache__/
 *.pyc
 
-# generated fonts (scripts/build-fonts.mjs; 32MB, rebuild with `bash arm.sh`)
-shared/fonts/
+# generated fonts (scripts/build-fonts.mjs; rebuild with `bash arm.sh`)
+# Keep the large npm-derived bundle ignored, but ship the vendored font,
+# its license, and the compact UI subsets required by a clean checkout.
+shared/fonts/*
+!shared/fonts/ma-shan-zheng-*.woff2
+!shared/fonts/ma-shan-zheng-*.txt
+!shared/fonts/ui/
+!shared/fonts/ui/**
+!shared/fonts/licenses/
+shared/fonts/licenses/*
+!shared/fonts/licenses/ma-shan-zheng.txt
 
 # v2 QA / optional AI lane
 qa/
 ai/cache/
 assets/ai/
+assets/imported/
+assets/generated/
+assets/luts/imported/
 .theme-preview-tmp/
 *.passlog*
 # cvs ship 目录模式产物（--out dir，默认落工作区根）

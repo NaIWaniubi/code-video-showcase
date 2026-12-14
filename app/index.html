@@ -1,130 +1,197 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>工作台 · code-video-showcase</title>
-<link rel="stylesheet" href="./style.css">
+<meta name="color-scheme" content="dark light">
+<title>CVS Studio · 可验证视频工作台</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2316161a'/%3E%3Cpath d='M8 10h5v12H8zm6 0h10v3h-7v3h6v3h-6v3h7v3H14z' fill='%23d97757'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="./shared/tokens.css">
+<link rel="stylesheet" href="./shared/base.css">
+<link rel="stylesheet" href="./shared/ui.css">
+<link rel="stylesheet" href="./workspace.css">
+<script src="./shared/ui.js" defer></script>
+<script src="./workspace.js" defer></script>
 </head>
-<body>
-<header class="topbar">
-  <div class="brand">
-    <span class="dot" aria-hidden="true"></span>
-    <span>code-video-showcase</span>
-    <span class="slash">/</span>
-    <span class="muted">工作台</span>
-  </div>
-  <nav class="topnav" aria-label="文档">
-    <a href="/README.md">README</a>
-    <a href="/SKILL.md">SKILL</a>
-    <a href="/docs/COVERAGE.md">覆盖矩阵</a>
-  </nav>
-</header>
+<body class="workspace">
+<a class="workspace-skip" href="#workspaceFrame">跳到创作舞台</a>
+<div class="workspace-shell" id="workspaceShell">
+  <aside class="workspace-sidebar" id="workspaceSidebar" aria-label="工作台导航">
+    <div class="workspace-sidebar__head">
+      <a class="workspace-brand" href="/app/" aria-label="CVS Studio 首页">
+        <span class="workspace-brand__mark" aria-hidden="true">C</span>
+        <span class="workspace-brand__copy"><strong>CVS Studio</strong><small>Verifiable video</small></span>
+      </a>
+      <button class="icon-button workspace-sidebar__close" type="button" data-sidebar-close aria-label="关闭导航">
+        <svg class="icon" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-close"></use></svg>
+      </button>
+    </div>
 
-<main>
-  <section class="hero">
-    <h1>用代码做片子的工作台</h1>
-    <p class="lede">
-      一句话生成设计稿，改文案、微调画面、编译成片、逐帧检查。
-      所有界面都在本机运行，不上传素材。
-    </p>
-    <div class="hero-cta">
-      <a class="cta" href="./wizard/">打开向导，开始做片 →</a>
-      <span class="cta-note">界面入口在 <code>http://127.0.0.1:5180/app/</code>（<code>cvs ui</code> 启动后）</span>
-    </div>
-    <div class="quick">
-      <div class="quick-note">也可以全命令行（本仓库命令统一写成 <code>node bin/cvs.mjs &lt;命令&gt;</code>，npm link 后可用 <code>cvs</code> 短写）：</div>
-      <div class="quick-cmd"><span class="prompt">$</span> node bin/cvs.mjs new "做一个 30 秒赛博像素宣传片" --out project.spec.json</div>
-      <div class="quick-cmd"><span class="prompt">$</span> node bin/cvs.mjs build project.spec.json</div>
-      <div class="quick-note">第一次用？先跑 <code>bash install.sh</code>（Windows：<code>powershell -ExecutionPolicy Bypass -File install.ps1</code>）。</div>
-    </div>
-  </section>
+    <button class="workspace-new" type="button" data-action="new-project">
+      <svg class="icon icon--sm" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-plus"></use></svg>
+      <span>新建创作</span><kbd>⌘N</kbd>
+    </button>
 
-  <section aria-labelledby="surfaces-title">
-    <div class="section-head">
-      <h2 id="surfaces-title">六个界面</h2>
-      <span class="muted small">用 <code>node bin/cvs.mjs ui</code> 启动时都在这个端口下（帧 API / 评审反代齐全）；卡片直接点就能进，命令只是另一种启动方式</span>
-    </div>
-    <div class="grid">
-      <a class="card" href="./wizard/">
-        <div class="card-top"><span class="num">01</span><h3>向导</h3><span class="badge ok">从这里开始</span></div>
-        <p>点两下选风格、时长、画幅，右侧实时生成 <code>project.spec.json</code>。有参考图还能提取配色。</p>
-        <p class="when">第一次做片 / 不想先学 spec 格式</p>
-        <span class="open">打开 →</span><span class="cmd">cvs wizard</span>
+    <nav class="workspace-nav" aria-label="创作工具">
+      <p class="workspace-nav__label">创作</p>
+      <a class="workspace-nav__item is-active" href="/app/studio/?panel=flow" data-route="studio" data-label="Studio" aria-current="page">
+        <svg class="icon" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-studio"></use></svg><span>Studio</span>
+      </a>
+      <a class="workspace-nav__item" href="/app/wizard/" data-route="wizard" data-label="向导">
+        <svg class="icon" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-wizard"></use></svg><span>向导</span>
+      </a>
+      <a class="workspace-nav__item" href="/app/script/" data-route="script" data-label="剧本">
+        <svg class="icon" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-script"></use></svg><span>剧本</span>
+      </a>
+      <a class="workspace-nav__item" href="/app/canvas/" data-route="canvas" data-label="画布">
+        <svg class="icon" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-canvas"></use></svg><span>画布</span>
+      </a>
+      <a class="workspace-nav__item" href="/app/frames/" data-route="frames" data-label="帧预览">
+        <svg class="icon" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-frames"></use></svg><span>帧预览</span>
       </a>
 
-      <a class="card" href="./script/">
-        <div class="card-top"><span class="num">02</span><h3>剧本表格</h3><span class="badge">改内容</span></div>
-        <p>每行一段：角色、文案、时间、recipe。双击单元格就地改，右侧实时校验并预览 JSON。</p>
-        <p class="when">文案要改 / 时间轴要挪</p>
-        <span class="open">打开 →</span><span class="cmd">cvs script</span>
+      <p class="workspace-nav__label">交付</p>
+      <a class="workspace-nav__item" href="/app/versions/" data-route="versions" data-label="版本">
+        <svg class="icon" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-versions"></use></svg><span>版本</span>
+      </a>
+      <a class="workspace-nav__item" href="/app/review/" data-route="review" data-label="评审">
+        <svg class="icon" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-review"></use></svg><span>评审</span>
+      </a>
+      <a class="workspace-nav__item" href="/app/verify/" data-route="verify" data-label="证书复核">
+        <svg class="icon" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-verify"></use></svg><span>证书复核</span>
       </a>
 
-      <a class="card" href="./canvas/">
-        <div class="card-top"><span class="num">03</span><h3>画布</h3><span class="badge">调画面</span></div>
-        <p>选页面和主题，拖时间轴看任意时刻；点画面里的元素改文字、颜色、字号。改动可导出 patches。</p>
-        <p class="when">某一帧的字压边 / 颜色不对</p>
-        <span class="open">打开 →</span><span class="cmd">cvs canvas</span>
+      <p class="workspace-nav__label">自动化</p>
+      <a class="workspace-nav__item" href="/app/browser/" data-route="browser" data-label="Agent 浏览器">
+        <svg class="icon" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-command"></use></svg><span>Agent 浏览器</span>
       </a>
+      <a class="workspace-nav__item" href="/app/overview/" data-route="overview" data-label="产品概览">
+        <svg class="icon" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-home"></use></svg><span>产品概览</span>
+      </a>
+    </nav>
 
-      <a class="card" href="./versions/">
-        <div class="card-top"><span class="num">04</span><h3>版本树</h3><span class="badge">可回滚</span></div>
-        <p>保存 spec 快照，勾两个版本并排 diff；改坏了随时回滚。快照只存在本机浏览器。</p>
-        <p class="when">大改之前 / 想对比两版文案</p>
-        <span class="open">打开 →</span><span class="cmd">cvs versions</span>
-      </a>
-
-      <a class="card" href="./review/">
-        <div class="card-top"><span class="num">05</span><h3>评审</h3><span class="badge warn">需先起后台服务</span></div>
-        <p>播放成片，按时间码留帧级评论。依赖后台编译服务（<code>cvs api</code>）：没起它时页面会显示「API unreachable」，评论只能试写不保存。</p>
-        <p class="when">片出来了 / 要给同事指问题</p>
-        <span class="cmd">cvs api + cvs review（各开一个终端）</span><span class="open">打开 →</span>
-      </a>
-
-      <a class="card" href="./frames/">
-        <div class="card-top"><span class="num">06</span><h3>帧预览</h3><span class="badge ok">逐帧</span></div>
-        <p>按帧号实时预览：成片每一帧、spec 现场渲染、图片序列。←/→ 逐帧，空格播放，D 下载当前帧。还没编译过也能用（选 spec 现场渲染）。</p>
-        <p class="when">检查某一帧 / 导出静帧</p>
-        <span class="cmd">cvs frames</span><span class="open">打开 →</span>
-      </a>
+    <div class="workspace-sidebar__foot">
+      <div class="workspace-local"><span class="workspace-local__dot" aria-hidden="true"></span><span>本机优先</span><small>Node 22+</small></div>
+      <button class="workspace-nav__item" type="button" data-theme-toggle>
+        <svg class="icon" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-sun"></use></svg><span>切换主题</span>
+      </button>
     </div>
-  </section>
+  </aside>
+  <div class="workspace-scrim" id="workspaceScrim" hidden></div>
 
-  <section aria-labelledby="flow-title">
-    <div class="section-head">
-      <h2 id="flow-title">从零到成片</h2>
-      <span class="muted small">每一步都可以停下来看结果，不满意就回去改</span>
+  <main class="workspace-main" id="workspaceMain">
+    <header class="workspace-topbar">
+      <button class="icon-button workspace-menu" type="button" data-sidebar-open aria-label="打开导航" aria-controls="workspaceSidebar" aria-expanded="false">
+        <svg class="icon" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-command"></use></svg>
+      </button>
+      <div class="workspace-breadcrumb" aria-label="当前位置">
+        <span>CVS</span><svg class="icon icon--sm" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-chevron-right"></use></svg><strong id="currentSection">Studio</strong>
+      </div>
+      <div class="workspace-project">
+        <span class="workspace-project__dot" aria-hidden="true"></span>
+        <span id="projectTitle">未打开项目</span>
+        <span class="workspace-save" id="saveState">本机会话</span>
+      </div>
+      <div class="workspace-topbar__actions">
+        <button class="workspace-command" type="button" data-command-open aria-haspopup="dialog" aria-label="打开命令面板">
+          <svg class="icon icon--sm" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-search"></use></svg><span>命令</span><kbd>⌘K</kbd>
+        </button>
+        <button class="icon-button" type="button" data-theme-toggle aria-label="切换主题">
+          <svg class="icon" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-sun"></use></svg>
+        </button>
+        <button class="cv-btn cv-btn--primary cv-btn--sm" id="buildButton" type="button">
+          <svg class="icon icon--sm" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-build"></use></svg><span>构建</span>
+        </button>
+      </div>
+    </header>
+
+    <section class="workspace-stage" aria-labelledby="stageTitle">
+      <div class="workspace-stage__bar">
+        <div><h1 id="stageTitle">Studio</h1><span id="stageHint">从 brief 到可编译 spec</span></div>
+        <div class="workspace-stage__tools">
+          <button class="icon-button" id="reloadFrame" type="button" aria-label="重新载入当前工具"><svg class="icon" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-refresh"></use></svg></button>
+          <a class="icon-button" id="openExternal" href="/app/studio/?panel=flow" target="_blank" rel="noopener" aria-label="在新窗口打开当前工具"><svg class="icon" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-arrow-right"></use></svg></a>
+          <button class="icon-button" id="inspectorToggle" type="button" aria-label="切换项目检查器" aria-controls="workspaceInspector" aria-expanded="true"><svg class="icon" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-settings"></use></svg></button>
+        </div>
+      </div>
+      <div class="workspace-frame-wrap">
+        <iframe id="workspaceFrame" name="workspaceFrame" src="/app/studio/?panel=flow" title="CVS Studio 创作工具" loading="eager"></iframe>
+        <div class="workspace-loading" id="workspaceLoading" role="status" aria-live="polite">
+          <span class="workspace-loading__spinner" aria-hidden="true"></span><strong>正在打开创作工具</strong><span>本地加载，不会发送项目数据。</span>
+        </div>
+        <div class="workspace-error" id="workspaceError" role="alert" hidden>
+          <svg class="icon icon--lg" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-alert"></use></svg>
+          <strong>工具暂时无法载入</strong><p>请重新载入，或在新窗口中打开。</p>
+          <button class="cv-btn cv-btn--secondary cv-btn--sm" id="retryFrame" type="button">重试</button>
+        </div>
+      </div>
+      <form class="workspace-composer" id="briefComposer" action="/app/wizard/" method="get" role="search" aria-label="一句话创建视频">
+        <svg class="icon workspace-composer__icon" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-sparkles"></use></svg>
+        <label class="cv-sr-only" for="workspaceBrief">描述你想做的视频</label>
+        <input id="workspaceBrief" name="brief" type="search" maxlength="200" placeholder="描述你的视频，例如：20 秒国风品牌片，面向年轻人，CTA 立即体验" required>
+        <span class="workspace-composer__hint">同一份 spec · 本机编译</span>
+        <button class="cv-btn cv-btn--primary" type="submit">生成设计稿</button>
+      </form>
+    </section>
+
+    <footer class="workspace-statusbar">
+      <span><span class="workspace-statusbar__dot" aria-hidden="true"></span><span id="statusMessage">本地工作台就绪</span></span>
+      <span class="workspace-statusbar__shortcuts"><kbd>⌘K</kbd> 命令 <kbd>⌘B</kbd> 构建 <kbd>⌘1–9</kbd> 切换工具</span>
+      <span class="cv-mono">v4.18.1</span>
+    </footer>
+  </main>
+
+  <aside class="workspace-inspector" id="workspaceInspector" aria-labelledby="inspectorTitle">
+    <header class="workspace-inspector__head">
+      <div><p>CONTEXT</p><h2 id="inspectorTitle">项目检查器</h2></div>
+      <button class="icon-button" id="inspectorClose" type="button" aria-label="关闭项目检查器"><svg class="icon" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-close"></use></svg></button>
+    </header>
+    <div class="workspace-inspector__body">
+      <section class="inspector-section" aria-labelledby="projectSectionTitle">
+        <div class="inspector-section__title"><h3 id="projectSectionTitle">当前项目</h3><span class="cv-tag" id="projectBadge">未创建</span></div>
+        <div class="inspector-empty" id="projectEmpty">
+          <svg class="icon icon--lg" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-folder"></use></svg>
+          <strong>还没有 project.spec.json</strong>
+          <p>用一句话生成设计稿，或从向导选择预设开始。</p>
+          <button class="cv-btn cv-btn--secondary cv-btn--sm" type="button" data-action="new-project">开始创作</button>
+        </div>
+        <dl class="inspector-fields" id="projectFields" hidden>
+          <div><dt>名称</dt><dd id="fieldName">—</dd></div>
+          <div><dt>画幅</dt><dd id="fieldFormat">—</dd></div>
+          <div><dt>时长</dt><dd id="fieldDuration">—</dd></div>
+          <div><dt>帧率</dt><dd id="fieldFps">—</dd></div>
+          <div><dt>主题</dt><dd id="fieldTheme">—</dd></div>
+          <div><dt>画风</dt><dd id="fieldStyle">—</dd></div>
+          <div><dt>轮次</dt><dd id="fieldRounds">—</dd></div>
+          <div><dt>更新时间</dt><dd id="fieldUpdated">—</dd></div>
+        </dl>
+      </section>
+
+      <section class="inspector-section" aria-labelledby="actionsSectionTitle">
+        <div class="inspector-section__title"><h3 id="actionsSectionTitle">快速操作</h3></div>
+        <div class="inspector-actions">
+          <button type="button" data-inspector-action="save"><svg class="icon icon--sm" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-save"></use></svg>保存项目</button>
+          <button type="button" data-inspector-action="build"><svg class="icon icon--sm" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-build"></use></svg>构建成片</button>
+          <button type="button" data-inspector-action="review"><svg class="icon icon--sm" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-review"></use></svg>打开评审</button>
+          <button type="button" data-inspector-action="verify"><svg class="icon icon--sm" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-verify"></use></svg>复核证书</button>
+        </div>
+      </section>
+
+      <section class="inspector-section" aria-labelledby="evidenceSectionTitle">
+        <div class="inspector-section__title"><h3 id="evidenceSectionTitle">交付证据</h3></div>
+        <ul class="inspector-checklist">
+          <li><span class="inspector-check" aria-hidden="true">1</span><div><strong>spec 唯一真相</strong><p>所有面板写回同一份设计稿。</p></div></li>
+          <li><span class="inspector-check" aria-hidden="true">2</span><div><strong>QA 与审美闸</strong><p>构建时执行视频、音频与像素文本检查。</p></div></li>
+          <li><span class="inspector-check" aria-hidden="true">3</span><div><strong>可验证证书</strong><p>容器、帧、工具链与段哈希四层证据。</p></div></li>
+        </ul>
+      </section>
+
+      <section class="inspector-section inspector-section--muted" aria-labelledby="shortcutSectionTitle">
+        <div class="inspector-section__title"><h3 id="shortcutSectionTitle">键盘</h3></div>
+        <dl class="inspector-shortcuts"><div><dt>⌘K</dt><dd>命令面板</dd></div><div><dt>⌘B</dt><dd>构建</dd></div><div><dt>⌘1–9</dt><dd>切换工具</dd></div><div><dt>Esc</dt><dd>关闭面板</dd></div></dl>
+      </section>
     </div>
-    <ol class="flow">
-      <li><b>生成设计稿</b><code>cvs new "…" --out project.spec.json</code><span>或用向导下载，放到仓库根。</span></li>
-      <li><b>校验</b><code>cvs lint project.spec.json --root .</code><span>检查页面、主题、对比度、占位符。</span></li>
-      <li><b>改内容</b><code>node bin/cvs.mjs script</code><span>改完点「下载」，把浏览器下载的文件放回<strong>仓库根目录</strong>同名覆盖 <code>project.spec.json</code>（浏览器不会自动替换）；画面问题去画布。</span></li>
-      <li><b>编译</b><code>node bin/cvs.mjs build project.spec.json</code><span>产物 <code>out/master.mp4</code>，同时会在 <code>out/</code> 写出 <code>plan.json</code>（分段时间表，质检要用）；增量渲染只重跑改过的段。</span></li>
-      <li><b>检查</b><code>node bin/cvs.mjs qa out/master.mp4 --plan out/plan.json</code><span><code>plan.json</code> 是上一步 build 生成的；再开帧预览逐帧看，或发给同事评审。</span></li>
-      <li><b>交付</b><code>cvs deliver</code><span>成片 + 字幕 + 封面 + 清单；需要留底就 <code>cvs snapshot</code>。</span></li>
-    </ol>
-  </section>
-
-  <section aria-labelledby="glossary-title">
-    <div class="section-head">
-      <h2 id="glossary-title">几个名词</h2>
-      <span class="muted small">界面里出现这些词时，指的是——</span>
-    </div>
-    <dl class="glossary">
-      <div><dt>spec</dt><dd>片子的设计稿（一份 JSON），是唯一入口。文案、风格、时长、结构都在里面。</dd></div>
-      <div><dt>plan</dt><dd>由 spec 派生的分段时间表：每段用哪个页面、多长、从第几帧到第几帧、内容 hash。</dd></div>
-      <div><dt>段 / segment</dt><dd>一支片子由若干段拼成。每段 = 一个页面在一个时间区间里的渲染。</dd></div>
-      <div><dt>帧号</dt><dd>第 n 帧的时刻是 n / fps 秒。预览、导出、质检都以帧号对齐。</dd></div>
-      <div><dt>成片</dt><dd><code>out/master.mp4</code>。母版 1920×1080，平台版本是附加文件。</dd></div>
-      <div><dt>recipe</dt><dd>风格配方 id（如 <code>recipe-flat</code>）。剧本表格里给每段指定画面风格用。</dd></div>
-      <div><dt>改动 / patches</dt><dd>画布里点选元素做的修改，导出成 <code>spec.patches.json</code> 后可回放到 spec，不用重画。</dd></div>
-    </dl>
-  </section>
-</main>
-
-<footer class="foot">
-  <span>本地运行 · 零上传 · 依赖 Node 22+ / Chrome / FFmpeg</span>
-  <span class="muted">v2.9.0</span>
-</footer>
+  </aside>
+</div>
 </body>
 </html>

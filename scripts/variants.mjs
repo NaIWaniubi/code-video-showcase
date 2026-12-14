@@ -14,7 +14,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import crypto from 'node:crypto';
+import { stableSpecHash } from './lib/voice-assets.mjs';
 import { normalizeSpec } from '../templates/spec.mjs';
 import { reflowSpec, SUPPORTED_ASPECTS } from '../templates/reflow.mjs';
 
@@ -52,7 +52,7 @@ export function specHashOf(spec) {
   // 每个变体现在有自己的 outDir（防止互相覆盖），不能让它污染 specHash。
   const content = clone(spec);
   if (content && content.render) delete content.render.outDir;
-  return crypto.createHash('sha256').update(canonicalJson(content)).digest('hex');
+  return stableSpecHash(content);
 }
 
 // ── 轴值解析 ────────────────────────────────────────────────────────────────

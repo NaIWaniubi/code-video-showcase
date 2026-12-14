@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseByteRange } from '../shared/range.mjs';
+import { createHttpGuard } from '../shared/http-guard.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_ROOT = path.resolve(HERE, '..', '..');
@@ -56,9 +57,15 @@ const MIME = {
  */
 export function createStaticServer(root = DEFAULT_ROOT, opts = {}) {
   const ROOT = path.resolve(root);
+  const REAL_ROOT = fs.realpathSync(ROOT);
   const cacheFor = typeof opts.cacheControl === 'function' ? opts.cacheControl : () => 'no-store';
+  const guard = createHttpGuard({ allowedHosts: opts.allowedHosts });
 
-  return http.createServer((req, res) => {
+  const server = http.createServer((req, res) => {
+    // Surface handlers are also borrowed by app/ui/serve.mjs. Only enforce the
+    // standalone guard when this server itself is listening; the unified UI
+    // applies its own configurable guard before dispatching to these handlers.
+    if (server.listening && !guard(req, res)) return;
     try {
       if (req.method !== 'GET' && req.method !== 'HEAD') {
         res.writeHead(405, { Allow: 'GET, HEAD' }).end('method not allowed');
@@ -83,6 +90,19 @@ export function createStaticServer(root = DEFAULT_ROOT, opts = {}) {
         res.writeHead(403).end('forbidden');
         return;
       }
+
+      // Lexical containment alone is insufficient: stat/open follow junctions and
+      // symlinks. Resolve the existing target first and enforce the same boundary
+      // on its canonical path before any file handle is opened.
+      let realFile;
+      try { realFile = fs.realpathSync(file); }
+      catch { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('404'); return; }
+      const relativeRealPath = path.relative(REAL_ROOT, realFile);
+      if (relativeRealPath === '..' || relativeRealPath.startsWith(`..${path.sep}`) || path.isAbsolute(relativeRealPath)) {
+        res.writeHead(403).end('forbidden');
+        return;
+      }
+      file = realFile;
 
       fs.stat(file, (err, st) => {
         if (err) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('404'); return; }
@@ -126,13 +146,14 @@ export function createStaticServer(root = DEFAULT_ROOT, opts = {}) {
       res.writeHead(400).end('bad request');
     }
   });
+  return server;
 }
 
 /**
  * 监听并返回 { server, port, url }。port=0 时用系统分配的端口（测试用）。
  */
-export function startServer({ root = DEFAULT_ROOT, port = DEFAULT_PORT, host = '127.0.0.1' } = {}) {
-  const server = createStaticServer(root);
+export function startServer({ root = DEFAULT_ROOT, port = DEFAULT_PORT, host = '127.0.0.1', allowedHosts = undefined } = {}) {
+  const server = createStaticServer(root, { allowedHosts });
   return new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(port, host, () => {

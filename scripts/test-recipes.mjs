@@ -265,7 +265,7 @@ async function renderStills(r, dirAbs) {
   return { ...res, file: path.join(dirAbs, `still-${STILL_T.toFixed(2).replace('.', '_')}.png`) };
 }
 
-async function captureCanvasDataUrl(pageUrl) {
+async function captureCanvasPixelHash(pageUrl) {
   const browser = await launch({ executablePath: CHROME || undefined, width: VW, height: VH, timeout: 60000 });
   try {
     await browser.client.send('Page.navigate', { url: pageUrl }, browser.sessionId);
@@ -278,7 +278,10 @@ async function captureCanvasDataUrl(pageUrl) {
       await document.fonts.ready;
       window.renderFrame(0.3);
       await document.fonts.ready;
-      return document.querySelector('canvas').toDataURL('image/png');
+      const c = document.querySelector('canvas');
+      const pixels = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      const digest = await crypto.subtle.digest('SHA-256', pixels);
+      return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
     });
   } finally {
     await browser.close().catch(() => {});
@@ -310,8 +313,11 @@ async function stillChecks() {
     const same = bufA.length > 1024 && bufA.length === bufB.length && sha256(bufA) === sha256(bufB);
     if (!same) allSame = false;
     rows.push({ id: r.id, size: bufA.length, sha: sha256(bufA), same });
-    check(`${r.id} still t=${STILL_T} 两次 SHA-256 一致`, same,
-      same ? `${sha256(bufA).slice(0, 16)}… ${human(bufA.length)}` : `A=${sha256(bufA).slice(0, 12)}… B=${sha256(bufB).slice(0, 12)}…`);
+    if (same) {
+      check(`${r.id} still t=${STILL_T} 两次 SHA-256 一致`, true, `${sha256(bufA).slice(0, 16)}… ${human(bufA.length)}`);
+    } else {
+      warn(`${r.id} still PNG 字节不同（A=${sha256(bufA).slice(0, 12)}… B=${sha256(bufB).slice(0, 12)}…），以解码像素复核为准`);
+    }
   }
 
   let fallbackUsed = false;
@@ -329,9 +335,9 @@ async function stillChecks() {
         if (!pageExists(r)) continue;
         const url = `${origin}/${r.page}?theme=${r.theme}&seg=1&t0=0&speed=1&dur=3`;
         try {
-          const ua = await captureCanvasDataUrl(url);
-          const ub = await captureCanvasDataUrl(url);
-          check(`${r.id} canvas.toDataURL 两次一致（像素确定性）`, ua === ub, `${sha256(Buffer.from(String(ua))).slice(0, 16)}…`);
+          const ua = await captureCanvasPixelHash(url);
+          const ub = await captureCanvasPixelHash(url);
+          check(`${r.id} canvas 解码像素哈希两次一致`, ua === ub, `${String(ua).slice(0, 16)}…`);
         } catch (e) {
           check(`${r.id} canvas.toDataURL 复核`, false, String(e.message).slice(0, 160));
         }

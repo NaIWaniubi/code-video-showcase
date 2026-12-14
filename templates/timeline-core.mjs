@@ -34,7 +34,7 @@
  * }
  */
 
-import { shiftSegments } from './transitions.mjs';
+import { shiftSegments, normalizeTransitionOut, isTransition } from './transitions.mjs';
 
 const DEFAULT_STRUCTURE = {
   opening: 8,
@@ -57,6 +57,60 @@ function resolveFlashEach(spec) {
   return 60 / bpm;
 }
 export { resolveFlashEach };
+
+const hasOwn = (object, key) => !!object && Object.prototype.hasOwnProperty.call(object, key);
+const durationOf = (block, fallback) => block && block.duration !== undefined ? Number(block.duration) : Number(fallback);
+
+/** True only for the opt-in E1 surface; legacy plan bytes must stay untouched. */
+export function hasDurationOverrides(spec) {
+  return !!spec && (
+    hasOwn(spec.opening, 'duration') || hasOwn(spec.moreCard, 'duration') || hasOwn(spec.ending, 'duration') ||
+    hasOwn(spec.flash, 'durations') ||
+    (Array.isArray(spec.rounds) && spec.rounds.some((round) => hasOwn(round?.card, 'duration') || hasOwn(round?.style, 'duration')))
+  );
+}
+
+export function hasPerSegmentContract(spec) {
+  return !!spec && (
+    hasDurationOverrides(spec) || hasOwn(spec.opening, 'transitionOut') || hasOwn(spec.moreCard, 'transitionOut') ||
+    hasOwn(spec.ending, 'transitionOut') || hasOwn(spec.flash, 'transitionOut') ||
+    (Array.isArray(spec.rounds) && spec.rounds.some((round) => hasOwn(round?.card, 'transitionOut') || hasOwn(round?.style, 'transitionOut')))
+  );
+}
+
+export function flashDurations(spec, structure) {
+  const count = Number(structure?.flash?.count ?? 0);
+  if (Array.isArray(spec?.flash?.durations)) return spec.flash.durations.map(Number);
+  return Array.from({ length: count }, () => resolveFlashEach(spec));
+}
+
+function validateDurationOverride(err, block, label) {
+  if (!hasOwn(block, 'duration')) return;
+  const duration = Number(block.duration);
+  if (!Number.isFinite(duration) || duration <= 0 || duration > 600) {
+    err(`[E_SEGMENT_DURATION] ${label}.duration must be finite in (0, 600] seconds, got ${block.duration}`);
+  }
+}
+
+function validateTransitionOut(err, raw, label, { ending = false } = {}) {
+  if (raw === undefined) return;
+  if (ending) {
+    err(`[E_TRANSITION_OUT] ${label}.transitionOut is not allowed on the ending segment`);
+    return;
+  }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    err(`[E_TRANSITION_OUT] ${label}.transitionOut must be an object {name,duration}`);
+    return;
+  }
+  for (const key of Object.keys(raw)) {
+    if (key !== 'name' && key !== 'duration') err(`[E_TRANSITION_OUT] ${label}.transitionOut has unknown field "${key}"`);
+  }
+  if (!isTransition(raw.name)) err(`[E_TRANSITION] ${label}.transitionOut.name "${raw.name}" is not a registered transition`);
+  const duration = Number(raw.duration);
+  if (!Number.isFinite(duration) || duration <= 0 || duration > 2) {
+    err(`[E_TRANSITION_DURATION] ${label}.transitionOut.duration must be in (0, 2] seconds, got ${raw.duration}`);
+  }
+}
 
 const DEFAULT_PAGES = {
   opening: 'segments/00-opening.html',
@@ -90,6 +144,50 @@ export function deepMerge(base, over) {
 }
 
 const isHex = (v) => typeof v === 'string' && /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(v);
+
+/**
+ * Resolve the optional frozen audio.beats contract without importing Node fs (browser-safe).
+ * plan.mjs/specToTimeline integration can pass the source hash via expectedSourceSha256.
+ */
+export function resolveBeatGrid(input = {}, options = {}) {
+  const audio = input?.audio && typeof input.audio === 'object' ? input.audio : (input?.meta?.audio || {});
+  const raw = audio?.beats ?? input?.meta?.beats;
+  const fallbackBpm = Number(audio?.bpm ?? input?.meta?.bpm ?? 120);
+  if (raw == null) return { bpm: fallbackBpm, offset: 0, subdiv: 2, beats: [], source: 'legacy' };
+  const fail = (field, message) => { throw new Error(`audio.beats.${field} ${message}`); };
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) fail('', 'must be an object');
+  const bpm = Number(raw.bpm);
+  if (!Number.isFinite(bpm) || bpm < 30 || bpm > 300) fail('bpm', 'must be in 30..300');
+  const offset = Number(raw.offset);
+  if (!Number.isFinite(offset) || offset < 0) fail('offset', 'must be a finite non-negative number');
+  if (![1, 2, 4, 8].includes(Number(raw.subdiv))) fail('subdiv', 'must be one of 1,2,4,8');
+  const confidence = Number(raw.confidence);
+  if (!Number.isFinite(confidence) || confidence < 0 || confidence > 1) fail('confidence', 'must be in 0..1');
+  if (confidence < (options.minConfidence ?? 0.12)) fail('confidence', `is below the usable floor ${options.minConfidence ?? 0.12}`);
+  if (typeof raw.analyzerVersion !== 'string' || !raw.analyzerVersion.trim()) fail('analyzerVersion', 'is required');
+  if (typeof raw.sourceSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(raw.sourceSha256)) fail('sourceSha256', 'must be a lowercase 64-character digest');
+  if (options.expectedSourceSha256 && options.expectedSourceSha256 !== raw.sourceSha256) {
+    fail('sourceSha256', 'does not match the analyzed source bytes');
+  }
+  if (raw.beats !== undefined && !Array.isArray(raw.beats)) fail('beats', 'must be an array when present');
+  const beats = [];
+  for (const [index, value] of (raw.beats || []).entries()) {
+    const time = Number(value);
+    if (!Number.isFinite(time) || time < 0) fail(`beats[${index}]`, 'must be a finite non-negative number');
+    if (index > 0 && time <= beats[index - 1]) fail('beats', 'must be strictly increasing');
+    const step = 60 / bpm;
+    const phase = (time - offset) / step;
+    if (Math.abs(phase - Math.round(phase)) * step > Math.max(0.03, step * 0.1)) {
+      fail(`beats[${index}]`, 'is not on the declared bpm/offset grid');
+    }
+    beats.push(time);
+  }
+  return {
+    bpm, offset, subdiv: Number(raw.subdiv), confidence,
+    analyzerVersion: raw.analyzerVersion, sourceSha256: raw.sourceSha256,
+    beats, source: 'audio.beats',
+  };
+}
 
 // R3-审计（RT-07 P1-2）：legacy timeline 入口曾缺 spec.mjs 那套三查——远程 URL
 // 让无头 Chrome 直接导航（残余 SSRF），绝对/`..` page 与 outDir 可读写仓库外。
@@ -135,6 +233,10 @@ export function validateComposition(spec) {
   if (bpm && ![60, 80, 90, 100, 110, 120, 128, 130, 140, 150, 160, 170, 174, 180].includes(bpm)) {
     warn(`bpm=${bpm} is unusual; beat cue math still works but check the edit table`);
   }
+  if (spec.audio?.beats != null || spec.meta?.beats != null) {
+    try { resolveBeatGrid(spec, { expectedSourceSha256: spec.meta?.expectedBeatSourceSha256 }); }
+    catch (error) { err(error.message); }
+  }
 
   const rounds = spec.rounds;
   if (!Array.isArray(rounds) || rounds.length === 0) err('rounds[] must be a non-empty array');
@@ -151,6 +253,10 @@ export function validateComposition(spec) {
       if (r.card?.page) assertLocalPage(err, r.card.page, `rounds[${i}] (${id}).card.page`);
       if (r.card && r.card.color && !isHex(r.card.color)) warn(`rounds[${i}].card.color "${r.card.color}" is not #rrggbb`);
       if (r.style && r.style.speed !== undefined && !(Number(r.style.speed) > 0)) err(`rounds[${i}].style.speed must be > 0`);
+      validateDurationOverride(err, r.card || {}, `rounds[${i}].card`);
+      validateDurationOverride(err, r.style || {}, `rounds[${i}].style`);
+      validateTransitionOut(err, r.card?.transitionOut, `rounds[${i}].card`);
+      validateTransitionOut(err, r.style?.transitionOut, `rounds[${i}].style`);
     });
     const ids = rounds.map((r, i) => r.id || `r${String(i + 1).padStart(2, '0')}`);
     if (new Set(ids).size !== ids.length) err('round ids must be unique');
@@ -174,6 +280,28 @@ export function validateComposition(spec) {
   if (spec.flash?.page != null) assertLocalPage(err, spec.flash.page, 'flash');
   if (spec.ending?.page != null) assertLocalPage(err, spec.ending.page, 'ending');
 
+  validateDurationOverride(err, spec.opening || {}, 'opening');
+  validateDurationOverride(err, spec.moreCard || {}, 'moreCard');
+  validateDurationOverride(err, spec.ending || {}, 'ending');
+  validateTransitionOut(err, spec.opening?.transitionOut, 'opening');
+  validateTransitionOut(err, spec.moreCard?.transitionOut, 'moreCard');
+  validateTransitionOut(err, spec.flash?.transitionOut, 'flash');
+  validateTransitionOut(err, spec.ending?.transitionOut, 'ending', { ending: true });
+  if (spec.flash?.durations !== undefined) {
+    if (!Array.isArray(spec.flash.durations)) {
+      err('[E_FLASH_DURATIONS] flash.durations must be an array aligned with structure.flash.count');
+    } else if (spec.flash.durations.length !== Number(st.flash.count)) {
+      err(`[E_FLASH_DURATIONS] flash.durations has ${spec.flash.durations.length} entries but structure.flash.count=${st.flash.count}`);
+    } else {
+      spec.flash.durations.forEach((duration, index) => {
+        const value = Number(duration);
+        if (!Number.isFinite(value) || value <= 0 || value > 600) {
+          err(`[E_FLASH_DURATIONS] flash.durations[${index}] must be finite in (0, 600] seconds, got ${duration}`);
+        }
+      });
+    }
+  }
+
   if (rounds && Array.isArray(rounds)) {
     const total = totalDuration(spec);
     if (Math.abs(total - Math.round(total)) > 1e-9) warn(`total duration ${total}s is not an integer second`);
@@ -183,8 +311,20 @@ export function validateComposition(spec) {
 
 export function totalDuration(spec) {
   const st = { ...DEFAULT_STRUCTURE, ...(spec.structure || {}), flash: { ...DEFAULT_STRUCTURE.flash, ...(spec.structure?.flash || {}) } };
-  const n = Array.isArray(spec.rounds) ? spec.rounds.length : Number(spec.structure?.styles ?? 0);
-  return Number(st.opening) + n * Number(st.round) + Number(st.moreCard) + Number(st.flash.count) * resolveFlashEach(spec) + Number(st.ending);
+  const rounds = Array.isArray(spec.rounds) ? spec.rounds : [];
+  const n = rounds.length || Number(spec.structure?.styles ?? 0);
+  if (!hasDurationOverrides(spec)) {
+    return Number(st.opening) + n * Number(st.round) + Number(st.moreCard) + Number(st.flash.count) * resolveFlashEach(spec) + Number(st.ending);
+  }
+  let total = durationOf(spec.opening, st.opening);
+  for (const round of rounds) {
+    total += durationOf(round?.card, st.card);
+    total += durationOf(round?.style, Number(st.round) - Number(st.card));
+  }
+  total += durationOf(spec.moreCard, st.moreCard);
+  total += flashDurations(spec, st).reduce((sum, duration) => sum + duration, 0);
+  total += durationOf(spec.ending, st.ending);
+  return Math.round(total * 1e9) / 1e9;
 }
 
 // ── plan builder ────────────────────────────────────────────────────────────
@@ -211,9 +351,12 @@ export function buildPlan(spec, { root = '.', outDir } = {}) {
   };
   meta.outDir = outDir || meta.outDir;
   const fps = Number(meta.fps);
-  const bpm = Number(meta.bpm);
+  const beatGrid = resolveBeatGrid(spec, { expectedSourceSha256: spec.meta?.expectedBeatSourceSha256 });
+  const hasFrozenBeats = beatGrid.source === 'audio.beats';
+  const bpm = hasFrozenBeats ? beatGrid.bpm : Number(meta.bpm);
   const st = { ...DEFAULT_STRUCTURE, ...(spec.structure || {}), flash: { ...DEFAULT_STRUCTURE.flash, ...(spec.structure?.flash || {}) } };
   const rounds = spec.rounds || [];
+  const perSegment = hasPerSegmentContract(spec);
   const themeParams = meta.theme ? { theme: meta.theme } : {};
   // 动效档位（v2.3）：与 theme 一样按页下发，页面自己按档位名展开参数。
   // 没写 motion 时不传 → 页面回退 standard → 与 v2.2 逐像素一致。
@@ -248,6 +391,7 @@ export function buildPlan(spec, { root = '.', outDir } = {}) {
     ...(meta.logo ? { logo: meta.logo } : {}),
     ...(meta.brandFont ? { brandFont: meta.brandFont } : {}),
   };
+  const transition = meta.transition || null;
 
   // 1) nominal segments in order
   const nominal = [];
@@ -259,7 +403,8 @@ export function buildPlan(spec, { root = '.', outDir } = {}) {
       ...(specMode && meta.copySub ? { sub: meta.copySub } : {}),
       ...(opening.capsule ? { capsule: opening.capsule } : {}),
     }),
-    duration: Number(st.opening),
+    duration: durationOf(opening, st.opening),
+    ...(perSegment ? { transitionOut: normalizeTransitionOut(opening.transitionOut, transition) } : {}),
   });
 
   rounds.forEach((r, i) => {
@@ -280,14 +425,15 @@ export function buildPlan(spec, { root = '.', outDir } = {}) {
       // 用主题 accent + inkFor 极性择色（旧默认黄底配浅色主题 accentInk = 白字白底）。
       ...(card.color ? { color: card.color } : {}),
       brand: meta.brand,
-      seconds: Number(st.card),
+      seconds: durationOf(card, st.card),
       ...cardChromeParams,
       ...(card.params || {}),
     };
     nominal.push({
       id: `${rid}-card`, kind: 'card', index: idx, label: `${r.name || rid} · card`,
       page: query(card.page || DEFAULT_PAGES.card, cardParams),
-      duration: Number(st.card),
+      duration: durationOf(card, st.card),
+      ...(perSegment ? { transitionOut: normalizeTransitionOut(card.transitionOut, transition) } : {}),
       card: { ...cardParams },
     });
 
@@ -311,7 +457,8 @@ export function buildPlan(spec, { root = '.', outDir } = {}) {
         ...(specMode && styleTitle ? { title: styleTitle } : {}),
         ...(specMode && styleSub ? { sub: styleSub } : {}),
       }),
-      duration: Number(st.round) - Number(st.card),
+      duration: durationOf(style, Number(st.round) - Number(st.card)),
+      ...(perSegment ? { transitionOut: normalizeTransitionOut(style.transitionOut, transition) } : {}),
       t0: Number(style.t0 ?? 0),
       speed: Number(style.speed ?? 1),
       motion: style.motion || meta.motion || null,
@@ -334,17 +481,18 @@ export function buildPlan(spec, { root = '.', outDir } = {}) {
       keyword: more.keyword ?? '更多？',
       ...(more.color ? { color: more.color } : {}),
       brand: meta.brand,
-      seconds: Number(st.moreCard),
+      seconds: durationOf(more, st.moreCard),
       ...cardChromeParams,
     }),
-    duration: Number(st.moreCard),
+    duration: durationOf(more, st.moreCard),
+    ...(perSegment ? { transitionOut: normalizeTransitionOut(more.transitionOut, transition) } : {}),
   });
 
   const flashCount = Number(st.flash.count);
   if (flashCount > 0) {
     const flash = spec.flash || {};
-    const flashEach = resolveFlashEach(spec);
-    const flashTotal = Number(st.flash.count) * flashEach;
+    const durations = flashDurations(spec, st);
+    const flashTotal = durations.reduce((sum, duration) => sum + duration, 0);
     // FINDING-4 / S9（v4.12/G4）：以前只下发 item/count，而全仓没有任何页面
     // get('item') → 四段 flash 是同一画面放 4 遍（假快闪）。现在逐段下发
     // first/keyword（取词 words[i]，不足取模循环——W_FLASH_WORDS_REUSE 在
@@ -358,12 +506,13 @@ export function buildPlan(spec, { root = '.', outDir } = {}) {
     const flashKeyword = String(flash.keyword ?? '').trim();
     for (let i = 0; i < flashCount; i++) {
       const word = flashWords.length ? flashWords[i % flashWords.length] : '';
+      const flashDuration = durations[i];
       const contentParams = specMode
         ? {
             layout: flash.layout != null ? flash.layout : i % 4,
             index: i + 1,
             total: flashCount,
-            seconds: flashEach,
+            seconds: flashDuration,
             ...(word || flashFirst ? { first: word || flashFirst } : {}),
             ...(word || flashKeyword ? { keyword: word || flashKeyword } : {}),
             ...(flash.color ? { color: flash.color } : {}),
@@ -379,7 +528,8 @@ export function buildPlan(spec, { root = '.', outDir } = {}) {
           ...contentParams,
           ...(flash.params || {}),
         }),
-        duration: flashEach,
+        duration: flashDuration,
+        ...(perSegment ? { transitionOut: normalizeTransitionOut(flash.transitionOut, transition) } : {}),
         flashTotal,
       });
     }
@@ -394,7 +544,8 @@ export function buildPlan(spec, { root = '.', outDir } = {}) {
       ...(specMode && (meta.copyCta || meta.copySub) ? { sub: meta.copyCta || meta.copySub } : {}),
       ...(ending.capsule ? { capsule: ending.capsule } : {}),
     }),
-    duration: Number(st.ending),
+    duration: durationOf(ending, st.ending),
+    ...(perSegment ? { transitionOut: null } : {}),
   });
 
   // 2) snap to integer frame boundaries
@@ -421,10 +572,42 @@ export function buildPlan(spec, { root = '.', outDir } = {}) {
   // 2.5) 转场（v2.5）：每段渲染时长不变，起点按 xfade 重叠平移。
   // 关闭时 shiftSegments 原样返回 → totalFrames/actualDuration/cue 与旧版逐字节一致。
   // 平移后的段起点同时是 concat 的 xfade offset（单一真值，见 transitions.mjs）。
-  const transition = meta.transition || null;
   // xfade 要求每段都比转场长：否则该段被两侧重叠吃光，起点平移后非单调，
   // offset 出现 0/负值，成片塌缩成最后一段。这里在 plan 阶段就挡住（exit 10）。
-  if (transition && segments.length >= 2) {
+  if (perSegment) {
+    for (const segment of segments) {
+      if (segment.frames < 1) {
+        const e = new Error(
+          `[E_SEGMENT_DURATION] ${segment.id}: duration ${segment.duration}s rounds to 0 frames ` +
+          `at ${fps}fps; use at least ${(1 / fps).toFixed(4)}s (1 frame)`,
+        );
+        e.code = 'E_SEGMENT_DURATION';
+        throw e;
+      }
+    }
+    for (let i = 0; i + 1 < segments.length; i++) {
+      const outgoing = segments[i].transitionOut;
+      if (!outgoing) continue;
+      const tf = Math.round(outgoing.duration * fps);
+      const adjacent = Math.min(segments[i].frames, segments[i + 1].frames);
+      if (tf < 1) {
+        const e = new Error(
+          `[E_TRANSITION_DURATION] ${segments[i].id}.transitionOut: transition ${outgoing.duration}s rounds to 0 frames ` +
+          `at ${fps}fps; use at least ${(1 / fps).toFixed(4)}s (1 frame)`,
+        );
+        e.code = 'E_TRANSITION_DURATION';
+        throw e;
+      }
+      if (tf >= adjacent) {
+        const e = new Error(
+          `[E_TRANSITION_DURATION] ${segments[i].id}.transitionOut: transition ${outgoing.duration}s (${tf}f) must be shorter ` +
+          `than both adjacent segments (shortest ${adjacent}f = ${(adjacent / fps).toFixed(3)}s); reduce transitionOut.duration or lengthen segments`,
+        );
+        e.code = 'E_TRANSITION_DURATION';
+        throw e;
+      }
+    }
+  } else if (transition && segments.length >= 2) {
     const tf = Math.round(transition.duration * fps);
     const shortest = segments.reduce((m, s) => Math.min(m, s.frames), Infinity);
     // 亚帧转场（round(t*fps)=0）：shiftSegments 会原样返回，但 concat 仍收到
@@ -447,12 +630,23 @@ export function buildPlan(spec, { root = '.', outDir } = {}) {
     }
   }
   segments = shiftSegments(segments, fps, transition);
+  if (perSegment) {
+    for (let i = 0; i < segments.length; i++) {
+      const segment = segments[i];
+      segment.effectiveDuration = segment.frames / fps;
+      segment.effectiveStartFrame = segment.startFrame;
+      segment.effectiveEndFrame = segment.endFrame;
+      segment.effectiveStart = segment.start;
+      segment.effectiveEnd = segment.end;
+      segment.transitionIn = i > 0 ? segments[i - 1].transitionOut : null;
+    }
+  }
   const totalFrames = segments.length ? segments[segments.length - 1].endFrame : baseTotalFrames;
   const actualDuration = totalFrames / fps;
 
   // 3) render CLI args (relative --page; renderer appends seg/t0/speed/dur)
   for (const s of segments) {
-    const a = ['--page', s.page, '--out', s.out, '--duration', String(s.duration), '--fps', String(fps)];
+    const a = ['--page', s.page, '--out', s.out, '--duration', String(s.duration), '--fps', String(fps), '--width', String(meta.width), '--height', String(meta.height)];
     if (s.kind === 'style') a.push('--t0', String(s.t0), '--speed', String(s.speed));
     s.renderArgs = a;
   }
@@ -460,14 +654,36 @@ export function buildPlan(spec, { root = '.', outDir } = {}) {
   // 4) cues: segment starts + card second beat + style downbeat
   const beat = 60 / bpm;
   const cues = [];
+  const nextBeatTime = (start) => {
+    if (!hasFrozenBeats) return start + beat;
+    const analyzed = beatGrid.beats.find((time) => time > start + 1e-9);
+    if (analyzed != null) return analyzed;
+    const step = 60 / bpm;
+    let time = beatGrid.offset + Math.ceil((start - beatGrid.offset) / step) * step;
+    if (time <= start + 1e-9) time += step;
+    return time;
+  };
   for (const s of segments) {
-    cues.push({ t: s.start, frame: s.startFrame, beat: s.start / beat, kind: s.kind, id: s.id, label: `start:${s.id}` });
+    cues.push({ t: s.start, frame: s.startFrame, beat: (s.start - (hasFrozenBeats ? beatGrid.offset : 0)) / beat, kind: s.kind, id: s.id, label: `start:${s.id}` });
     if (s.kind === 'card') {
-      cues.push({ t: s.start + beat, frame: Math.round((s.start + beat) * fps), beat: s.start / beat + 1, kind: 'card-keyword', id: s.id, label: `keyword:${s.id}` });
+      const t = nextBeatTime(s.start);
+      cues.push({ t, frame: Math.round(t * fps), beat: (t - (hasFrozenBeats ? beatGrid.offset : 0)) / beat, kind: 'card-keyword', id: s.id, label: `keyword:${s.id}` });
     }
     if (s.kind === 'style') {
-      cues.push({ t: s.start + beat, frame: Math.round((s.start + beat) * fps), beat: s.start / beat + 1, kind: 'style-beat2', id: s.id, label: `beat2:${s.id}` });
+      const t = nextBeatTime(s.start);
+      cues.push({ t, frame: Math.round(t * fps), beat: (t - (hasFrozenBeats ? beatGrid.offset : 0)) / beat, kind: 'style-beat2', id: s.id, label: `beat2:${s.id}` });
     }
+  }
+
+  const audioPlan = { bpm, beat, bar: 4 * beat, subdiv: hasFrozenBeats ? beatGrid.subdiv : 2, cues };
+  if (hasFrozenBeats) {
+    Object.assign(audioPlan, {
+      offset: beatGrid.offset,
+      confidence: beatGrid.confidence,
+      analyzerVersion: beatGrid.analyzerVersion,
+      sourceSha256: beatGrid.sourceSha256,
+      beats: beatGrid.beats,
+    });
   }
 
   const plan = {
@@ -486,7 +702,7 @@ export function buildPlan(spec, { root = '.', outDir } = {}) {
     },
     // R2-25：subdiv 声明合成床的拍细分——synth 每半拍铺 hat，音乐网格是 1/2 拍。
     // qa-audio 优先用此声明值锚定拍网格（比从画面 cue 间距推断更准，任意 BPM 一致）。
-    audio: { bpm, beat, bar: 4 * beat, subdiv: 2, cues },
+    audio: audioPlan,
     segments,
   };
 

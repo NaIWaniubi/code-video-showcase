@@ -22,7 +22,13 @@ import { spawnSync as _spawnSync } from 'node:child_process';
 import { buildPlanFromSpec } from '../templates/plan.mjs';
 import { concatList } from '../templates/timeline.mjs';
 import { deepValidate } from '../templates/spec-check.mjs';
-import { xfadeOffsets, xfadeFilterGraph, isMotionBlurOff } from '../templates/transitions.mjs';
+import { xfadeFilterGraph, isMotionBlurOff, transitionArgsForPlan } from '../templates/transitions.mjs';
+import { qaPassValue, runTasteGate, pythonThreadEnv } from './lib/quality-gates.mjs';
+import { collectPreflightMany, formatPreflightFailure } from './lib/preflight.mjs';
+import { buildConcatCacheKey, concatCacheMatches, writeConcatCache } from './lib/concat-cache.mjs';
+import { voMixFilter, buildMasterArgs } from './lib/audio-assets.mjs';
+import { stableSpecHash } from './lib/voice-assets.mjs';
+import { resolveBash } from './lib/shell.mjs';
 
 // R2-14（N04-F2）：build --json 机器模式——stdout 只有一行结果 JSON，
 // 所有进度（含子进程 render-farm/ffmpeg/qa 的输出）退到 stderr。旧版 build
@@ -40,6 +46,16 @@ const emitJson = (obj) => { if (JSON_MODE) process.stdout.write(JSON.stringify(o
 
 const EXIT = { spec: 10, render: 11, concat: 12, qa: 13, env: 14, usage: 2 };
 const STARTED = Date.now();
+const phaseTimings = {};
+let phaseStarted = STARTED;
+function markPhase(name) {
+  const now = Date.now();
+  phaseTimings[name] = now - phaseStarted;
+  phaseStarted = now;
+}
+function timingSnapshot() {
+  return { ...phaseTimings, total: Date.now() - STARTED };
+}
 const CLI_VERSION = (() => {
   try { return JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version; }
   catch { return '0.0.0'; }
@@ -133,22 +149,25 @@ function fail(phase, code, message, extra = {}) {
     spec: specPath,
     root,
     at: new Date().toISOString(),
+    timings: timingSnapshot(),
     ...publicExtra,
   };
   console.error(`[error] [${code}] ${message}`);
   emitJson(payload);
   recordRun({ phase, exit: EXIT[phase] || 1, qaPass: false });
   try {
-    const dir = errorDir(rawForDir || lastRaw);
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, 'error.json'), JSON.stringify(payload, null, 2));
+    if (!args['dry-run']) {
+      const dir = errorDir(rawForDir || lastRaw);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, 'error.json'), JSON.stringify(payload, null, 2));
+    }
   } catch { /* 写不了错误文件也不能掩盖原始错误 */ }
   process.exit(EXIT[phase] || 1);
 }
 
 let lastRaw = null;
 // 运行上下文：plan 生成后才填；失败路径（render/concat/qa）也用它记一次 run。
-const ctx = { spec: null, plan: null, outDir: null, specHash: null, platform: null };
+const ctx = { spec: null, plan: null, outDir: null, specHash: null, platform: null, concatCache: null };
 
 // 兜底：未预料的异常（如 outDir 含控制字符导致 mkdirSync 抛错）也要走 fail 写
 // error.json，而不是裸 exit 1 让 API/CI 拿不到 phase/code。
@@ -159,7 +178,7 @@ process.on('unhandledRejection', (err) => {
   fail('env', 'E_EXCEPTION', `unhandled rejection: ${(err && err.stack) || err}`, { raw: lastRaw });
 });
 
-function recordRun({ phase, exit, qaPass }) {
+function recordRun({ phase, exit, qaPass, qaStatus = 'unknown', tasteStatus = null }) {
   if (!ctx.outDir || !ctx.plan || !ctx.spec) return;
   try {
     const dir = path.join(ctx.outDir, '.cvs');
@@ -177,9 +196,13 @@ function recordRun({ phase, exit, qaPass }) {
       totalSegments: ctx.plan.stats.segments,
       phase,
       exit,
-      qaPass: !!qaPass,
+      qaPass: qaPass === null ? null : !!qaPass,
+      qaStatus,
+      tasteStatus,
       platform: ctx.platform || null,
+      concatCache: ctx.concatCache || null,
       durationMs: Date.now() - STARTED,
+      timings: timingSnapshot(),
     };
     fs.appendFileSync(path.join(dir, 'runs.jsonl'), JSON.stringify(rec) + '\n');
   } catch { /* 度量失败不影响构建 */ }
@@ -354,6 +377,7 @@ const earlyPlatform = args.platform
 if (earlyPlatform && !ACCEPTED_PLATFORMS.has(earlyPlatform)) {
   fail('usage', 'E_PRESET', `unknown --platform "${earlyPlatform}"; accepted: ${[...ACCEPTED_PLATFORMS].join('|')}`, { raw });
 }
+markPhase('spec');
 
 // ── 2. plan ─────────────────────────────────────────────────────────────────
 let built;
@@ -364,17 +388,11 @@ try {
   fail('spec', first?.code || e.code || 'E_SPEC', e.message || String(e), { issues: e.issues || [], raw });
 }
 const { plan } = built;
+markPhase('plan');
 const outDir = path.resolve(root, plan.meta.outDir);
-fs.mkdirSync(outDir, { recursive: true });
-// 新构建一开始就作废旧的失败记录。否则上一次失败留下的 error.json 会一直躺在
-// 成功产物旁边，API/CI 读到它就以为这次也失败了（假红）。
-try { fs.rmSync(path.join(outDir, 'error.json'), { force: true }); } catch { /* 删不掉不影响构建 */ }
+const master = path.resolve(root, String(args.master || path.join(outDir, 'master.mp4')));
 const planPath = path.join(outDir, 'plan.json');
 const concatPath = path.join(outDir, 'segments.txt');
-fs.writeFileSync(planPath, JSON.stringify(plan, null, 2));
-// v2.4/P1-10：清单写成相对 outDir 的安全路径，concat 端可以使用 -safe 1。
-// 绝对路径/盘符/UNC/`..` 在 concatList(baseDir) 里直接拒绝。
-fs.writeFileSync(concatPath, concatList(plan, { baseDir: outDir }));
 
 console.log(`[compile] ${spec.meta.name} · ${plan.stats.duration}s · ${plan.stats.frames} frames · ${plan.stats.segments} segments`);
 console.log(`[plan]    ${planPath}`);
@@ -383,13 +401,50 @@ if (args.print) {
   console.log(plan.segments.map((s) => `${s.id.padEnd(12)} ${s.kind.padEnd(8)} ${String(s.startFrame).padStart(5)}-${String(s.endFrame).padEnd(5)} ${String(s.frames).padStart(4)}f  ${s.hash}  ${s.page}`).join('\n'));
 }
 if (args['dry-run']) {
-  console.log('[dry-run] stop after plan');
+  console.log('[dry-run] stop after plan (output directory untouched)');
   emitJson({ ok: true, phase: 'dry-run', exit: 0, outDir: path.relative(root, outDir).split(path.sep).join('/'),
-    segments: plan.stats.segments, frames: plan.stats.frames, duration: plan.stats.duration });
+    segments: plan.stats.segments, frames: plan.stats.frames, duration: plan.stats.duration,
+    timings: timingSnapshot() });
   process.exit(0);
 }
 
-const specHash = crypto.createHash('sha256').update(JSON.stringify(spec)).digest('hex').slice(0, 12);
+// S1-1: fail closed before creating build output or starting audio/render work.
+// --dry-run above intentionally skips this gate because it does not render.
+let preflight;
+try {
+  preflight = collectPreflightMany([outDir, master], { env: process.env });
+} catch (error) {
+  fail('env', 'E_ENV', `preflight configuration error: ${error.message}; fix the CVS_PREFLIGHT_* variables and retry`, { raw });
+}
+if (!preflight.ok) {
+  fail('env', 'E_ENV', formatPreflightFailure(preflight), { preflight, raw });
+}
+console.log(`[preflight] ${preflight.summary}`);
+markPhase('preflight');
+
+fs.mkdirSync(outDir, { recursive: true });
+fs.mkdirSync(path.dirname(master), { recursive: true });
+// 新构建一开始就作废旧的失败记录。否则上一次失败留下的 error.json 会一直躺在
+// 成功产物旁边，API/CI 读到它就以为这次也失败了（假红）。
+try { fs.rmSync(path.join(outDir, 'error.json'), { force: true }); } catch { /* 删不掉不影响构建 */ }
+fs.writeFileSync(planPath, JSON.stringify(plan, null, 2));
+// v2.4/P1-10：清单写成相对 outDir 的安全路径，concat 端可以使用 -safe 1。
+// 绝对路径/盘符/UNC/`..` 在 concatList(baseDir) 里直接拒绝。
+fs.writeFileSync(concatPath, concatList(plan, { baseDir: outDir }));
+
+// E1：完整 hash 含母版起点/相邻转场，renderHash 只含像素输入。render-farm 仍按
+// 单一 hash 字段工作，因此新契约使用投影 plan；完成后把 manifest 身份还原为完整 hash。
+const usesRenderHash = plan.segments.some((segment) => segment.renderHash);
+const renderPlanPath = path.join(outDir, '.cvs', 'render-plan.json');
+if (usesRenderHash) {
+  fs.mkdirSync(path.dirname(renderPlanPath), { recursive: true });
+  fs.writeFileSync(renderPlanPath, JSON.stringify({
+    ...plan,
+    segments: plan.segments.map((segment) => ({ ...segment, hash: segment.renderHash })),
+  }, null, 2));
+}
+
+const specHash = stableSpecHash(spec).slice(0, 12);
 const manifestPath = path.join(outDir, 'render-manifest.json');
 // 填运行上下文：此后的失败路径也能记一次 run（度量不因失败而缺账）。
 ctx.spec = spec;
@@ -403,6 +458,33 @@ function readManifest() {
 
 
 // ── 3. 音频（有 spec.audio 就自动合成；没有必须 --no-audio） ─────────────────
+const voLines = Array.isArray(spec.audio?.vo) ? spec.audio.vo.filter((l) => l && l.text) : [];
+const masterCfg = spec.audio?.master || null;
+let unifiedMastered = false;
+if (args.audio && voLines.length && spec.audio?.duck) {
+  fail('env', 'E_AUDIO_DUCK_EXPLICIT', '--audio with audio.duck cannot guarantee the synth-owned VO envelope; omit --audio or pre-duck the external mix', { raw });
+}
+let voWav = null;
+let voTimings = null;
+if (voLines.length) {
+  const cvsDir = path.join(outDir, '.cvs');
+  fs.mkdirSync(cvsDir, { recursive: true });
+  const linesFile = path.join(cvsDir, 'vo-lines.json');
+  fs.writeFileSync(linesFile, JSON.stringify(voLines, null, 2) + '\n');
+  const py = process.env.PYTHON || 'python';
+  voWav = path.join(outDir, 'audio', 'vo.wav');
+  voTimings = path.join(outDir, 'audio', 'vo-timings.json');
+  console.log(`[vo]      synthesizing ${voWav}`);
+  const vsynth = spawnSync(py, [
+    path.join(root, 'templates', 'synth_voice.py'),
+    '--lines', linesFile, '--out', voWav,
+    '--timing', voTimings,
+  ], { cwd: root, stdio: 'inherit', windowsHide: true });
+  if (vsynth.status !== 0 || !fs.existsSync(voWav) || !fs.existsSync(voTimings)) {
+    fail('env', 'E_VO_FAILED', `voice-over synthesis failed (exit ${vsynth.status}); fix lines JSON or unset spec.audio.vo`, { raw });
+  }
+}
+
 let audioPath = null;
 if (args.audio) {
   audioPath = path.resolve(String(args.audio));
@@ -419,14 +501,11 @@ if (args.audio) {
   // 本机实测（v4.14.0 出 demo）：OpenBLAS 默认按核数开线程池，在负载高的机器上
   // 直接 "Memory allocation still failed after 10 retries"，合成整段失败、退出 14。
   // 音频合成是单流 DSP，钉死 1 线程既省内存也去掉不确定性。
-  const synthEnv = {
-    ...process.env,
-    OPENBLAS_NUM_THREADS: process.env.OPENBLAS_NUM_THREADS || '1',
-    OMP_NUM_THREADS: process.env.OMP_NUM_THREADS || '1',
-    MKL_NUM_THREADS: process.env.MKL_NUM_THREADS || '1',
-    NUMEXPR_NUM_THREADS: process.env.NUMEXPR_NUM_THREADS || '1',
-  };
-  const synth = spawnSync(py, [path.join(root, 'templates', 'synth_audio.py'), '--plan', planPath, '--out', audioPath], {
+  const synthEnv = pythonThreadEnv();
+  const synthArgs = [path.join(root, 'templates', 'synth_audio.py'), '--plan', planPath, '--out', audioPath];
+  if (voTimings) synthArgs.push('--vo-timings', voTimings);
+  if (masterCfg) synthArgs.push('--no-master');
+  const synth = spawnSync(py, synthArgs, {
     cwd: root, stdio: 'inherit', windowsHide: true, env: synthEnv,
   });
   if (synth.status !== 0) {
@@ -437,34 +516,15 @@ if (args.audio) {
 }
 console.log(audioPath ? `[audio]   ${audioPath}` : '[audio]   (silent by --no-audio)');
 
-// ── 3.5 旁白声道（R4 旗舰）：spec.audio.vo = [{text,start,duration}] → 语音 +
-//    侧链闪避混音。音乐让路给配音（sidechaincompress，广播标准做法），词级
-//    时间戳落 vo-timings.json 供字幕对齐与 flash 避让消费。
-const voLines = Array.isArray(spec.audio?.vo) ? spec.audio.vo.filter((l) => l && l.text) : [];
+// ── 3.5 旁白声道：audio.duck 启用时 synth 已消费实际 vo-timings，这里只做 amix；
+//    未启用 duck 时保留旧 sidechaincompress 路径。单一 owner，不重复闪避。
 if (voLines.length && audioPath) {
-  const cvsDir = path.join(outDir, '.cvs');
-  fs.mkdirSync(cvsDir, { recursive: true });
-  const linesFile = path.join(cvsDir, 'vo-lines.json');
-  fs.writeFileSync(linesFile, JSON.stringify(voLines, null, 2) + '\n');
-  const py = process.env.PYTHON || 'python';
-  const voWav = path.join(outDir, 'audio', 'vo.wav');
-  console.log(`[vo]      synthesizing ${voWav}`);
-  const vsynth = spawnSync(py, [
-    path.join(root, 'templates', 'synth_voice.py'),
-    '--lines', linesFile, '--out', voWav,
-    '--timing', path.join(outDir, 'audio', 'vo-timings.json'),
-  ], { cwd: root, stdio: 'inherit', windowsHide: true });
-  if (vsynth.status !== 0 || !fs.existsSync(voWav)) {
-    fail('env', 'E_VO_FAILED', `voice-over synthesis failed (exit ${vsynth.status}); fix lines JSON or unset spec.audio.vo`, { raw });
-  }
-  // 侧链混音：music 为 main、VO 为 sidechain——说话时音乐自动压缩让位。
   const ffmpeg = process.env.FFMPEG || 'ffmpeg';
   const mixed = path.join(outDir, 'audio', 'mix-vo.wav');
   const vmix = spawnSync(ffmpeg, [
     '-y', '-hide_banner', '-loglevel', 'error',
     '-i', audioPath, '-i', voWav,
-    '-filter_complex',
-    '[0:a][1:a]sidechaincompress=threshold=0.04:ratio=10:attack=15:release=350[mduck];[mduck][1:a]amix=inputs=2:duration=longest:normalize=0[aout]',
+    '-filter_complex', voMixFilter(spec.audio),
     '-map', '[aout]', mixed,
   ], { cwd: root, stdio: 'inherit', windowsHide: true });
   if (vmix.status !== 0 || !fs.existsSync(mixed)) {
@@ -472,13 +532,31 @@ if (voLines.length && audioPath) {
     console.error('[warn] vo mix failed; using music-only soundtrack');
   } else {
     audioPath = mixed;
-    console.log(`[vo]      duck-mixed -> ${audioPath}`);
+    console.log(`[vo]      mixed -> ${audioPath}`);
   }
 }
 
+// ── 3.6 统一母带：必须在 VO/stem 混音之后执行；shell 随后 --no-loudnorm，避免二次固定响度。
+if (masterCfg) {
+  if (!audioPath) fail('env', 'E_AUDIO_MASTER_REQUIRED', 'audio.master requires an audio track; remove --no-audio or audio.master', { raw });
+  const masteredWav = path.join(outDir, 'audio', 'master.wav');
+  const masterJson = path.join(outDir, 'audio', 'master.json');
+  const masterArgs = buildMasterArgs({ input: audioPath, output: masteredWav, json: masterJson, config: masterCfg });
+  console.log(`[master]  two-pass loudnorm -> ${masteredWav}`);
+  const mastered = spawnSync(process.execPath, [path.join(root, 'scripts', 'master.mjs'), ...masterArgs], {
+    cwd: root, stdio: 'inherit', windowsHide: true,
+  });
+  if (mastered.status !== 0 || !fs.existsSync(masteredWav) || !fs.existsSync(masterJson)) {
+    fail('env', 'E_AUDIO_MASTER', `unified audio master failed (exit ${mastered.status}); see ${masterJson}`, { raw });
+  }
+  audioPath = masteredWav;
+  unifiedMastered = true;
+}
+markPhase('audio');
+
 // ── 4. render ───────────────────────────────────────────────────────────────
 const renderer = path.join(root, 'templates', 'render-farm.mjs');
-const renderArgs = [renderer, '--plan', planPath, '--concurrency', String(args.concurrency || spec.render?.concurrency || 4)];
+const renderArgs = [renderer, '--plan', usesRenderHash ? renderPlanPath : planPath, '--concurrency', String(args.concurrency || spec.render?.concurrency || 4)];
 if (!args['no-resume']) renderArgs.push('--resume');if (args['no-cache']) renderArgs.push('--no-cache');
 const r = spawnSync(process.execPath, renderArgs, { cwd: root, stdio: 'inherit', windowsHide: true });
 if (r.status !== 0) {
@@ -491,6 +569,14 @@ if (r.status !== 0) {
     raw,
   });
 }
+if (usesRenderHash) {
+  const manifest = readManifest();
+  for (const segment of plan.segments) {
+    const rec = manifest.segments?.[segment.id];
+    if (rec) rec.hash = segment.hash;
+  }
+  fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
+}
 {
   const m = readManifest();
   const bad = Object.entries(m.segments || {}).filter(([, v]) => ['failed', 'frame-mismatch'].includes(v.status));
@@ -502,6 +588,7 @@ if (r.status !== 0) {
     });
   }
 }
+markPhase('render');
 
 // ── 5. concat（master + 可选平台版） ────────────────────────────────────────
 // v4.14.0 实测：两个进程共用同一 outDir（demo 与 e2e 都用 out/mini-41s）会交替
@@ -523,9 +610,6 @@ if (r.status !== 0) {
       { outDir, mismatched, detailPath: manifestPath, raw });
   }
 }
-
-const master = path.resolve(String(args.master || path.join(outDir, 'master.mp4')));
-fs.mkdirSync(path.dirname(master), { recursive: true });
 
 const platform = args.platform
   ? String(args.platform)
@@ -571,11 +655,10 @@ function encodeDerived(platform, masterFile, audioFile) {
   return spawnStatus(spawnSync(ffmpeg, args, { cwd: root, stdio: 'inherit', windowsHide: true }), 'ffmpeg');
 }
 
-// 转场参数（v2.5）：offset 直接读 plan 的段起点（transitions.mjs 单一真值）。
+// 转场参数（v2.5/E1）：offset 直接读 plan 的段起点（transitions.mjs 单一真值）。
+// 旧 global 路径保留原 argv；逐段契约走 --boundary name duration offset。
 function transitionArgs() {
-  const tr = plan.meta && plan.meta.transition;
-  if (!tr || plan.segments.length < 2) return [];
-  return ['--transition', tr.token, '--td', String(tr.duration), '--offsets', xfadeOffsets(plan.segments, plan.stats.fps, tr).join(',')];
+  return transitionArgsForPlan(plan);
 }
 
 // spawnSync 启动失败（缺 bash/ffmpeg，ENOENT）时 status=null、error 有值。
@@ -588,10 +671,17 @@ function spawnStatus(c, tool) {
   return c.status;
 }
 
+function readFfmpegVersion() {
+  const ffmpeg = process.env.FFMPEG || 'ffmpeg';
+  const r = _spawnSync(ffmpeg, ['-version'], { encoding: 'utf8', windowsHide: true, timeout: 10000 });
+  if (r.error || r.status !== 0) return null;
+  return String(r.stdout || '').split(/\r?\n/)[0].trim();
+}
+
 function encode(scripted, outFile, preset, extraArgs = []) {
   if (scripted) {
     const script = path.join(root, 'templates', 'concat-and-encode.sh');
-    const bash = process.env.BASH || 'bash';
+    const bash = resolveBash();
     const c = spawnSync(bash, [script, ...scriptPlatformArgs(preset || 'master'), ...extraArgs, ...transitionArgs(), concatPath, audioPath, outFile, String(plan.stats.duration), String(plan.stats.fps)], {
       cwd: root, stdio: 'inherit', windowsHide: true,
     });
@@ -599,11 +689,11 @@ function encode(scripted, outFile, preset, extraArgs = []) {
   }
   const ffmpeg = process.env.FFMPEG || 'ffmpeg';
   const tr = plan.meta && plan.meta.transition;
-  if (tr && plan.segments.length >= 2) {
-    // 无音轨也要转场：直接套 xfade 滤镜链（与 shell 同一份 offset）。
+  const graph = xfadeFilterGraph(plan.segments, plan.stats.fps, tr);
+  if (graph) {
+    // 无音轨也要转场：直接套同一份 per-boundary 滤镜链（与 shell 同源）。
     const inputs = [];
     for (const s of plan.segments) inputs.push('-i', path.resolve(root, s.out));
-    const graph = xfadeFilterGraph(plan.segments, plan.stats.fps, tr);
     // 内存上限（v2.5）：N 路 xfade 同时解码 N 段，默认线程 + x264 lookahead 会
     // 在 Windows 上耗尽 commit（表现为 "x264 malloc failed"）。与 shell 路径一致：
     // 限制解码线程、滤镜图单线程、压缩 x264 lookahead。
@@ -625,52 +715,94 @@ function encode(scripted, outFile, preset, extraArgs = []) {
 // W6：派生格式（webm/gif/mp3）不走 concat-and-encode.sh 的 mp4+AAC 链——
 // master 与音轨就位后直接转码；QA 与清单按扩展名处理。
 const wantDerived = platform && DERIVED_FORMATS.has(platform);
-
-if (audioPath) {
-  // R2-09（N01-F2）：master = **项目原生画幅**（spec.format），不是硬编 1920×1080。
-  const nativeW = Number(spec.format?.width) || 1920;
-  const nativeH = Number(spec.format?.height) || 1080;
-  let code = encode(true, master, 'master', ['--width', String(nativeW), '--height', String(nativeH)]);
-  if (code !== 0) fail('concat', 'E_CONCAT', `master encode failed (exit ${code})`, { detailPath: concatPath, raw });
-  if (platform && platform !== 'master' && !wantDerived) {
-    const platformFile = path.join(outDir, `${platform}.mp4`);
-    code = encode(true, platformFile, platform);
-    if (code !== 0) fail('concat', 'E_CONCAT', `platform encode failed: ${platform} (exit ${code})`, { platform, detailPath: concatPath, raw });
-    console.log(`[platform] ${platformFile}`);
-  }
-} else {
-  const code = encode(false, master);
-  if (code !== 0) fail('concat', 'E_CONCAT', `video-only concat failed (exit ${code})`, { detailPath: concatPath, raw });
-  if (platform && platform !== 'master' && !wantDerived) {
-    // 无音轨时用一次显式重排编码出平台版（不静默补黑边：尺寸不匹配会在这里暴露）。
-    const [w, h] = PLATFORM_SIZE[platform] || [1920, 1080];
-    const platformFile = path.join(outDir, `${platform}.mp4`);
-    const ffmpeg = process.env.FFMPEG || 'ffmpeg';
-    const c = spawnSync(ffmpeg, ['-y', '-hide_banner', '-loglevel', 'error', '-i', master,
-      '-vf', `scale=${w}:${h}:force_original_aspect_ratio=decrease,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2:color=black`,
-      '-c:v', 'libx264', '-preset', 'medium', '-crf', '24',
-      // R3-审计（RT-06 P1-3）：这条无音轨平台重排以前缺 keyint/level/色彩标签——
-      // GOP 用 x264 默认 250 帧（8s+）、level 让 x264 自推，与 master 的受控参数打架。
-      '-x264-params', `keyint=${Math.round((plan.stats.fps || 30) * 2)}:min-keyint=1:threads=2`,
-      '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv',
-      '-pix_fmt', 'yuv420p', '-an', platformFile], {
-      cwd: root, stdio: 'inherit', windowsHide: true,
-    });
-    if (c.status !== 0) fail('concat', 'E_CONCAT', `platform encode failed: ${platform} (exit ${c.status})`, { platform, raw });
-    console.log(`[platform] ${platformFile}`);
+const concatCachePath = path.join(outDir, '.cvs', 'concat-cache.json');
+const concatOutputs = [master];
+if (platform && platform !== 'master') {
+  if (wantDerived) {
+    if (!(platform === 'mp3' && !audioPath)) concatOutputs.push(path.join(outDir, `${platform}.${PLATFORM_EXT[platform]}`));
+  } else {
+    concatOutputs.push(path.join(outDir, `${platform}.mp4`));
   }
 }
+const allowConcatCache = !args['no-cache'] && !args['no-resume'];
+const ffmpegVersion = allowConcatCache ? readFfmpegVersion() : null;
+let concatCacheKey = null;
+let concatCacheHit = false;
+if (allowConcatCache && ffmpegVersion) {
+  try {
+    concatCacheKey = buildConcatCacheKey({
+      root,
+      cliVersion: CLI_VERSION,
+      spec,
+      plan,
+      audioPath,
+      platform,
+      master,
+      scriptPath: path.join(root, 'templates', 'concat-and-encode.sh'),
+      implementationPath: path.join(root, 'scripts', 'compile.mjs'),
+      ffmpegVersion,
+    }).key;
+    concatCacheHit = concatCacheMatches(concatCachePath, concatCacheKey, concatOutputs);
+  } catch (error) {
+    console.error(`[warn] concat cache check failed: ${error.message}`);
+  }
+}
+ctx.concatCache = concatCacheHit ? 'hit' : (allowConcatCache ? 'miss' : 'bypassed');
 
-if (wantDerived) {
-  // 无音轨且要 mp3：无源可依——如实跳过并告警，不假装产出。
-  if (!audioPath && platform === 'mp3') {
-    console.error(`[warn] mp3 需要音轨（无音频源），已跳过 ${platform} 导出`);
+if (concatCacheHit) {
+  console.log('[concat] cache hit — segments/audio/spec/toolchain and output hashes match');
+} else {
+  if (audioPath) {
+    // R2-09（N01-F2）：master = **项目原生画幅**（spec.format），不是硬编 1920×1080。
+    const nativeW = Number(spec.format?.width) || 1920;
+    const nativeH = Number(spec.format?.height) || 1080;
+    let code = encode(true, master, 'master', ['--width', String(nativeW), '--height', String(nativeH), ...(unifiedMastered ? ['--no-loudnorm'] : [])]);
+    if (code !== 0) fail('concat', 'E_CONCAT', `master encode failed (exit ${code})`, { detailPath: concatPath, raw });
+    if (platform && platform !== 'master' && !wantDerived) {
+      const platformFile = path.join(outDir, `${platform}.mp4`);
+      code = encode(true, platformFile, platform, unifiedMastered ? ['--no-loudnorm'] : []);
+      if (code !== 0) fail('concat', 'E_CONCAT', `platform encode failed: ${platform} (exit ${code})`, { platform, detailPath: concatPath, raw });
+      console.log(`[platform] ${platformFile}`);
+    }
   } else {
-    const dcode = encodeDerived(platform, master, audioPath);
-    if (dcode !== 0) fail('concat', 'E_CONCAT', `derived format encode failed: ${platform} (exit ${dcode})`, { platform, raw });
+    const code = encode(false, master);
+    if (code !== 0) fail('concat', 'E_CONCAT', `video-only concat failed (exit ${code})`, { detailPath: concatPath, raw });
+    if (platform && platform !== 'master' && !wantDerived) {
+      // 无音轨时用一次显式重排编码出平台版（不静默补黑边：尺寸不匹配会在这里暴露）。
+      const [w, h] = PLATFORM_SIZE[platform] || [1920, 1080];
+      const platformFile = path.join(outDir, `${platform}.mp4`);
+      const ffmpeg = process.env.FFMPEG || 'ffmpeg';
+      const c = spawnSync(ffmpeg, ['-y', '-hide_banner', '-loglevel', 'error', '-i', master,
+        '-vf', `scale=${w}:${h}:force_original_aspect_ratio=decrease,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2:color=black`,
+        '-c:v', 'libx264', '-preset', 'medium', '-crf', '24',
+        // R3-审计（RT-06 P1-3）：这条无音轨平台重排以前缺 keyint/level/色彩标签——
+        // GOP 用 x264 默认 250 帧（8s+）、level 让 x264 自推，与 master 的受控参数打架。
+        '-x264-params', `keyint=${Math.round((plan.stats.fps || 30) * 2)}:min-keyint=1:threads=2`,
+        '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv',
+        '-pix_fmt', 'yuv420p', '-an', platformFile], {
+        cwd: root, stdio: 'inherit', windowsHide: true,
+      });
+      if (c.status !== 0) fail('concat', 'E_CONCAT', `platform encode failed: ${platform} (exit ${c.status})`, { platform, raw });
+      console.log(`[platform] ${platformFile}`);
+    }
+  }
+
+  if (wantDerived) {
+    // 无音轨且要 mp3：无源可依——如实跳过并告警，不假装产出。
+    if (!audioPath && platform === 'mp3') {
+      console.error(`[warn] mp3 需要音轨（无音频源），已跳过 ${platform} 导出`);
+    } else {
+      const dcode = encodeDerived(platform, master, audioPath);
+      if (dcode !== 0) fail('concat', 'E_CONCAT', `derived format encode failed: ${platform} (exit ${dcode})`, { raw });
+    }
+  }
+  if (concatCacheKey) {
+    try { writeConcatCache(concatCachePath, concatCacheKey, concatOutputs); }
+    catch (error) { console.error(`[warn] concat cache write failed: ${error.message}`); }
   }
 }
 console.log(`[master]  ${master}`);
+markPhase('concat');
 
 // ── 5.5 交付资产：delivery.json + 字幕；可选把字幕烧进投放版（P1-08） ──────
 const burnSubtitles = !!(args['burn-subtitles'] || spec.render?.burnSubtitles === true);
@@ -700,7 +832,7 @@ if (wantDeliver) runDeliver();
 if (burnSubtitles) {
   const srt = path.join(outDir, 'master.srt');
   if (!fs.existsSync(srt)) {
-    fail('qa', 'E_SUBTITLES_MISSING', 'no master.srt to burn; run without --no-deliver (subtitles come from the plan)', { raw });
+    fail('qa', 'E_SUBTITLES_MISSING', 'no master.srt to burn; run without --no-deliver (subtitles come from VO or plan)', { raw });
   }
   const ffmpeg = process.env.FFMPEG || 'ffmpeg';
   // 母版保持干净（软字幕），只给投放版加硬字幕。
@@ -736,13 +868,17 @@ if (burnSubtitles) {
   }, null, 2) + '\n');
   if (wantDeliver) runDeliver();
 }
+markPhase('delivery');
 
 // ── 6. qa（视频 + 音频，**每一条交付件都过闸**） ────────────────────────────
 // R2-01（N03+N07 交叉实证）：旧 QA 只测 master。实测 douyin.mp4 +2.67 dBTP /
 // 0.0 dBFS 削顶出闸、runs.jsonl 仍记 qaPass:true——平台件永远裸奔的假绿。
-let qaPass = true;
+const strict = !!(args.strict || args.deliver) && !args['no-strict'];
+let qaPass = null;
+let qaStatus = args['no-qa'] ? 'skipped' : 'running';
+let tasteStatus = null;
 if (!args['no-qa']) {
-  const strict = !!(args.strict || args.deliver) && !args['no-strict'];
+  qaPass = false;
   const qa = path.join(root, 'scripts', 'qa-video.mjs');
   const qaAudio = path.join(root, 'scripts', 'qa-audio.py');
   const py = process.env.PYTHON || 'python';
@@ -780,7 +916,7 @@ if (!args['no-qa']) {
     if (strict) qaArgs.push('--strict');
     const q = spawnSync(process.execPath, qaArgs, { cwd: root, stdio: 'inherit', windowsHide: true });
     if (q.status !== 0) {
-      qaPass = false;
+      qaStatus = 'failed';
       fail('qa', 'E_QA_VIDEO', `qa-video failed for ${path.basename(t.file)} (exit ${q.status}); see ${qaArgs[qaArgs.indexOf('--json') + 1]}`, { raw });
     }
 
@@ -800,15 +936,30 @@ if (!args['no-qa']) {
       const audioArgs = [qaAudio, t.file, '--plan', planPath, '--out', report,
         '--spectrogram', path.join(outDir, 'qa', t.name === 'master' ? 'spectrogram.png' : `spectrogram-${t.name}.png`)];
       if (strict) audioArgs.push('--strict');
-      const qa2 = spawnSync(py, audioArgs, { cwd: root, stdio: 'inherit', windowsHide: true });
+      const qa2 = spawnSync(py, audioArgs, { cwd: root, stdio: 'inherit', windowsHide: true, env: pythonThreadEnv() });
       if (qa2.status !== 0) {
-        qaPass = false;
+        qaStatus = 'failed';
         fail('qa', 'E_QA_AUDIO', `qa-audio failed for ${path.basename(t.file)} (exit ${qa2.status}); see ${report}`, { raw });
       }
       }
     }
   }
+  qaPass = true;
+  qaStatus = 'passed';
 }
+markPhase('qa');
+
+// strict 的审美裁判是独立质量闸：即使 --no-qa 跳过音视频，也不能跳过 strict taste。
+if (strict) {
+  console.log('[taste]   running aesthetic gate');
+  tasteStatus = runTasteGate({
+    root, specPath, outDir: path.join(outDir, 'qa'), strict, spawnSync,
+  });
+  if (tasteStatus !== 0) {
+    fail('qa', 'E_TASTE_FAIL', `taste gate failed (exit ${tasteStatus}); see ${path.join(outDir, 'qa', 'taste.json')}`, { raw });
+  }
+}
+markPhase('taste');
 
 // ── 7. summary ──────────────────────────────────────────────────────────────
 if (fs.existsSync(manifestPath)) {
@@ -817,14 +968,20 @@ if (fs.existsSync(manifestPath)) {
   for (const v of Object.values(m.segments || {})) counts[v.status] = (counts[v.status] || 0) + 1;
   console.log(`[cache]   ${Object.entries(counts).map(([k, v]) => `${k}=${v}`).join('  ')}`);
 }
-recordRun({ phase: 'done', exit: 0, qaPass });
+recordRun({ phase: 'done', exit: 0, qaPass, qaStatus, tasteStatus });
+const finalTimings = timingSnapshot();
+console.log(`[timing]  ${Object.entries(finalTimings).map(([k, v]) => `${k}=${v}ms`).join(' · ')}`);
 console.log(`[done]    ${master}`);
 emitJson({
-  ok: true, phase: 'done', exit: 0, qaPass: !!qaPass,
+  ok: true, phase: 'done', exit: 0,
+  qaPass: qaPassValue(!args['no-qa'], qaPass), qaStatus,
+  tastePass: tasteStatus === null ? null : tasteStatus === 0, tasteStatus,
   master: path.relative(root, master).split(path.sep).join('/'),
   outDir: path.relative(root, outDir).split(path.sep).join('/'),
   platform: platform || null,
+  concatCache: ctx.concatCache,
   specHash: ctx.specHash,
   segments: plan.stats.segments, frames: plan.stats.frames, duration: plan.stats.duration,
-  durationMs: Date.now() - STARTED,
+  durationMs: finalTimings.total,
+  timings: finalTimings,
 });

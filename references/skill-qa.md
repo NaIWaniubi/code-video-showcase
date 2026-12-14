@@ -18,3 +18,8 @@ node scripts/determinism-check.mjs --page "segments/01.html?theme=coral-noir" --
 - [ ] 默认主题「不传 theme」与旧版基线像素对比仍一致；
 - [ ] 切掉 <200 Hz 听一遍不应只剩「叮叮叮」；抽帧出封面 + 一页参数说明。
 
+**已知红与复核边界**
+
+- `KNOWN_RED` 不是普通通过：只匹配 `fixtures/known-red.json` 中的精确断言，过期自动变红；未知失败永远硬失败。规则见 `docs/KNOWN-RED.md`。
+- `cvs ui` → `/app/verify/` 可在浏览器验容器 SHA-256、证书自摘要与帧层结构；逐帧 framemd5 与 plan 段哈希仍须 `cvs attest --verify` 重算。
+

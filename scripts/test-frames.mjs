@@ -126,13 +126,16 @@ async function testMediaApis() {
     check('视频尺寸 160×90', open.body && open.body.meta.width === 160 && open.body.meta.height === 90);
     const id = open.body && open.body.id;
 
-    for (let i = 0; i < 100; i++) {
+    // Windows 冷启动下 ffmpeg 可能秒级抖动；与 VideoSource.getFrame 的 30s 上限对齐。
+    // 解码器一旦明确报错就提前结束，避免无效等满窗口。
+    for (let i = 0; i < 300; i++) {
       const m = await apiJson(url, '/frames/api/meta?id=' + id);
-      if (m.body && m.body.meta.done) break;
+      if (m.body && (m.body.meta.done || m.body.meta.error)) break;
       await sleep(100);
     }
     const meta = await apiJson(url, '/frames/api/meta?id=' + id);
-    check('渐进解码完成', meta.body && meta.body.meta.done === true && meta.body.meta.decoded === 10, JSON.stringify(meta.body && meta.body.meta && { decoded: meta.body.meta.decoded, done: meta.body.meta.done }));
+    check('渐进解码完成', meta.body && meta.body.meta.done === true && meta.body.meta.decoded === 10,
+      JSON.stringify(meta.body && meta.body.meta && { decoded: meta.body.meta.decoded, done: meta.body.meta.done, error: meta.body.meta.error }));
 
     const f0 = await apiBuf(url, `/frames/api/frame?id=${id}&n=0`);
     check('frame 0 200 jpeg', f0.res.status === 200 && f0.type === 'image/jpeg' && f0.buf.length > 500, `${f0.type} ${f0.buf.length}B`);

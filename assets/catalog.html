@@ -31,7 +31,7 @@ h1{font-size:1.3rem}.grid{display:grid;grid-template-columns:repeat(auto-fill,mi
   <img loading="lazy" src="catalog/ink-wash.png" alt="ink-wash representative frame" width="640" height="360">
   <figcaption><b>ink-wash</b>
   <p>水墨在生宣上的呼吸：留白即主体</p>
-  <p class="dims">colourLogic: 墨分五色 + 一点朱砂，纸面暖白 · typeRules: 宋/楷竖排气质，标题大留白 · motionQuality: 极慢晕开，笔断意连，忌弹跳缓动 · soundPalette: 古琴/箫单音长息、大量静默</p>
+  <p class="dims">colourLogic: 浓淡五档墨色 + 固定朱砂太阳/印章，纸面暖白；太阳与主题 accent 解耦 · typeRules: 宋/楷竖排中文，标题大留白 · motionQuality: 极慢晕开、笔断意连、手卷横移，忌弹跳缓动 · soundPalette: 古琴/箫单音长息、大量静默</p>
   <code>cvs image --page &quot;templates/recipe-inkwash.html?recipe=ink-wash&quot; --out preview-ink-wash.png</code></figcaption>
 </figure>
 <figure class="card">
@@ -58,8 +58,8 @@ h1{font-size:1.3rem}.grid{display:grid;grid-template-columns:repeat(auto-fill,mi
 <figure class="card">
   <img loading="lazy" src="catalog/three-d.png" alt="three-d representative frame" width="640" height="360">
   <figcaption><b>three-d</b>
-  <p>真实光照的立体物件：转体即展示</p>
-  <p class="dims">colourLogic: 影棚布光：主光+轮廓光，背景单色渐变 · typeRules: 无衬线细字远离主体 · motionQuality: 匀速转体 + 关键面停顿打光 · soundPalette: 低频铺底 + 材质音效（咔/嗡）</p>
+  <p>真实光照感的立体物件：转体即展示（当前为诚实的等距产品动画）</p>
+  <p class="dims">colourLogic: 影棚布光：主光+轮廓光，背景单色渐变 · typeRules: 无衬线细字远离主体 · motionQuality: 轨道转体 + 关键面停顿打光 · soundPalette: 低频铺底 + 材质音效（咔/嗡）</p>
   <code>cvs image --page &quot;templates/recipe-threed.html?recipe=three-d&quot; --out preview-three-d.png</code></figcaption>
 </figure>
 <figure class="card">
@@ -95,7 +95,7 @@ h1{font-size:1.3rem}.grid{display:grid;grid-template-columns:repeat(auto-fill,mi
   <figcaption><b>vertical</b>
   <p>竖屏原生：拇指时间轴的快语速</p>
   <p class="dims">colourLogic: 跟随所选主题，饱和度略提抗小屏 · typeRules: 9:16 重排行规约，大字号下限更高 · motionQuality: 上推动势多，单段更短 · soundPalette: 跟随 audio.mood，起音更快</p>
-  <code>cvs image --page &quot;templates/segment.html?recipe=vertical&quot; --out preview-vertical.png</code></figcaption>
+  <code>cvs image --page &quot;templates/recipe-vertical.html?recipe=vertical&quot; --out preview-vertical.png</code></figcaption>
 </figure>
 <figure class="card">
   <img loading="lazy" src="catalog/kinetic.png" alt="kinetic representative frame" width="640" height="360">
@@ -164,14 +164,14 @@ h1{font-size:1.3rem}.grid{display:grid;grid-template-columns:repeat(auto-fill,mi
   <img loading="lazy" src="catalog/skeleton.png" alt="skeleton representative frame" width="640" height="360">
   <figcaption><b>skeleton</b>
   <p>骨骼绑定演示：关节如何驱动角色</p>
-  <p class="dims">colourLogic: 底暗线亮，关节高亮色 · typeRules: 解剖学标注小字 · motionQuality: 循环动作库（走跑跳），慢放插值可见 · soundPalette: 机械关节 + 计拍音</p>
+  <p class="dims">colourLogic: 底暗线亮，关节高亮色 · typeRules: 解剖学标注小字 + 关键帧时间轴 · motionQuality: 循环动作库（走跑跳），慢放插值可见 · soundPalette: 机械关节 + 计拍音</p>
   <code>cvs image --page &quot;templates/recipe-skeleton.html?recipe=skeleton&quot; --out preview-skeleton.png</code></figcaption>
 </figure>
 <figure class="card">
   <img loading="lazy" src="catalog/fractal.png" alt="fractal representative frame" width="640" height="360">
   <figcaption><b>fractal</b>
   <p>分形缩放：自相似的深渊推镜</p>
-  <p class="dims">colourLogic: 迭代深度映射色带 · typeRules: 缩放倍率读数 · motionQuality: 指数推镜匀速（在对数域） · soundPalette: 上升 Shepard 音</p>
+  <p class="dims">colourLogic: 迭代深度映射色带，中心准星与倍率读数 · typeRules: 缩放倍率读数 + 中心坐标 · motionQuality: 指数推镜匀速（在对数域） · soundPalette: 上升 Shepard 音</p>
   <code>cvs image --page &quot;templates/recipe-fractal.html?recipe=fractal&quot; --out preview-fractal.png</code></figcaption>
 </figure>
 <figure class="card">
@@ -185,7 +185,7 @@ h1{font-size:1.3rem}.grid{display:grid;grid-template-columns:repeat(auto-fill,mi
   <img loading="lazy" src="catalog/terrain.png" alt="terrain representative frame" width="640" height="360">
   <figcaption><b>terrain</b>
   <p>等高线测绘：把数学画成地貌</p>
-  <p class="dims">colourLogic: 海拔分带配色（深谷到雪线） · typeRules: 坐标刻度小注 · motionQuality: 缓慢环绕/推近，等高线生长 · soundPalette: 风声 + 低频地形嗡鸣</p>
+  <p class="dims">colourLogic: 海拔分带配色（深谷到雪线） · typeRules: 坐标刻度小注 + 高程图例 · motionQuality: 山体抬升、缓慢环绕、剖面揭示 · soundPalette: 风声 + 低频地形嗡鸣</p>
   <code>cvs image --page &quot;templates/recipe-terrain.html?recipe=terrain&quot; --out preview-terrain.png</code></figcaption>
 </figure>
 <figure class="card">

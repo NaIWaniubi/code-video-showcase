@@ -60,6 +60,18 @@
       "meaning": "G5-2：cvs_new 的 outPath 逃逸项目根（../ 穿越、绝对路径或 symlink 解析后落在 ROOT 之外），写盘被拒",
       "action": "把 outPath 指到仓库内路径（相对项目根或仓库内绝对路径）；需要写仓库外请显式换用文件系统工具"
     },
+    "E_MCP_BUSY": {
+      "phase": "mcp",
+      "exit": 429,
+      "meaning": "MCP 工具并发已达到 CVS_MCP_MAX_CONCURRENT_TOOL_CALLS 上限，当前调用未执行",
+      "action": "等待活跃工具调用结束后重试；需要串行时可把上限设为 1"
+    },
+    "E_MCP_DUPLICATE_ID": {
+      "phase": "mcp",
+      "exit": 2,
+      "meaning": "同一 MCP 请求作用域内已有相同 JSON-RPC id 的活跃工具调用，重复请求未执行",
+      "action": "为并发请求使用不同 id，或等待前一个同 id 请求完成"
+    },
     "E_SET_UNSAFE_PATH": {
       "phase": "usage",
       "exit": 2,
@@ -474,6 +486,126 @@
       "meaning": "HTTP 方法不允许",
       "action": "查 server/api.mjs 路由表"
     },
+    "E_PROJECT": {
+      "phase": "ui",
+      "exit": 500,
+      "meaning": "统一项目会话出现未分类异常（/api/project 处理器自身拒绝或抛错）",
+      "action": "查看服务端 stderr 与浏览器 Network 响应；确认 app/ui/serve.mjs 正在运行"
+    },
+    "E_PROJECT_MISSING": {
+      "phase": "ui",
+      "exit": 404,
+      "meaning": "GET /api/project 时 project.spec.json 尚不存在，表示还没有保存过项目",
+      "action": "先在向导生成并“保存到项目”，或通过 PUT /api/project 写入合法 spec"
+    },
+    "E_PROJECT_READ": {
+      "phase": "ui",
+      "exit": 500,
+      "meaning": "project.spec.json 已存在但无法读取或不是合法 JSON",
+      "action": "修复文件 JSON 语法与读取权限；需要时从剧本/画布重新保存一份 spec"
+    },
+    "E_PROJECT_WRITE": {
+      "phase": "ui",
+      "exit": 500,
+      "meaning": "PUT /api/project 未提供更具体错误码：请求 JSON 解析失败或项目文件原子写入失败",
+      "action": "请求体改为合法 JSON；若为磁盘错误，检查项目根写权限与剩余空间"
+    },
+    "E_PROVIDER": {
+      "phase": "api",
+      "exit": 502,
+      "meaning": "Studio Provider 调用失败：网络、超时、非 JSON、响应体积超限或未分类上游错误",
+      "action": "查看 /api/studio 响应与 Provider 配置；网络类问题重试，体积/格式问题换素材或 Provider"
+    },
+    "E_PROVIDER_REDIRECT": {
+      "phase": "api",
+      "exit": 502,
+      "meaning": "Provider 重定向次数超过上限，或跨源 307/308 尝试重放敏感请求体，请求被中止",
+      "action": "检查 Provider 地址是否配置错误、陷入重定向循环或跨源重定向；跨源请求应直接配置最终 endpoint"
+    },
+    "E_PROVIDER_WORKFLOW_INPUT": {
+      "phase": "api",
+      "exit": 400,
+      "meaning": "ComfyUI workflow 中找不到可映射的 prompt/negative/尺寸/seed 输入节点，无法把用户参数写入 workflow",
+      "action": "使用包含 CLIPTextEncode、KSampler、EmptyLatentImage 的标准 workflow，或显式关闭该 Provider 的 prompt 参数"
+    },
+    "E_PROVIDER_KEY": {
+      "phase": "api",
+      "exit": 400,
+      "meaning": "生成式 Provider 缺少 API key、模型名或本地 workflow 配置",
+      "action": "配置 CVS_OPENAI_API_KEY、CVS_REPLICATE_API_TOKEN 或 CVS_COMFYUI_WORKFLOW；无 key 可用 pollinations/motion"
+    },
+    "E_PROVIDER_PROMPT": {
+      "phase": "api",
+      "exit": 400,
+      "meaning": "生图/生视频请求缺少非空 prompt",
+      "action": "在 Studio 填写 Prompt 后重试"
+    },
+    "E_PROVIDER_UNKNOWN": {
+      "phase": "api",
+      "exit": 400,
+      "meaning": "请求了未注册的 Provider id",
+      "action": "从 /api/studio/providers 选择可用 Provider"
+    },
+    "E_ASSET_SIZE": {
+      "phase": "api",
+      "exit": 400,
+      "meaning": "本地导入素材为空或超过 64MiB 上限",
+      "action": "裁剪/压缩素材后再导入"
+    },
+    "E_FILTER": {
+      "phase": "spec",
+      "exit": 10,
+      "meaning": "look.filters 滤镜栈非法：未知类型、数值越界、缺 LUT 路径或形状错误",
+      "action": "按 lib/filters 的类型与范围修正；可用 Studio 调色台生成合法滤镜栈"
+    },
+    "E_LUT_INVALID": {
+      "phase": "api",
+      "exit": 400,
+      "meaning": "LUT 文件为空、不是受支持的 .cube 3D LUT，或格式非法",
+      "action": "导出一个 LUT_3D_SIZE 的 .cube 文件后重试"
+    },
+    "E_LUT_SIZE": {
+      "phase": "api",
+      "exit": 400,
+      "meaning": "LUT 文件超过 2 MiB，或 LUT_3D_SIZE 超出 2..128",
+      "action": "压缩或转换 LUT；保持 3D LUT 尺寸在支持范围内"
+    },
+    "E_LUT_DATA": {
+      "phase": "api",
+      "exit": 400,
+      "meaning": "LUT 数据行、数量、值域或 domain 不合法",
+      "action": "重新导出完整 .cube；数据条目数必须等于 LUT_3D_SIZE 的立方"
+    },
+    "E_LUT_METADATA": {
+      "phase": "api",
+      "exit": 400,
+      "meaning": "LUT 元数据非法：来源或许可链接不是 http(s) URL",
+      "action": "填写完整的 http(s) 来源/许可链接，或留空"
+    },
+    "E_LUT_LICENSE": {
+      "phase": "api",
+      "exit": 400,
+      "meaning": "LUT 标记为可再分发，但许可仍为未知或保留所有权利",
+      "action": "选择明确允许再分发的许可，或取消“允许再分发”仅本机使用"
+    },
+    "E_VIDEO_ASSET": {
+      "phase": "spec",
+      "exit": 10,
+      "meaning": "style.video.assetId 不存在，或引用的资产不是 kind=video",
+      "action": "先把视频加入 assets 并设 kind=video，再让 style.video.assetId 指向该 id"
+    },
+    "E_VIDEO_CONFIG": {
+      "phase": "spec",
+      "exit": 10,
+      "meaning": "style.video 配置非法：缺 assetId、start/speed/opacity 越界或 fit/blend 未知",
+      "action": "按 schema 修正 video 配置；opacity 取 0..1，fit=cover|contain|stretch"
+    },
+    "E_WORKFLOW": {
+      "phase": "usage",
+      "exit": 2,
+      "meaning": "工作流命令或规划失败：缺 brief、非法 DAG、环、未知节点类型或生成 spec 不合法",
+      "action": "运行 cvs flow --help；用 cvs flow validate 定位具体节点/边错误"
+    },
     "E_URL": {
       "phase": "api",
       "exit": 400,
@@ -497,6 +629,12 @@
       "exit": 127,
       "meaning": "子进程启动失败",
       "action": "检查脚本路径与权限"
+    },
+    "E_ENV": {
+      "phase": "env",
+      "exit": 14,
+      "meaning": "运行环境预检失败：输出卷剩余空间或可用内存低于保守阈值，或 CVS_PREFLIGHT_* 配置非法",
+      "action": "运行 `cvs gc --dry-run` 查看可回收空间；关闭 Chrome/FFmpeg 等占用进程、降低 --concurrency，或按 docs/OPERATIONS.md 调整阈值后重试"
     },
     "E_ARG": {
       "phase": "spec",
@@ -1283,6 +1421,714 @@
       "exit": 1,
       "meaning": "G7：交付含烧字幕/侧挂 SRT 时正文文本越入 safe() 字幕带（tokens.mjs subtitle 区）",
       "action": "上移正文或改排版；字幕带语义见 references/skill-qa.md"
+    },
+    "E_ACTIVE_PROJECT": {
+      "phase": "ui",
+      "exit": 500,
+      "meaning": ".cvs/active-project.json 不可读、缺非空 id，或指向的项目目录不存在",
+      "action": "修复 active-project.json 的 JSON 与 id，或重新选择/创建项目后写入活动项目记录"
+    },
+    "E_ASR_BACKUP": {
+      "phase": "qa",
+      "exit": 2,
+      "meaning": "cvs caption --apply 写回 spec 前找不到空闲备份名，.bak.1 至 .bak.999 均已存在",
+      "action": "清理或重命名旧备份，释放一个备份槽位后重试"
+    },
+    "E_ASR_CANCELLED": {
+      "phase": "qa",
+      "exit": 130,
+      "meaning": "词级 ASR 被信号取消；SIGINT 退出 130，SIGTERM 退出 143",
+      "action": "确认取消是预期行为后重新运行 cvs caption；需要更长执行时间时避免外部超时杀进程"
+    },
+    "E_ASR_MEDIA": {
+      "phase": "render",
+      "exit": 2,
+      "meaning": "ASR Python 适配器收到的媒体路径不存在或不是文件",
+      "action": "传入存在的音频/视频文件路径，并确认运行用户有读取权限"
+    },
+    "E_ASR_TIMEOUT": {
+      "phase": "qa",
+      "exit": 124,
+      "meaning": "词级 ASR 超过 --timeout/--timeout-ms 墙钟预算，子进程被终止",
+      "action": "增大 --timeout/--timeout-ms，或缩短媒体、改用更小模型/CPU 设备后重试"
+    },
+    "E_ASSET_COLLISION": {
+      "phase": "api",
+      "exit": 409,
+      "meaning": "内容寻址资产路径已存在，但现有文件大小或 SHA-256 与上传内容不一致",
+      "action": "停止复用该损坏路径，检查并清理冲突资产后重新导入"
+    },
+    "E_ASSET_EMPTY": {
+      "phase": "api",
+      "exit": 400,
+      "meaning": "上传的资产文件字节数为 0",
+      "action": "重新选择有实际内容的素材文件后再上传"
+    },
+    "E_ASSET_KIND": {
+      "phase": "api",
+      "exit": 400,
+      "meaning": "资产 kind 不是 image、video、audio 或 logo",
+      "action": "从 image|video|audio|logo 中选择与素材一致的 kind"
+    },
+    "E_ASSET_LICENSE": {
+      "phase": "api",
+      "exit": 400,
+      "meaning": "CC BY 资产缺少 creator/sourceUrl，或 sourceUrl 不是合法 http(s) URL",
+      "action": "补充作者与完整 http(s) 来源链接，或选择不要求 CC BY 归属的许可"
+    },
+    "E_ASSET_SIGNATURE": {
+      "phase": "api",
+      "exit": 400,
+      "meaning": "上传文件的内容签名与扩展名所声明的容器格式不匹配",
+      "action": "重新导出真正的目标格式文件，不要仅修改扩展名"
+    },
+    "E_ASSET_TYPE": {
+      "phase": "api",
+      "exit": 400,
+      "meaning": "上传文件的扩展名不在所选资产 kind 的接受清单内",
+      "action": "按 kind 支持的类型重新导出素材，或选择正确的 kind"
+    },
+    "E_ASSET_WRITE": {
+      "phase": "api",
+      "exit": 500,
+      "meaning": "上传资产写入临时文件时底层写入失败",
+      "action": "检查磁盘剩余空间、目录权限与文件系统错误后重试"
+    },
+    "E_AUDIO_DUCK_EXPLICIT": {
+      "phase": "env",
+      "exit": 14,
+      "meaning": "同时指定 --audio、audio.vo 与 audio.duck，外部音轨无法保证合成器拥有的 VO 闪避包络",
+      "action": "省略 --audio 使用合成音轨，或先对外部混音完成闪避再传入"
+    },
+    "E_AUDIO_MASTER": {
+      "phase": "env",
+      "exit": 14,
+      "meaning": "统一音频母带处理失败，或 master.wav/master.json 未按预期生成",
+      "action": "查看 out/audio/master.json 与 ffmpeg 输出，检查 loudnorm 可用性和 audio.master 配置"
+    },
+    "E_AUDIO_MASTER_REQUIRED": {
+      "phase": "env",
+      "exit": 14,
+      "meaning": "spec 配置了 audio.master，但当前没有可母带处理的音轨",
+      "action": "移除 --no-audio 以提供音轨，或删除 audio.master 配置"
+    },
+    "E_CANCEL_TIMEOUT": {
+      "phase": "api",
+      "exit": 500,
+      "meaning": "取消构建后等待子进程树退出的时间耗尽，进程仍可能存活",
+      "action": "检查任务进程树是否已退出，清理残留进程后重新查询或取消任务"
+    },
+    "E_CAPTION_STYLE": {
+      "phase": "qa",
+      "exit": 2,
+      "meaning": "cvs caption --from-vo 的 --style 文件不可读或不是合法 JSON",
+      "action": "修正样式文件路径与 JSON 语法后重试"
+    },
+    "E_CAPTION_VO": {
+      "phase": "qa",
+      "exit": 12,
+      "meaning": "cvs caption --from-vo 的 spec 没有非空 audio.vo 文稿，拒绝把 plan 文案当旁白",
+      "action": "先在 spec.audio.vo 写入真实文稿，或使用媒体 ASR 路径生成字幕"
+    },
+    "E_COMMENT_ID": {
+      "phase": "api",
+      "exit": 400,
+      "meaning": "删除评审评论时 URL 中的 comment id 不合法",
+      "action": "使用 1–128 位字母、数字或连字符的评论 id"
+    },
+    "E_COMMENT_IMPORT": {
+      "phase": "api",
+      "exit": 400,
+      "meaning": "旧评论导入请求不是 1–1000 行合法评论，或存在重复 id/非法字段",
+      "action": "按 cvs.review/v1 评论行结构提供 1–1000 条不重复且字段合法的评论"
+    },
+    "E_COMMENT_TEXT": {
+      "phase": "api",
+      "exit": 400,
+      "meaning": "评论正文不是 1–2000 个非空白字符",
+      "action": "将评论裁剪到 1–2000 个字符后重新提交"
+    },
+    "E_COMMENT_TIME": {
+      "phase": "api",
+      "exit": 400,
+      "meaning": "评论时间 t 不是有限非负数",
+      "action": "传入大于等于 0 的有限秒数"
+    },
+    "E_EASE": {
+      "phase": "render",
+      "exit": 11,
+      "meaning": "Premium 缓动 bezier 参数非法：数组/对象形状错误、控制点非有限数或 x1/x2 越出 [0,1]",
+      "action": "使用合法缓动名，或提供 2/4 个有限数的 bezier 数组、含有限 x1/y1/x2/y2 的对象"
+    },
+    "E_EVIDENCE_READ": {
+      "phase": "api",
+      "exit": 500,
+      "meaning": "任务证据文件不可读，或内容不是合法 JSON 对象",
+      "action": "检查证据文件权限与 JSON 内容，损坏时从可信备份恢复"
+    },
+    "E_FLASH_DURATIONS": {
+      "phase": "spec",
+      "exit": 10,
+      "meaning": "flash.durations 不是数组、数量与 structure.flash.count 不一致，或单项时长非法/不足一帧",
+      "action": "提供与 flash.count 等长的数组，每项取 (0,600] 秒且至少覆盖一帧"
+    },
+    "E_JOB_ACTIVE": {
+      "phase": "api",
+      "exit": 409,
+      "meaning": "请求重试的任务仍处于 queued 或 running 状态",
+      "action": "等待当前任务结束后再重试，不要重复启动活跃任务"
+    },
+    "E_JOB_DUPLICATE": {
+      "phase": "api",
+      "exit": 409,
+      "meaning": "同一项目内 job id 已存在，或磁盘加载时发现重复 job key",
+      "action": "使用新的 job id，或检查并清理重复的任务目录/记录"
+    },
+    "E_JOB_METADATA": {
+      "phase": "api",
+      "exit": 500,
+      "meaning": "job.json 中的 projectId 与任务目录所属项目不一致",
+      "action": "恢复正确的 projectId，或把任务目录移回其所属项目目录"
+    },
+    "E_JOB_READ": {
+      "phase": "api",
+      "exit": 500,
+      "meaning": "服务启动加载持久化任务时发生未分类读取错误",
+      "action": "查看 /jobs/health 的 loadErrors，检查对应 job.json 与目录权限"
+    },
+    "E_POST_PARAM": {
+      "phase": "render",
+      "exit": 11,
+      "meaning": "Premium 后处理参数越界：尺寸、bloom/chromatic/vignette/grain、grainTile、seed 或 radius 非法",
+      "action": "按 effects.mjs 的边界修正 post 参数：W/H 2–8192、bloom/vignette/grain 0–1、chromatic 0–64、grainTile 64–4096、radius 1–64"
+    },
+    "E_PREMIUM_CONFIG": {
+      "phase": "spec",
+      "exit": 10,
+      "meaning": "Premium 配置非法：pm 不是 JSON 对象，或字段、关键帧、缓动、弹簧、轨道及后处理参数校验失败",
+      "action": "按 issues[].path 修正 params.premium；运行时同时检查 page URL 的 pm 是否为合法 JSON 对象"
+    },
+    "E_PREMIUM_HOOK": {
+      "phase": "render",
+      "exit": 11,
+      "meaning": "Premium 页面安装 hook 前未暴露 window.renderFrame/canvas，或 canvas 没有 2D context",
+      "action": "在调用 installPremiumHook() 前初始化 renderFrame 与可用的 2D canvas"
+    },
+    "E_PREMIUM_PAGE": {
+      "phase": "spec",
+      "exit": 10,
+      "meaning": "premium profile 选中了未接入共享 Premium hook 的页面",
+      "action": "为该页面接入共享 premium hook，或把 render.profile 改为 legacy"
+    },
+    "E_PROFILE": {
+      "phase": "spec",
+      "exit": 10,
+      "meaning": "render.profile 不是受支持的 legacy 或 premium",
+      "action": "将 render.profile 设为 legacy 或 premium"
+    },
+    "E_PROJECT_ID": {
+      "phase": "ui",
+      "exit": 400,
+      "meaning": "项目 id 不符合 ^[a-z0-9][a-z0-9-]{0,63}$",
+      "action": "使用 1–64 位小写字母、数字或连字符，且首字符为字母或数字"
+    },
+    "E_PROJECT_PATH": {
+      "phase": "ui",
+      "exit": 400,
+      "meaning": "项目根路径不存在，或项目路径经 symlink/junction 解析后逃逸工作区根",
+      "action": "使用存在且位于工作区内的项目路径，移除越界链接"
+    },
+    "E_PROJECT_SCOPE": {
+      "phase": "ui",
+      "exit": 400,
+      "meaning": "PUT /api/project 写请求没有显式 projectId，拒绝跨项目隐式写入",
+      "action": "在请求中带上目标 project 查询参数后再保存"
+    },
+    "E_REVIEW_EXISTS": {
+      "phase": "api",
+      "exit": 409,
+      "meaning": "任务已有服务端 review.json，旧评论导入被拒绝以避免静默合并",
+      "action": "保留现有评审，或先导出备份再人工合并旧评论"
+    },
+    "E_REVIEW_LOCK": {
+      "phase": "api",
+      "exit": 503,
+      "meaning": "评审锁获取失败（立即错误 500）或等待 5 秒仍超时（503），当前评审写操作未执行",
+      "action": "等待锁释放后重试；若立即失败，检查 review.lock 权限与文件系统状态"
+    },
+    "E_REVIEW_LOCK_STALE": {
+      "phase": "api",
+      "exit": 503,
+      "meaning": "review.lock 超过 30 秒未更新，被判定为陈旧锁",
+      "action": "确认没有评审写进程后删除 review.lock，再重试操作"
+    },
+    "E_REVIEW_READ": {
+      "phase": "api",
+      "exit": 500,
+      "meaning": "review.json 不可读、JSON 非法、schema/job 不匹配或评论 id 重复",
+      "action": "修复评论文件为 cvs.review/v1 且 job 匹配、id 唯一的合法 JSON"
+    },
+    "E_REVIEW_WRITE": {
+      "phase": "api",
+      "exit": 500,
+      "meaning": "评审评论原子写入失败",
+      "action": "检查任务目录写权限、磁盘空间与文件系统错误后重试"
+    },
+    "E_SEGMENT_DURATION": {
+      "phase": "spec",
+      "exit": 10,
+      "meaning": "单段 duration 不是有限 (0,600] 秒，或按当前 fps 量化后不足一帧",
+      "action": "把 duration 调整到 (0,600] 秒且至少 1/fps 秒"
+    },
+    "E_TRANSITION_OUT": {
+      "phase": "spec",
+      "exit": 10,
+      "meaning": "段落 transitionOut 形状/字段非法，或 ending 段不允许配置 outgoing 转场",
+      "action": "使用仅含 name/duration 的对象；ending 删除 transitionOut，其余段使用已注册转场与 (0,2] 秒时长"
+    },
+    "E_VERSION_CONFLICT": {
+      "phase": "ui",
+      "exit": 409,
+      "meaning": "保存项目时的 expectedVersion 与磁盘当前版本不一致，拒绝覆盖并发修改",
+      "action": "重新加载最新项目版本，确认差异后再保存"
+    },
+    "E_VOICE_ARG": {
+      "phase": "usage",
+      "exit": 2,
+      "meaning": "voice 命令缺少必需参数，或 timeout、lines/text、out、root/audio 等参数非法",
+      "action": "按 cvs voice --help 补齐参数；timeout 必须为正整数毫秒"
+    },
+    "E_VOICE_ASSET": {
+      "phase": "asset",
+      "exit": 2,
+      "meaning": "VO 资产绑定、路径或文件无效；caption --apply 也用它表示找不到唯一且哈希一致的 audio 资产（voice import 退出 2，synth_voice.py 资产直跑退出 4）",
+      "action": "导入/修复 audio 资产，确保路径在项目内、文件存在且哈希匹配；caption --apply 传 --asset-id 消除歧义"
+    },
+    "E_VOICE_ASSET_ID": {
+      "phase": "asset",
+      "exit": 2,
+      "meaning": "voice 资产 id 不符合安全标识规则",
+      "action": "使用 1–80 位字母、数字、下划线或连字符，且首字符为字母或数字"
+    },
+    "E_VOICE_BACKEND": {
+      "phase": "env",
+      "exit": 2,
+      "meaning": "voice backend 不受支持、未配置可用 executable/model，或没有对应外部适配器",
+      "action": "选择 auto|synth|piper|kokoro|sherpa，并为神经后端配置本地可执行文件与模型"
+    },
+    "E_VOICE_BACKUP": {
+      "phase": "edit",
+      "exit": 2,
+      "meaning": "voice import 写回 spec 前找不到空闲备份名，.bak.1 至 .bak.999 均已存在",
+      "action": "清理或重命名旧备份，释放一个备份槽位后重试"
+    },
+    "E_VOICE_CANCELLED": {
+      "phase": "env",
+      "exit": 130,
+      "meaning": "voice 合成或混音被信号取消；SIGINT 退出 130，SIGTERM 退出 143",
+      "action": "确认取消是预期行为后重新运行；异步路径不会发布半成品 WAV/timing/manifest"
+    },
+    "E_VOICE_COMMAND": {
+      "phase": "usage",
+      "exit": 2,
+      "meaning": "voice 子命令不是 synth、import 或 probe",
+      "action": "运行 cvs voice --help 查看可用子命令"
+    },
+    "E_VOICE_HASH": {
+      "phase": "asset",
+      "exit": 2,
+      "meaning": "VO 资产文件的实际 SHA-256 与 source/asset 声明不一致",
+      "action": "重新导入资产并更新 hash，或恢复与声明哈希匹配的文件"
+    },
+    "E_VOICE_MEDIA": {
+      "phase": "env",
+      "exit": 2,
+      "meaning": "voice import 的音频路径不存在或不是文件",
+      "action": "传入存在的音频文件路径，并确认运行用户有读取权限"
+    },
+    "E_VOICE_MODEL": {
+      "phase": "env",
+      "exit": 2,
+      "meaning": "所选神经 voice 后端缺少 --model 或对应 CVS_*_MODEL 配置",
+      "action": "配置本地模型路径，或改用 auto/synth 后端"
+    },
+    "E_VOICE_QA_THRESHOLD": {
+      "phase": "qa",
+      "exit": 2,
+      "meaning": "voice/caption QA 的 thresholdMs 不是有限 (0,120] 数值",
+      "action": "将 --threshold-ms 设为大于 0 且不超过 120 的有限数"
+    },
+    "E_VOICE_RUN": {
+      "phase": "env",
+      "exit": 2,
+      "meaning": "voice 合成、外部后端或 ffmpeg 混音失败，或未产生预期 WAV/timing 文件",
+      "action": "查看 stderr 的后端退出码，检查 Python/ffmpeg、模型与输出目录权限"
+    },
+    "E_VOICE_SOURCE": {
+      "phase": "asset",
+      "exit": 2,
+      "meaning": "VO 行未绑定 asset source，或资产行与合成行混用",
+      "action": "为每行配置 source.kind=asset；同一批次不要混合资产与合成 VO 行"
+    },
+    "E_VOICE_TEXT": {
+      "phase": "asset",
+      "exit": 2,
+      "meaning": "VO 资产导入缺少非空 transcript 文本",
+      "action": "提供与音频内容一致的非空 --text"
+    },
+    "E_VOICE_TIMEOUT": {
+      "phase": "env",
+      "exit": 124,
+      "meaning": "voice 合成或混音超过 --timeout/--timeout-ms 墙钟预算",
+      "action": "增大超时时间，或减少文本/改用更快的本地后端后重试"
+    },
+    "E_VOICE_TIMING": {
+      "phase": "asset",
+      "exit": 2,
+      "meaning": "VO 行 start 为负或 duration 非正/非有限数",
+      "action": "设置 start >= 0 且 duration > 0 的有限秒数"
+    },
+    "E_VOICE_WAV": {
+      "phase": "env",
+      "exit": 2,
+      "meaning": "VO WAV 不是合法 RIFF/WAVE，或 fmt/data 块、字节率与 blockAlign 不一致",
+      "action": "重新导出完整 PCM/float WAV，修复容器头与音频帧数据"
+    },
+    "E_VOICE_WORDS": {
+      "phase": "asset",
+      "exit": 2,
+      "meaning": "VO words 为空数组，或词文本/时间戳非法、越界或顺序重叠",
+      "action": "提供非空 words，每项含非空 w 与 cue 内有限、有序且不重叠的 t0/t1"
+    },
+    "E_VOICE_WORDS_REQUIRED": {
+      "phase": "usage",
+      "exit": 2,
+      "meaning": "voice import 缺少 --words，或 words 文件不是非空数组",
+      "action": "先运行 cvs caption 生成词级时间戳，再用 --words 传入非空 JSON 数组"
+    },
+    "E_RENDER_SSRF": {
+      "phase": "render",
+      "exit": 2,
+      "meaning": "渲染页面尝试导航或加载到私网、回环、链路本地地址，或使用了不安全的 URL 协议，请求被阻止",
+      "action": "仅渲染本地页面或显式允许的可信公网页面；检查重定向目标与页面子资源"
+    },
+    "E_BROWSER_PROFILE": {
+      "phase": "browser",
+      "exit": 2,
+      "meaning": "浏览器 Profile 名称非法或不存在",
+      "action": "使用合法 profileName，或先执行 cvs browser profile create"
+    },
+    "E_BROWSER_PROFILE_ACTIVE": {
+      "phase": "browser",
+      "exit": 2,
+      "meaning": "浏览器 Profile 仍有活跃会话，不能删除",
+      "action": "先关闭该 Profile 的会话，再执行删除"
+    },
+    "E_BROWSER_LOCK": {
+      "phase": "browser",
+      "exit": 14,
+      "meaning": "浏览器 Profile 被其他会话锁定",
+      "action": "关闭占用进程或等待过期锁自动恢复"
+    },
+    "E_BROWSER_PATH": {
+      "phase": "browser",
+      "exit": 2,
+      "meaning": "浏览器路径逃逸项目根或 Profile 边界",
+      "action": "把路径改到 root/profile 允许目录内"
+    },
+    "E_BROWSER_URL": {
+      "phase": "browser",
+      "exit": 2,
+      "meaning": "浏览器 URL 协议不受支持或包含危险内容",
+      "action": "仅使用 http/https/about:blank"
+    },
+    "E_BROWSER_PRIVATE_NETWORK": {
+      "phase": "browser",
+      "exit": 2,
+      "meaning": "浏览器目标位于默认阻断的私网、回环或链路本地地址",
+      "action": "确认目标可信后显式设置 allowPrivateNetwork=true"
+    },
+    "E_BROWSER_SESSION": {
+      "phase": "browser",
+      "exit": 2,
+      "meaning": "浏览器会话不存在、已关闭或已失效",
+      "action": "重新打开或恢复会话后重试"
+    },
+    "E_BROWSER_ACTION": {
+      "phase": "browser",
+      "exit": 13,
+      "meaning": "浏览器动作执行失败",
+      "action": "检查 selector、页面状态与参数后重试"
+    },
+    "E_BROWSER_ASSERTION": {
+      "phase": "browser",
+      "exit": 13,
+      "meaning": "页面断言失败：定位缺失、可见状态不符或文本/值/属性/URL/数量与预期不一致；错误不回显实际值",
+      "action": "用 inspect 查看脱敏诊断，修正 selector、fallbackSelectors 或 expected/contains 后重试"
+    },
+    "E_BROWSER_TIMEOUT": {
+      "phase": "browser",
+      "exit": 124,
+      "meaning": "浏览器动作或会话操作超时",
+      "action": "增大 timeoutMs，或检查页面与浏览器进程"
+    },
+    "E_BROWSER_CANCELLED": {
+      "phase": "browser",
+      "exit": 130,
+      "meaning": "浏览器 Bot 运行被取消",
+      "action": "使用 resume 或 retry 继续任务"
+    },
+    "E_BROWSER_APPLY_REQUIRED": {
+      "phase": "browser",
+      "exit": 2,
+      "meaning": "浏览器写操作需要显式执行许可",
+      "action": "设置 apply:true 或 CLI --apply"
+    },
+    "E_BROWSER_STATE": {
+      "phase": "browser",
+      "exit": 2,
+      "meaning": "浏览器登录态文件无效、损坏或版本不兼容",
+      "action": "恢复有效 storage state，或重新交互式登录并保存"
+    },
+    "E_BROWSER_HISTORY": {
+      "phase": "browser",
+      "exit": 14,
+      "meaning": "浏览器历史记录无法读取或写入",
+      "action": "检查文件权限、磁盘空间，或备份后清理损坏历史"
+    },
+    "E_BOT_TASK": {
+      "phase": "bot",
+      "exit": 2,
+      "meaning": "Bot 任务 JSON 或动作 DSL 不合法",
+      "action": "按 validation errors 修正 task 后重试"
+    },
+    "E_BOT_RUN": {
+      "phase": "bot",
+      "exit": 2,
+      "meaning": "Bot 运行不存在、状态冲突或 journal 损坏",
+      "action": "列出 runs 检查状态；损坏 journal 先备份再恢复"
+    },
+    "E_BOT_CANCELLED": {
+      "phase": "bot",
+      "exit": 130,
+      "meaning": "Bot 运行被用户或关闭流程取消",
+      "action": "使用 resume 或 retry 继续任务"
+    },
+    "E_BOT_EVENT_WRITE": {
+      "phase": "bot",
+      "exit": 14,
+      "meaning": "Bot 事件日志无法写入",
+      "action": "检查 .cvs/bot 目录权限与磁盘空间"
+    },
+    "E_BOT_INTERRUPTED": {
+      "phase": "bot",
+      "exit": 130,
+      "meaning": "Bot 运行因进程中断而未完成",
+      "action": "查看 journal，使用 resume 或 retry 恢复"
+    },
+    "E_BOT_JOURNAL_WRITE": {
+      "phase": "bot",
+      "exit": 14,
+      "meaning": "Bot journal 无法写入或原子替换",
+      "action": "检查目录权限、磁盘空间与文件占用"
+    },
+    "E_BOT_OPTIONS": {
+      "phase": "bot",
+      "exit": 2,
+      "meaning": "Bot API 运行参数不合法",
+      "action": "按接口文档修正 task、projectId 与 apply 参数"
+    },
+    "E_BOT_PATH": {
+      "phase": "bot",
+      "exit": 2,
+      "meaning": "Bot 运行路径逃逸项目根",
+      "action": "把 projectId/runId/taskPath 改到允许目录内"
+    },
+    "E_BOT_RUN_FAILED": {
+      "phase": "bot",
+      "exit": 13,
+      "meaning": "Bot 运行执行失败",
+      "action": "查看 steps 与 journal，修正失败步骤后 retry"
+    },
+    "E_BOT_RUN_NOT_FOUND": {
+      "phase": "bot",
+      "exit": 2,
+      "meaning": "指定的 Bot 运行不存在",
+      "action": "先列出 runs，确认 runId 与 projectId"
+    },
+    "E_BOT_RUN_STATE": {
+      "phase": "bot",
+      "exit": 2,
+      "meaning": "Bot 运行当前状态不允许该操作",
+      "action": "等待运行结束，或改用 retry/resume"
+    },
+    "E_BOT_SHUTDOWN": {
+      "phase": "bot",
+      "exit": 130,
+      "meaning": "Bot 服务正在关闭，未接受新的运行",
+      "action": "服务恢复后重新提交"
+    },
+    "E_BOT_TASK_INVALID": {
+      "phase": "bot",
+      "exit": 2,
+      "meaning": "Bot 任务结构或动作 DSL 不合法",
+      "action": "按 validation errors 修正 task JSON"
+    },
+    "E_BOT_TASK_MISSING": {
+      "phase": "bot",
+      "exit": 2,
+      "meaning": "Bot 请求缺少 task",
+      "action": "提供合法的 BrowserBotTask JSON"
+    },
+    "E_BOT_TASK_PATH": {
+      "phase": "bot",
+      "exit": 2,
+      "meaning": "Bot 任务文件路径无效或逃逸项目根",
+      "action": "使用项目根内的 task文件"
+    },
+    "E_BOT_UNAVAILABLE": {
+      "phase": "bot",
+      "exit": 14,
+      "meaning": "Bot 运行时或浏览器适配器不可用",
+      "action": "检查 Node、Chrome/Edge 与 lib/browser 模块"
+    },
+    "E_BROWSER_ABORTED": {
+      "phase": "browser",
+      "exit": 130,
+      "meaning": "浏览器请求被 AbortSignal 取消",
+      "action": "重新发起请求或使用 resume"
+    },
+    "E_BROWSER_ACTIONS": {
+      "phase": "browser",
+      "exit": 2,
+      "meaning": "浏览器动作批次为空或格式不合法",
+      "action": "提供至少一个合法 BrowserAction"
+    },
+    "E_BROWSER_ACTION_FAILED": {
+      "phase": "browser",
+      "exit": 13,
+      "meaning": "浏览器动作执行失败",
+      "action": "检查 selector、页面状态与参数后重试"
+    },
+    "E_BROWSER_API_UNAVAILABLE": {
+      "phase": "browser",
+      "exit": 14,
+      "meaning": "浏览器 API 服务未启动或不可达",
+      "action": "启动 cvs bot-server 或 cvs studio 后重试"
+    },
+    "E_BROWSER_BAD_RESPONSE": {
+      "phase": "browser",
+      "exit": 14,
+      "meaning": "浏览器 API 返回了无法解析的响应",
+      "action": "检查服务日志与版本是否匹配"
+    },
+    "E_BROWSER_CLI_INTERNAL": {
+      "phase": "browser",
+      "exit": 14,
+      "meaning": "浏览器 CLI 发生未分类内部错误",
+      "action": "查看 stderr 与 .cvs/browser 运行态"
+    },
+    "E_BROWSER_CLI_USAGE": {
+      "phase": "browser",
+      "exit": 2,
+      "meaning": "浏览器 CLI 参数错误",
+      "action": "运行 cvs browser --help 或 cvs bot --help"
+    },
+    "E_BROWSER_ERROR": {
+      "phase": "browser",
+      "exit": 13,
+      "meaning": "浏览器操作发生未分类错误",
+      "action": "查看会话历史、Chrome 进程与目标页面"
+    },
+    "E_BROWSER_NETWORK": {
+      "phase": "browser",
+      "exit": 14,
+      "meaning": "浏览器 API 网络请求失败",
+      "action": "检查本地服务、端口与 Host/Origin 配置"
+    },
+    "E_BROWSER_NOT_FOUND": {
+      "phase": "browser",
+      "exit": 2,
+      "meaning": "浏览器资源或会话不存在",
+      "action": "刷新 Profile/会话列表后重试"
+    },
+    "E_BROWSER_OPTIONS": {
+      "phase": "browser",
+      "exit": 2,
+      "meaning": "浏览器 API 参数不合法",
+      "action": "按接口文档修正 profileName/headless/apply 等参数"
+    },
+    "E_BROWSER_PROFILE_NAME": {
+      "phase": "browser",
+      "exit": 2,
+      "meaning": "浏览器 Profile 名称不合法",
+      "action": "使用小写字母、数字和连字符，长度不超过 64"
+    },
+    "E_BROWSER_REQUEST": {
+      "phase": "browser",
+      "exit": 2,
+      "meaning": "浏览器 API 请求体不是合法 JSON 或缺少字段",
+      "action": "修正请求 JSON 后重试"
+    },
+    "E_BROWSER_SERVER": {
+      "phase": "browser",
+      "exit": 14,
+      "meaning": "浏览器服务内部错误",
+      "action": "查看服务日志与 .cvs/bot journal"
+    },
+    "E_BROWSER_SESSION_NOT_FOUND": {
+      "phase": "browser",
+      "exit": 2,
+      "meaning": "浏览器会话不存在或已关闭",
+      "action": "重新打开会话后重试"
+    },
+    "E_BROWSER_TASK_INVALID": {
+      "phase": "browser",
+      "exit": 2,
+      "meaning": "浏览器 Bot 任务不合法",
+      "action": "按 validation errors 修正 task JSON"
+    },
+    "E_BROWSER_TASK_READ": {
+      "phase": "browser",
+      "exit": 2,
+      "meaning": "浏览器 Bot 任务文件无法读取或解析",
+      "action": "检查 task 路径、JSON 语法与文件权限"
+    },
+    "E_BROWSER_UNAVAILABLE": {
+      "phase": "browser",
+      "exit": 14,
+      "meaning": "浏览器运行时不可用",
+      "action": "检查 Chrome/Edge 可执行文件与 Playwright 安装"
+    },
+    "E_BROWSER_UNSUPPORTED": {
+      "phase": "browser",
+      "exit": 2,
+      "meaning": "浏览器 API 不支持该操作或协议",
+      "action": "使用支持的 http/https 页面与动作类型"
+    },
+    "E_BROWSER_VALIDATION": {
+      "phase": "browser",
+      "exit": 2,
+      "meaning": "浏览器 API 客户端参数校验失败",
+      "action": "检查传入参数与接口签名"
+    },
+    "E_HOST_REJECTED": {
+      "phase": "browser",
+      "exit": 403,
+      "meaning": "请求 Host 不在允许列表内",
+      "action": "使用 localhost/127.0.0.1，或配置 CVS_ALLOWED_HOSTS"
+    },
+    "E_ORIGIN_REJECTED": {
+      "phase": "browser",
+      "exit": 403,
+      "meaning": "跨 Origin 写请求被拒绝",
+      "action": "从同源页面发起请求，或显式配置允许的 Origin"
+    },
+    "E_QUERY": {
+      "phase": "browser",
+      "exit": 2,
+      "meaning": "浏览器 API 查询参数不合法",
+      "action": "检查 profileName、limit、offset 与 projectId"
     },
     "W_TEXTS_NO_CONTRACT": {
       "phase": "qa",

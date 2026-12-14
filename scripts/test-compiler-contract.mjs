@@ -64,7 +64,13 @@ function writeWav(file, { seconds = 2, amp = 0.25, sr = 48000, freq = 440, clip 
 const PY = process.env.PYTHON || 'python';
 function qaAudio(wav, out, extra = []) {
   return spawnSync(PY, [path.join(ROOT, 'scripts', 'qa-audio.py'), wav, '--out', out, ...extra], {
-    cwd: ROOT, encoding: 'utf8',
+    cwd: ROOT, encoding: 'utf8', env: {
+      ...process.env,
+      OPENBLAS_NUM_THREADS: process.env.OPENBLAS_NUM_THREADS || '1',
+      OMP_NUM_THREADS: process.env.OMP_NUM_THREADS || '1',
+      MKL_NUM_THREADS: process.env.MKL_NUM_THREADS || '1',
+      NUMEXPR_NUM_THREADS: process.env.NUMEXPR_NUM_THREADS || '1',
+    },
   });
 }
 
@@ -560,20 +566,17 @@ test('R19 segment-patch：copyPatch roundId 文案落回正确的轮（端到端
       patch: [],
       copyPatch: [{ roundId: 'r02', index: 1, title: '帧工作台新标题', subtitle: '新副题' }],
     });
-    const r = run([BIN, 'build', spec, '--dry-run',
+    const r = run([BIN, 'build', spec, '--dry-run', '--print',
       '--segment-patch', patchPath]);
     assert.equal(r.status, 0, (r.stdout || '') + (r.stderr || ''));
     assert.match(r.stderr || '', /copy-patch applied 1/);
-    const plan = readJson(path.join(ROOT, 'out', 'mini-41s', 'plan.json'));
-    // 文案真值通道：round copy → 段页 URL 的 ?title=/?sub=（渲染器按轮下发）。
-    const segOf = (id) => plan.segments.find((s) => s.id === id);
-    const withTitle = (seg) => decodeURIComponent(String(seg && seg.page || ''));
-    const hit = withTitle(segOf('r02-style'));
+    // dry-run 故意不写 plan；--print 的段表就是本次编译计划的只读投影。
+    const lines = String(r.stdout || '').split(/\r?\n/);
+    const hit = decodeURIComponent(lines.find((l) => /^r02-style\s/.test(l)) || '');
     assert.match(hit, /帧工作台新标题/, 'r02 风格段页拿到新标题');
     assert.match(hit, /新副题/, 'r02 风格段页拿到新副题');
-    const others = plan.segments.filter((s) => /^r\d+-style$/.test(s.id) && s.id !== 'r02-style')
-      .map((s) => withTitle(s));
-    assert.ok(!others.some((u) => u.includes('帧工作台新标题')), '其他轮不受污染');
+    const others = lines.filter((l) => /^r\d+-style\s/.test(l) && !/^r02-style\s/.test(l));
+    assert.ok(!others.some((u) => u.includes(encodeURIComponent('帧工作台新标题'))), '其他轮不受污染');
   } finally { try { fs.rmSync(dir, { recursive: true, force: true }); } catch {} }
 });
 

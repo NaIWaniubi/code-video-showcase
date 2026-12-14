@@ -8,6 +8,8 @@
  *   4. 选项枚举来自 schema/project.spec.schema.json 与 content/combos.json，不手写第二份。
  */
 
+import { saveProject } from '/app/shared/project.mjs';
+
 const $ = (sel, root = document) => root.querySelector(sel);
 
 const PAGE_SEGMENT = 'templates/segment.html';
@@ -337,6 +339,7 @@ function buildSpec(s) {
   const { width, height } = sizeFor(s.aspect);
   const kindLabel = optionLabel(KIND_OPTIONS, s.kind);
   const styleLabel = optionLabel(styleOptions, s.style);
+  const [first, keyword] = KIND_COPY[s.kind] || KIND_COPY.promo;
   const brandInput = String(s.brand || '').trim();
   const name = brandInput ? `${brandInput} · ${kindLabel}` : `${kindLabel} · ${styleLabel}`;
   // 未填品牌时用项目名兜底，不再写 {{BRAND}}（lint 现在把占位符当 error）。
@@ -352,6 +355,10 @@ function buildSpec(s) {
         : null;
   const preset = s.aspect === '9:16' ? 'douyin' : s.aspect === '1:1' ? 'square'
     : s.aspect === '3:4' ? 'xiaohongshu' : s.aspect === '6:7' ? 'weixin' : 'bilibili';
+  const flashSeed = [first, keyword, styleLabel, kindLabel]
+    .map((text) => [...String(text || '').trim()].slice(0, 8).join(''))
+    .filter(Boolean);
+  const flashWords = Array.from({ length: fitted.structure.flash.count }, (_, i) => flashSeed[i % flashSeed.length]);
 
   return {
     specVersion: 1,
@@ -384,7 +391,7 @@ function buildSpec(s) {
     opening: { page: PAGE_SEGMENT, name: 'opening' },
     rounds: buildRounds(fitted.rounds, s.kind, s.style),
     moreCard: { page: PAGE_CARD, layout: 3, first: '还有', keyword: '更多？' },
-    flash: { page: PAGE_CARD },
+    flash: { page: PAGE_CARD, words: flashWords, first: flashWords[0], keyword: flashWords[1] },
     ending: { page: PAGE_SEGMENT, name: 'ending' },
     assets: [],
     patches: [],
@@ -960,6 +967,7 @@ function generateNow() {
   const blocked = !specApi || errors.length > 0;
   $('#download').disabled = blocked;
   $('#copy').disabled = blocked;
+  $('#save').disabled = blocked;
   // 禁用要说原因；可用时把「下载之后」指引亮出来。
   const hint = $('#blocked-hint');
   const next = $('#next-step');
@@ -1017,6 +1025,22 @@ function downloadSpec() {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+async function saveSpec(btn) {
+  if (!lastSpec) return;
+  btn.disabled = true;
+  try {
+    await saveProject(lastSpec);
+    flashButton(btn, '已保存到项目');
+    $('#next-step').hidden = false;
+  } catch (error) {
+    flashButton(btn, '保存失败');
+    $('#validation').textContent = `保存失败：${error.message}`;
+    $('#validation').className = 'status bad';
+  } finally {
+    btn.disabled = false;
+  }
 }
 
 // ── 启动 ───────────────────────────────────────────────────────────────────
@@ -1137,31 +1161,8 @@ function bindEvents() {
 
   $('#copy').addEventListener('click', (e) => copySpec(e.currentTarget));
   $('#download').addEventListener('click', downloadSpec);
+  $('#save').addEventListener('click', (e) => saveSpec(e.currentTarget));
 
-  const refDrop = $('#ref-drop');
-  const refInput = $('#ref-input');
-  if (refDrop && refInput) {
-    refDrop.addEventListener('click', (e) => {
-      if (e.target.closest('#ref-candidates')) return;
-      refInput.click();
-    });
-    // 键盘可达：role=button + tabindex=0，Enter/Space 触发文件选择。
-    refDrop.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); refInput.click(); }
-    });
-    refInput.addEventListener('change', async () => {
-      const f = refInput.files && refInput.files[0];
-      if (f) await applyReferenceFile(f);
-      refInput.value = '';
-    });
-    refDrop.addEventListener('dragover', (e) => {
-      e.preventDefault();
-      refDrop.style.borderColor = '#d97757';
-    });
-    refDrop.addEventListener('dragleave', () => {
-      refDrop.style.borderColor = 'rgba(255,255,255,.22)';
-    });
-    
   // R8-W2：参考片反推入口——POST 到本机向导服务端 /api/analyze-ref（CLI 全链）。
   const refAllDrop = $('#ref-all-drop');
   const refAllInput = $('#ref-all-input');
@@ -1286,7 +1287,7 @@ function bindEvents() {
       if (st) st.textContent = '无法识别的文件类型：请给图片（JPG/PNG）或视频（MP4/WebM 等）';
     });
     refAllInput.addEventListener('change', () => {
-      const f = refvInput.files && refvInput.files[0];
+      const f = refAllInput.files && refAllInput.files[0];
       if (!f) return;
       const kind = routeByType(f);
       if (kind === 'image') { applyReferenceFile(f); }
@@ -1304,13 +1305,6 @@ function bindEvents() {
     kindSearchInput.addEventListener('input', () => {
       kindSearch = kindSearchInput.value;
       renderKindChips();
-    });
-  }
-refDrop.addEventListener('drop', async (e) => {
-      e.preventDefault();
-      refDrop.style.borderColor = 'rgba(255,255,255,.22)';
-      const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
-      if (f) await applyReferenceFile(f);
     });
   }
 }

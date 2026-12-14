@@ -1,41 +1,180 @@
 #!/usr/bin/env node
 /**
- * make-catalog.mjs — G11：27 画风目录页。
- * 每画风渲一张 640×360 代表帧进 assets/catalog/<id>.png，并生成 assets/catalog.html
- * （缩略图网格 + 教义 12 维摘要 + 一键复制的 recipe 命令）。
- * 页面/查询参数全部走 templates/style-pages.mjs 的单一真值表（stylePageFor/styleQueryFor），
- * 教义文本走 content/style-doctrine.json——不新造映射。
+ * make-catalog.mjs — render 27 representative frames and write the freshness
+ * truth consumed by scripts/test-catalog.mjs.
  *
- *   node scripts/make-catalog.mjs                 # 全量（缺图的补渲，已有的跳过；--force 重渲）
- *   node scripts/make-catalog.mjs --only glitch,ink-wash
- *   node scripts/make-catalog.mjs --html-only     # 只重建 catalog.html
- *
- * 单张失败：记录进报告继续下一张（不许整体崩）；退出码在「任何期望条目缺图」时 1。
+ * Existing PNGs are skipped only when both their bytes and their complete
+ * render-dependency hash still match the previous truth.  --force re-renders
+ * every target.  A failed render never publishes a new truth file.
+ * --truth-only --allow-source-changes refreshes source hashes without rendering
+ * only after an external legacy-invariance check; PNG hashes must still match.
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { stylePageFor, styleQueryFor } from '../templates/style-pages.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const ROOT = path.resolve(HERE, '..');
+export const ROOT = path.resolve(HERE, '..');
 const RENDERER = path.join(ROOT, 'templates/render-segment.mjs');
 const DEST = path.join(ROOT, 'assets', 'catalog');
 const HTML = path.join(ROOT, 'assets', 'catalog.html');
-const T = 0.8;             // 代表帧时刻：入场完成、未到退场
-const W = 640, H = 360;
-const args = process.argv.slice(2);
-const has = (f) => args.includes(f);
-const val = (k) => { const a = args.find((x) => x.startsWith(`--${k}=`)); return a && a.slice(k.length + 3); };
+export const CATALOG_TRUTH_PATH = path.join(DEST, 'truth.json');
+export const CATALOG_SAMPLE = Object.freeze({
+  t: 0.8,
+  width: 640,
+  height: 360,
+  duration: 3,
+  format: 'png',
+  rendererTimeoutMs: 90000,
+  attempts: 3,
+});
+const sha256 = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex');
 
 const doctrine = JSON.parse(fs.readFileSync(path.join(ROOT, 'content/style-doctrine.json'), 'utf8'));
 const styles = doctrine.styles || doctrine;
-const ids = Object.keys(styles).filter((id) => !id.startsWith('$'));
-const only = val('only') ? val('only').split(',').map((s) => s.trim()) : null;
-const targets = only ? ids.filter((id) => only.includes(id)) : ids;
+export const STYLE_IDS = Object.keys(styles).filter((id) => !id.startsWith('$'));
 
-fs.mkdirSync(DEST, { recursive: true });
+function resolveLocal(fromFile, specifier) {
+  if (!specifier.startsWith('.')) return null;
+  const clean = specifier.split(/[?#]/)[0];
+  const base = path.resolve(path.dirname(fromFile), clean);
+  const candidates = [base, `${base}.mjs`, `${base}.js`, path.join(base, 'index.mjs'), path.join(base, 'index.js')];
+  return candidates.find((candidate) => fs.existsSync(candidate) && fs.statSync(candidate).isFile()) || null;
+}
+
+function renderDependencyFiles(entry) {
+  const found = new Set();
+  const visit = (file) => {
+    if (!file || found.has(file)) return;
+    found.add(file);
+    const text = fs.readFileSync(file, 'utf8');
+    const specs = [];
+    if (file.endsWith('.html')) {
+      for (const match of text.matchAll(/(?:src|href)=["'](\.[^"']+\.(?:mjs|js))["']/g)) specs.push(match[1]);
+    }
+    for (const match of text.matchAll(/(?:import|export)\s+(?:[^'";]*?\s+from\s+)?['"](\.[^'"]+)['"]/g)) specs.push(match[1]);
+    for (const match of text.matchAll(/\bimport\(\s*['"](\.[^'"]+)['"]\s*\)/g)) specs.push(match[1]);
+    for (const spec of specs) visit(resolveLocal(file, spec));
+  };
+  visit(entry);
+  return found;
+}
+
+const SHARED_DEPENDENCY_FILES = Object.freeze([
+  'templates/common.js',
+  'templates/motion.js',
+  'templates/effects.mjs',
+  'templates/generative.mjs',
+  'templates/transitions.mjs',
+  'templates/themes.js',
+  'templates/recipes/util.js',
+  'templates/render-segment.mjs',
+  'templates/style-pages.mjs',
+  'shared/fonts.css',
+  'shared/fonts/ma-shan-zheng-chinese-simplified-400-normal.woff2',
+  'shared/fonts/ma-shan-zheng-latin-400-normal.woff2',
+  'content/style-doctrine.json',
+]);
+
+function dependencyManifestForPages(pages) {
+  const files = new Set(SHARED_DEPENDENCY_FILES.map((rel) => path.join(ROOT, rel)));
+  for (const page of pages) files.add(path.join(ROOT, page));
+  for (const file of [...files]) for (const dep of renderDependencyFiles(file)) files.add(dep);
+  return Object.fromEntries([...files]
+    .map((file) => [path.relative(ROOT, file).replace(/\\/g, '/'), sha256(fs.readFileSync(file))])
+    .sort(([a], [b]) => a.localeCompare(b)));
+}
+
+/** Hash every file that can change any catalog frame. */
+export function catalogDependencyManifest() {
+  return dependencyManifestForPages(STYLE_IDS.map((id) => stylePageFor(id)));
+}
+
+function catalogSourceDependencies(id) {
+  return dependencyManifestForPages([stylePageFor(id)]);
+}
+
+export function generatorSha256() {
+  return sha256(fs.readFileSync(fileURLToPath(import.meta.url)));
+}
+
+export function computeCatalogSourceHash(id, { sample = CATALOG_SAMPLE, dependencies = catalogSourceDependencies(id) } = {}) {
+  const style = styles[id] || {};
+  const payload = {
+    id,
+    page: stylePageFor(id),
+    query: styleQueryFor(id),
+    theme: style?.themes?.[0] || 'coral-noir',
+    title: id,
+    subtitle: String(style?.essence || '').slice(0, 24),
+    sample,
+    dependencies,
+  };
+  return sha256(JSON.stringify(payload));
+}
+
+function readTruth() {
+  try { return JSON.parse(fs.readFileSync(CATALOG_TRUTH_PATH, 'utf8')); }
+  catch { return null; }
+}
+
+function writeTruth(truth) {
+  const temp = `${CATALOG_TRUTH_PATH}.tmp-${process.pid}`;
+  fs.writeFileSync(temp, JSON.stringify(truth, null, 2) + '\n', 'utf8');
+  fs.renameSync(temp, CATALOG_TRUTH_PATH);
+}
+
+function optimizePng(file) {
+  const python = process.env.PYTHON || 'python';
+  const script = `
+from PIL import Image
+import sys
+path = sys.argv[1]
+image = Image.open(path).convert('RGB')
+image = image.quantize(colors=256, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.FLOYDSTEINBERG)
+image.save(path, format='PNG', optimize=True, compress_level=9)
+`;
+  const r = spawnSync(python, ['-I', '-c', script, file], {
+    encoding: 'utf8', timeout: 60000, windowsHide: true,
+  });
+  if (r.error || r.status !== 0) {
+    throw new Error(`PNG optimization failed for ${file}: ${r.error?.message || r.stderr || r.stdout || `exit ${r.status}`}`);
+  }
+}
+
+function buildTruth(generatedAt, { previous = null, targets = STYLE_IDS } = {}) {
+  const dependencies = catalogDependencyManifest();
+  const targetSet = new Set(targets);
+  const previews = {};
+  for (const id of STYLE_IDS) {
+    const file = path.join(DEST, `${id}.png`);
+    const bytes = fs.readFileSync(file);
+    const sourceSha256 = computeCatalogSourceHash(id);
+    if (!targetSet.has(id)) {
+      const old = previous?.previews?.[id];
+      const sourceDependencies = catalogSourceDependencies(id);
+      const pageUnchanged = old && Object.entries(sourceDependencies)
+        .every(([file, hash]) => previous?.dependencies?.[file] === hash);
+      if (!old || !pageUnchanged || old.sha256 !== sha256(bytes)) {
+        throw new Error(`cannot update partial truth: ${id} is stale; run a full --force render`);
+      }
+      previews[id] = { ...old, bytes: bytes.length, sourceSha256 };
+      continue;
+    }
+    previews[id] = { sha256: sha256(bytes), bytes: bytes.length, sourceSha256 };
+  }
+  return {
+    schema: 'cvs.catalog.truth/v2',
+    generatedAt,
+    generator: { file: 'scripts/make-catalog.mjs', sha256: generatorSha256() },
+    sample: CATALOG_SAMPLE,
+    dependencies,
+    previews,
+  };
+}
 
 function renderStill(id) {
   const page = stylePageFor(id);
@@ -44,54 +183,39 @@ function renderStill(id) {
   const outdir = path.join(ROOT, 'out', 'catalog-tmp', id);
   fs.rmSync(outdir, { recursive: true, force: true });
   fs.mkdirSync(outdir, { recursive: true });
-  for (let attempt = 1; attempt <= 3; attempt++) {
+  for (let attempt = 1; attempt <= CATALOG_SAMPLE.attempts; attempt++) {
     const r = spawnSync(process.execPath, [RENDERER,
-      '--page', url, '--still', String(T), '--outdir', outdir, '--root', ROOT,
-      '--width', String(W), '--height', String(H), '--duration', '3',
-      '--format', 'png', '--timeout', '90000',
+      '--page', url, '--still', String(CATALOG_SAMPLE.t), '--outdir', outdir, '--root', ROOT,
+      '--width', String(CATALOG_SAMPLE.width), '--height', String(CATALOG_SAMPLE.height), '--duration', String(CATALOG_SAMPLE.duration),
+      '--format', CATALOG_SAMPLE.format, '--timeout', String(CATALOG_SAMPLE.rendererTimeoutMs),
     ], { cwd: ROOT, encoding: 'utf8', timeout: 220000, windowsHide: true });
     const png = r.status === 0 && fs.readdirSync(outdir).find((f) => /^still-.*\.png$/.test(f));
     if (png) {
       fs.copyFileSync(path.join(outdir, png), path.join(DEST, `${id}.png`));
       fs.rmSync(outdir, { recursive: true, force: true });
+      optimizePng(path.join(DEST, `${id}.png`));
       return { ok: true, bytes: fs.statSync(path.join(DEST, `${id}.png`)).size };
     }
-    if (attempt === 3) return { ok: false, err: String((r.stderr || r.stdout || `exit ${r.status}`)).slice(-200) };
+    if (attempt === CATALOG_SAMPLE.attempts) return { ok: false, err: String((r.stderr || r.stdout || `exit ${r.status}`)).slice(-300) };
     spawnSync(process.execPath, ['-e', `setTimeout(()=>{},${4000 * attempt})`], { windowsHide: true });
   }
   return { ok: false, err: 'unreachable' };
 }
 
-const results = {};
-if (!has('--html-only')) {
-  const force = has('--force');
-  for (const id of targets) {
-    const file = path.join(DEST, `${id}.png`);
-    if (!force && fs.existsSync(file)) { results[id] = { ok: true, skipped: true }; console.log(`[catalog] ${id} exists, skip`); continue; }
-    process.stdout.write(`[catalog] ${id} … `);
-    const t0 = Date.now();
-    results[id] = renderStill(id);
-    console.log(results[id].ok ? `${((Date.now() - t0) / 1000).toFixed(1)}s ${(results[id].bytes / 1024).toFixed(0)}KB` : `FAIL ${results[id].err}`);
-  }
-} else {
-  for (const id of targets) results[id] = { ok: fs.existsSync(path.join(DEST, `${id}.png`)), skipped: true };
-}
-
-// catalog.html —— 自包含静态页，图片相对路径，教义摘要直读 JSON
-const cards = targets.map((id) => {
-  const s = styles[id] || {};
-  const esc = (x) => String(x ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-  // 真实存在的预览命令（cvs image --page 单帧），不造 --style 这种不存在的话术
-  const cmd = `cvs image --page "${stylePageFor(id)}?${styleQueryFor(id) || ''}" --out preview-${id}.png`;
-  return `<figure class="card${results[id]?.ok ? '' : ' missing'}">
-  <img loading="lazy" src="catalog/${encodeURIComponent(id)}.png" alt="${esc(id)} representative frame" width="${W}" height="${H}">
+function writeHtml(targets, results) {
+  const cards = targets.map((id) => {
+    const s = styles[id] || {};
+    const esc = (x) => String(x ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const cmd = `cvs image --page "${stylePageFor(id)}?${styleQueryFor(id) || ''}" --out preview-${id}.png`;
+    return `<figure class="card${results[id] ? (results[id].ok ? '' : ' missing') : (fs.existsSync(path.join(DEST, `${id}.png`)) ? '' : ' missing')}">
+  <img loading="lazy" src="catalog/${encodeURIComponent(id)}.png" alt="${esc(id)} representative frame" width="${CATALOG_SAMPLE.width}" height="${CATALOG_SAMPLE.height}">
   <figcaption><b>${esc(id)}</b>
   <p>${esc(s.essence || '')}</p>
   <p class="dims">${esc(['colourLogic', 'typeRules', 'motionQuality', 'soundPalette'].map((k) => s[k] ? `${k}: ${String(s[k]).slice(0, 60)}` : '').filter(Boolean).join(' · '))}</p>
   <code>${esc(cmd)}</code></figcaption>
 </figure>`;
-}).join('\n');
-fs.writeFileSync(HTML, `<!doctype html><meta charset="utf-8"><title>CVS style catalog (${targets.length})</title>
+  }).join('\n');
+  fs.writeFileSync(HTML, `<!doctype html><meta charset="utf-8"><title>CVS style catalog (${targets.length})</title>
 <style>body{font:14px/1.5 system-ui;background:#0e0e0d;color:#eee;margin:2rem auto;max-width:1200px;padding:0 1rem}
 h1{font-size:1.3rem}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:1rem}
 .card{background:#17161a;border:1px solid #2a2930;border-radius:8px;overflow:hidden;margin:0}
@@ -100,8 +224,119 @@ h1{font-size:1.3rem}.grid{display:grid;grid-template-columns:repeat(auto-fill,mi
 <h1>CVS 画风目录 · ${targets.length} styles · 由 scripts/make-catalog.mjs 生成，参数复制即用</h1>
 <div class="grid">\n${cards}\n</div>
 `);
-console.log(`[catalog] wrote ${path.relative(ROOT, HTML)} (${targets.length} entries)`);
+}
 
-const missing = targets.filter((id) => !results[id]?.ok);
-if (missing.length) { console.error(`[catalog] MISSING ${missing.length}: ${missing.join(', ')}`); process.exit(1); }
-console.log(`[catalog] all ${targets.length} present`);
+function main() {
+  const args = process.argv.slice(2);
+  const has = (flag) => args.includes(flag);
+  const val = (key) => { const item = args.find((x) => x.startsWith(`--${key}=`)); return item && item.slice(key.length + 3); };
+  fs.mkdirSync(DEST, { recursive: true });
+  const only = val('only') ? val('only').split(',').map((s) => s.trim()) : null;
+  const targets = only ? STYLE_IDS.filter((id) => only.includes(id)) : STYLE_IDS;
+  const previous = readTruth();
+  if (has('--truth-only')) {
+    try {
+      const allowSourceChanges = has('--allow-source-changes');
+      for (const id of STYLE_IDS) {
+        const file = path.join(DEST, `${id}.png`);
+        const old = previous?.previews?.[id];
+        if (!old || old.sha256 !== sha256(fs.readFileSync(file))) {
+          throw new Error(`truth-only refresh refused: ${id} PNG bytes changed; render it first`);
+        }
+        if (!allowSourceChanges && old.sourceSha256 !== computeCatalogSourceHash(id)) {
+          throw new Error(`truth-only refresh refused: ${id} source changed; render it or pass --allow-source-changes after legacy invariance verification`);
+        }
+      }
+      writeTruth(buildTruth(new Date().toISOString(), { previous, targets: STYLE_IDS }));
+      writeHtml(STYLE_IDS, {});
+      console.log(`[catalog] truth ${path.relative(ROOT, CATALOG_TRUTH_PATH)} refreshed from verified PNGs (${STYLE_IDS.length} previews)`);
+      return;
+    } catch (error) {
+      console.error(`[catalog] ${error.message || error}`);
+      process.exitCode = 1;
+      return;
+    }
+  }
+  if (has('--optimize-existing')) {
+    const tempDir = fs.mkdtempSync(path.join(DEST, '.optimize-'));
+    try {
+      for (const id of STYLE_IDS) {
+        const file = path.join(DEST, `${id}.png`);
+        const old = previous?.previews?.[id];
+        if (!old || old.sourceSha256 !== computeCatalogSourceHash(id) || old.sha256 !== sha256(fs.readFileSync(file))) {
+          throw new Error(`optimize-existing refused: ${id} is stale; render it first`);
+        }
+        const temp = path.join(tempDir, `${id}.png`);
+        fs.copyFileSync(file, temp);
+        optimizePng(temp);
+      }
+      for (const id of STYLE_IDS) fs.renameSync(path.join(tempDir, `${id}.png`), path.join(DEST, `${id}.png`));
+      writeTruth(buildTruth(new Date().toISOString(), { previous, targets: STYLE_IDS }));
+      writeHtml(STYLE_IDS, {});
+      console.log(`[catalog] optimized ${STYLE_IDS.length} existing PNGs and refreshed truth`);
+    } catch (error) {
+      console.error(`[catalog] ${error.message || error}`);
+      process.exitCode = 1;
+    } finally {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+    return;
+  }
+  const results = {};
+  if (!has('--html-only')) {
+    const force = has('--force');
+    for (const id of targets) {
+      const file = path.join(DEST, `${id}.png`);
+      const sourceHash = computeCatalogSourceHash(id);
+      const fresh = !force && fs.existsSync(file) && previous?.previews?.[id]?.sourceSha256 === sourceHash
+        && previous?.previews?.[id]?.sha256 === sha256(fs.readFileSync(file));
+      if (fresh) {
+        results[id] = { ok: true, skipped: true };
+        console.log(`[catalog] ${id} fresh, skip`);
+        continue;
+      }
+      process.stdout.write(`[catalog] ${id} … `);
+      const started = Date.now();
+      results[id] = renderStill(id);
+      console.log(results[id].ok ? `${((Date.now() - started) / 1000).toFixed(1)}s ${(results[id].bytes / 1024).toFixed(0)}KB` : `FAIL ${results[id].err}`);
+    }
+  } else {
+    for (const id of targets) results[id] = { ok: fs.existsSync(path.join(DEST, `${id}.png`)), skipped: true };
+  }
+
+  const htmlTargets = only ? STYLE_IDS : targets;
+  writeHtml(htmlTargets, results);
+  console.log(`[catalog] wrote ${path.relative(ROOT, HTML)} (${htmlTargets.length} entries)`);
+  const missing = targets.filter((id) => !results[id]?.ok);
+  if (missing.length) {
+    console.error(`[catalog] MISSING ${missing.length}: ${missing.join(', ')}`);
+    process.exitCode = 1;
+    return;
+  }
+  if (!has('--html-only')) {
+    try {
+      writeTruth(buildTruth(new Date().toISOString(), { previous, targets }));
+      console.log(`[catalog] truth ${path.relative(ROOT, CATALOG_TRUTH_PATH)} (${STYLE_IDS.length} previews${only ? `, updated ${targets.length}` : ''})`);
+    } catch (error) {
+      console.error(`[catalog] ${error.message || error}`);
+      process.exitCode = 1;
+      return;
+    }
+  } else {
+    console.log('[catalog] truth unchanged (html-only run)');
+  }
+  console.log(`[catalog] all ${targets.length} present`);
+}
+
+const isMain = (() => {
+  if (!process.argv[1]) return false;
+  const canonical = (value) => {
+    try { return fs.realpathSync.native ? fs.realpathSync.native(value) : fs.realpathSync(value); }
+    catch { return path.resolve(value); }
+  };
+  const a = canonical(process.argv[1]);
+  const b = canonical(fileURLToPath(import.meta.url));
+  return process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b;
+})();
+
+if (isMain) main();

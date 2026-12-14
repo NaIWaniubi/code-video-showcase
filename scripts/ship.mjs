@@ -22,6 +22,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { parseStrict, rejectUnknown } from './lib/strict-flags.mjs';
 import { writeZip } from './lib/zip.mjs';
+import { pythonThreadEnv } from './lib/quality-gates.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PROG = 'node scripts/ship.mjs';
@@ -125,9 +126,10 @@ if (args['emit-motion']) {
 }
 
 // ── R11-W1：打包前双闸 QA ──────────────────────────────────
+// --force 的语义是“仍然检查，但允许失败后强出”，不是跳过检查。
 let qaStatus = null;
 let tasteStatus = null;
-if (args.check && files.has(`${stem}/master/master.mp4`) && !args.force) {
+if (args.check && files.has(`${stem}/master/master.mp4`)) {
   const py = process.env.PYTHON || 'python';
   const masterAbs = path.join(deliverableDir, 'master.mp4');
   console.error('[ship]  pre-package QA…');
@@ -135,28 +137,29 @@ if (args.check && files.has(`${stem}/master/master.mp4`) && !args.force) {
     ? ['--plan', path.join(deliverableDir, 'plan.json')] : [];
   const qr = spawnSync(process.execPath, [
     path.join(ROOT, 'scripts/qa.mjs'), masterAbs, ...planArg,
-  ], { cwd: ROOT, stdio: 'inherit' });
+    ...(args.strict ? ['--strict'] : []),
+  ], { cwd: ROOT, stdio: 'inherit', env: pythonThreadEnv() });
   qaStatus = qr.status ?? 1;
   if (qr.status !== 0) {
-    console.error(`[ship]  ✗ 预检未过（exit ${qr.status}）——交付物不合规，拒绝打包。` +
-      `确认无误要强出？加 --force（清单里会标注 unvalidated）`);
-    process.exit(13);
+    console.error(`[ship]  ✗ 预检未过（exit ${qr.status}）——${args.force ? '按 --force 继续打包，包内将标注 unvalidated。' : '交付物不合规，拒绝打包；确认无误要强出请加 --force。'}`);
+    if (!args.force) process.exit(13);
+  } else {
+    console.error('[ship]  ✓ 预检通过');
   }
-  console.error('[ship]  ✓ 预检通过');
   // G3-2：审美闸 taste（SKILL 承诺的「error 拦」从话术变事实）。与 qa 同级 spawn：
   // error 级 finding 恒拦、ship --strict 时 warning 也拦；退出码 0/1/2 原样透传。
   console.error('[ship]  pre-package taste…');
   const tr = spawnSync(process.execPath, [
     path.join(ROOT, 'scripts/taste.mjs'), specPath, '--root', ROOT,
     ...(args.strict ? ['--strict'] : []),
-  ], { cwd: ROOT, stdio: 'inherit' });
+  ], { cwd: ROOT, stdio: 'inherit', env: pythonThreadEnv() });
   tasteStatus = tr.status ?? 2;
   if (tasteStatus !== 0) {
-    console.error(`[ship]  ✗ taste 审美闸不过（exit ${tasteStatus}）——拒绝打包。` +
-      `确认无误要强出？加 --force；确属误判走 .cvs/waivers.json（rule+reason+date）`);
-    process.exit(tasteStatus);
+    console.error(`[ship]  ✗ taste 审美闸不过（exit ${tasteStatus}）——${args.force ? '按 --force 继续打包，包内将标注 unvalidated。' : '拒绝打包；确认无误要强出请加 --force，确属误判走 .cvs/waivers.json。'}`);
+    if (!args.force) process.exit(tasteStatus);
+  } else {
+    console.error('[ship]  ✓ taste 通过');
   }
-  console.error('[ship]  ✓ taste 通过');
   // R12-W1：QA 报告一并入库——交付包自带质检凭据，接收方不用重跑就能看到当时的结论
   for (const qpath of [
     path.join(deliverableDir, '..', 'qa/qa-video.json'),
@@ -165,6 +168,13 @@ if (args.check && files.has(`${stem}/master/master.mp4`) && !args.force) {
   ]) {
     if (fs.existsSync(qpath)) files.set(`${stem}/qa-reports/${path.basename(qpath)}`, fs.readFileSync(qpath));
   }
+}
+const unvalidated = !!args.check && (qaStatus !== 0 || tasteStatus !== 0);
+if (unvalidated) {
+  files.set(`${stem}/qa-reports/unvalidated.json`, Buffer.from(JSON.stringify({
+    at: new Date().toISOString(), qaExit: qaStatus, tasteExit: tasteStatus,
+    reason: 'shipped with --force after one or more quality gates failed',
+  }, null, 2) + '\n', 'utf8'));
 }
 // ── 自生成 README ──────────────────────────────────────────
 const title = String(raw.meta?.title || raw.meta?.name || stem);
@@ -234,9 +244,10 @@ if (mode === 'dir') {
 const archiveName = mode === 'zip' ? `${stemFull}.zip` : null;
 const result = { ok: true, stem, entries: files.size, mode, archive: archiveName,
   emitMotion,
-  missing, qaChecked: !!args.check, qaPass: args.check ? qaStatus === 0 : null,
-  tasteChecked: args.check ? tasteStatus !== null : false,
-  tastePass: tasteStatus === null ? null : tasteStatus === 0, tasteExit: tasteStatus };
+  missing, qaChecked: qaStatus !== null, qaPass: qaStatus === null ? null : qaStatus === 0,
+  tasteChecked: tasteStatus !== null,
+  tastePass: tasteStatus === null ? null : tasteStatus === 0, tasteExit: tasteStatus,
+  unvalidated };
 if (args.json) process.stdout.write(JSON.stringify(result) + '\n');
 
 // 缺成片不算失败（清单如实标注），但要留痕给自动化判断

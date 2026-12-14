@@ -366,12 +366,18 @@ export function fxEvent(name, detail) {
 installPageContract();
 
 // Apply impact transform to a 2D context (assumes W/H = design size).
+// Skia's raster cache can retain subpixel phase between otherwise identical
+// redraws. Pin scale to 1/64 and translation to whole device pixels so the same
+// t always selects the same raster phase.
 export function applyImpact2D(ctx, fx, W = 1920, H = 1080) {
-  const s = fx.scale * fx.push;
-  ctx.translate(W / 2 + fx.shakeX, H / 2 + fx.shakeY);
+  const s = Math.round((fx.scale * fx.push) * 64) / 64;
+  const shakeX = Math.round(fx.shakeX);
+  const shakeY = Math.round(fx.shakeY);
+  const e = Math.round(W / 2 + shakeX - s * W / 2);
+  const f = Math.round(H / 2 + shakeY - s * H / 2);
+  ctx.translate(e, f);
   ctx.scale(s, s);
-  ctx.translate(-W / 2, -H / 2);
-  if (__REC) fxEvent('impact', { s: +s.toFixed(4), shakeX: fx.shakeX, shakeY: fx.shakeY });
+  if (__REC) fxEvent('impact', { s: +s.toFixed(4), shakeX, shakeY });
 }
 
 // White flash overlay; call after restore.
@@ -486,6 +492,33 @@ export {
   drawGrain, drawPaperTexture, drawScanlines, drawRGBSplit, drawBloom, drawHalation,
   accentRamp,
 } from './motion.js';
+/* PREMIUM_MOTION_START */
+export function isPremiumProfile(search = (typeof location !== 'undefined' ? location.search : '')) {
+  return new URLSearchParams(search).get('profile') === 'premium';
+}
+
+export function premiumConfigFromSearch(search = (typeof location !== 'undefined' ? location.search : '')) {
+  const raw = new URLSearchParams(search).get('pm');
+  if (!raw) return {};
+  try {
+    const value = JSON.parse(raw);
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+      const e = new Error('E_PREMIUM_CONFIG: pm must decode to a JSON object'); e.code = 'E_PREMIUM_CONFIG'; throw e;
+    }
+    return value;
+  } catch (e) {
+    if (new URLSearchParams(search).get('profile') === 'premium') {
+      if (e.code === 'E_PREMIUM_CONFIG') throw e;
+      const err = new Error(`E_PREMIUM_CONFIG: pm is not valid JSON: ${e.message}`); err.code = 'E_PREMIUM_CONFIG'; throw err;
+    }
+    return {};
+  }
+}
+
+export {
+  cubicBezier, resolveEase, motionSpring, premiumTextPlan, drawPremiumText,
+} from './motion.js';
+/* PREMIUM_MOTION_END */
 export {
   parseColor, toOklch, toHex, toRgba, formatOklch, gamut, clampChroma,
   withLightness, mixOklch, shade, ramp, readableInk, relativeLuminance,

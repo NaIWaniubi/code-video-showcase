@@ -9,7 +9,7 @@
   --line-soft: #1f242c;
   --text: #e9ecf1;
   --muted: #99a2af;
-  --muted-2: #6f7885;
+  --muted-2: #8b95a3;
   --accent: #ffcf5c;
   --accent-ink: #1b1505;
   --queued: #8b93a1;
@@ -369,6 +369,13 @@ button:active { transform: translateY(1px); }
 
 .commentText { margin: 8px 0 2px; white-space: pre-wrap; word-break: break-word; }
 .commentMeta { display: block; font-size: 11px; color: var(--muted-2); font-family: var(--mono); }
+
+.evidenceSummary { display: grid; gap: 7px; color: var(--muted); font-size: 12px; }
+.evidenceItem { display: grid; gap: 3px; padding: 8px 10px; border: 1px solid var(--line-soft); border-radius: 9px; background: var(--panel-2); }
+.evidenceItem strong { color: var(--text); font-size: 12px; }
+.evidenceItem span { overflow: hidden; color: var(--muted); font-family: var(--mono); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.evidenceItem--missing { border-style: dashed; }
+.evidenceItem--missing span { color: var(--muted-2); }
 
 @media (max-width: 1080px) {
   .layout { grid-template-columns: minmax(0, 1fr); }

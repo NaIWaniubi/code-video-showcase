@@ -18,7 +18,7 @@
     "copyCta": "现在就试试",
     "description": "6 种画风 · 120 BPM · 逐帧可复现",
     "root": "E:\\myzcode\\.zcode\\workspace\\44849d7c-76ab-4ddb-9e7a-7f28ebdea221\\code-video-showcase",
-    "toolchain": "node24.22.1;python=E:\\Anaconda3\\python.EXE@Python 3.12.9;numerics=2.5.4 1.18.1|ffmpegseg=F:\\ffmpeg-7.0.2-full_build\\bin\\ffmpeg.EXE:142110208:1722678547261;final=F:\\ffmpeg-7.0.2-full_build\\bin\\ffmpeg.EXE:142110208:1722678547261;probe=F:\\ffmpeg-7.0.2-full_build\\bin\\ffprobe.EXE:141952512:1722678547368|configured=missing;playwright=not-installed;fallback=C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe:4723864:1794450995613;renderer=72f2dd694d2dcc24",
+    "toolchain": "node24.22.1;python=E:\\Anaconda3\\python.EXE@Python 3.12.9;numerics=2.5.4 1.18.1|ffmpegseg=F:\\ffmpeg-7.0.2-full_build\\bin\\ffmpeg.EXE:142110208:1722678547261;final=F:\\ffmpeg-7.0.2-full_build\\bin\\ffmpeg.EXE:142110208:1722678547261;probe=F:\\ffmpeg-7.0.2-full_build\\bin\\ffprobe.EXE:141952512:1722678547368|configured=missing;playwright=not-installed;fallback=C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe:4723864:1794450995613;renderer=f76f84dacf3cb902",
     "blur": ""
   },
   "structure": {
@@ -323,8 +323,8 @@
         "--fps",
         "30"
       ],
-      "pageHash": "5aa147abe26ef7db",
-      "hash": "f8d1d45c6d591481"
+      "pageHash": "3ba3e9c70cdc5e97",
+      "hash": "94357c660dacc48b"
     },
     {
       "id": "r01-card",
@@ -361,22 +361,22 @@
         "--fps",
         "30"
       ],
-      "pageHash": "f4d2e45516733dad",
-      "hash": "f2c5211f2bd33fee"
+      "pageHash": "8d4b81715598460b",
+      "hash": "fee527d2cb49af3e"
     },
     {
       "id": "r01-style",
       "kind": "style",
       "index": 1,
       "label": "扁平插画",
-      "page": "templates/recipe-flat.html?theme=coral-noir&mp=standard&brand=%E9%9D%92%E7%93%B7%E5%AE%9E%E9%AA%8C%E5%AE%A4&bpm=120&title=%E6%89%81%E5%B9%B3%E6%8F%92%E7%94%BB&sub=%E8%89%B2%E5%9D%97%2F%E5%9C%86",
+      "page": "templates/recipe-flat.html?theme=coral-noir&mp=standard&brand=%E9%9D%92%E7%93%B7%E5%AE%9E%E9%AA%8C%E5%AE%A4&bpm=120&title=%E6%89%81%E5%B9%B3%E6%8F%92%E7%94%BB&sub=%E8%89%B2%E5%9D%97%E6%9E%84%E6%88%90",
       "duration": 3,
       "t0": 0.3,
       "speed": 1.4,
       "motion": "standard",
       "copy": {
         "title": "扁平插画",
-        "subtitle": "色块/圆"
+        "subtitle": "色块构成"
       },
       "startFrame": 270,
       "endFrame": 360,
@@ -386,7 +386,7 @@
       "out": "out/demo-360/r01-style.mp4",
       "renderArgs": [
         "--page",
-        "templates/recipe-flat.html?theme=coral-noir&mp=standard&brand=%E9%9D%92%E7%93%B7%E5%AE%9E%E9%AA%8C%E5%AE%A4&bpm=120&title=%E6%89%81%E5%B9%B3%E6%8F%92%E7%94%BB&sub=%E8%89%B2%E5%9D%97%2F%E5%9C%86",
+        "templates/recipe-flat.html?theme=coral-noir&mp=standard&brand=%E9%9D%92%E7%93%B7%E5%AE%9E%E9%AA%8C%E5%AE%A4&bpm=120&title=%E6%89%81%E5%B9%B3%E6%8F%92%E7%94%BB&sub=%E8%89%B2%E5%9D%97%E6%9E%84%E6%88%90",
         "--out",
         "out/demo-360/r01-style.mp4",
         "--duration",
@@ -398,8 +398,8 @@
         "--speed",
         "1.4"
       ],
-      "pageHash": "287415a62634c54e",
-      "hash": "12b3f38948442e17"
+      "pageHash": "560511bb7d571e72",
+      "hash": "3d99c73232e3a510"
     },
     {
       "id": "r02-card",
@@ -436,22 +436,22 @@
         "--fps",
         "30"
       ],
-      "pageHash": "f4d2e45516733dad",
-      "hash": "e9bf56ab7b3a9e04"
+      "pageHash": "8d4b81715598460b",
+      "hash": "3e12937cd800ac1c"
     },
     {
       "id": "r02-style",
       "kind": "style",
       "index": 2,
       "label": "数据竞赛",
-      "page": "templates/recipe-datarace.html?theme=coral-noir&mp=standard&brand=%E9%9D%92%E7%93%B7%E5%AE%9E%E9%AA%8C%E5%AE%A4&bpm=120&title=%E6%95%B0%E6%8D%AE%E7%AB%9E%E8%B5%9B&sub=%E6%95%B0%E5%AD%97%E6%BB%9A%E5%8A%A8",
+      "page": "templates/recipe-datarace.html?theme=coral-noir&mp=standard&brand=%E9%9D%92%E7%93%B7%E5%AE%9E%E9%AA%8C%E5%AE%A4&bpm=120&title=%E6%95%B0%E6%8D%AE%E7%AB%9E%E8%B5%9B&sub=%E6%95%B0%E5%AD%97%E5%86%B2%E5%88%BA",
       "duration": 3,
       "t0": 0.5,
       "speed": 1.45,
       "motion": "standard",
       "copy": {
         "title": "数据竞赛",
-        "subtitle": "数字滚动"
+        "subtitle": "数字冲刺"
       },
       "startFrame": 390,
       "endFrame": 480,
@@ -461,7 +461,7 @@
       "out": "out/demo-360/r02-style.mp4",
       "renderArgs": [
         "--page",
-        "templates/recipe-datarace.html?theme=coral-noir&mp=standard&brand=%E9%9D%92%E7%93%B7%E5%AE%9E%E9%AA%8C%E5%AE%A4&bpm=120&title=%E6%95%B0%E6%8D%AE%E7%AB%9E%E8%B5%9B&sub=%E6%95%B0%E5%AD%97%E6%BB%9A%E5%8A%A8",
+        "templates/recipe-datarace.html?theme=coral-noir&mp=standard&brand=%E9%9D%92%E7%93%B7%E5%AE%9E%E9%AA%8C%E5%AE%A4&bpm=120&title=%E6%95%B0%E6%8D%AE%E7%AB%9E%E8%B5%9B&sub=%E6%95%B0%E5%AD%97%E5%86%B2%E5%88%BA",
         "--out",
         "out/demo-360/r02-style.mp4",
         "--duration",
@@ -473,8 +473,8 @@
         "--speed",
         "1.45"
       ],
-      "pageHash": "36e1d50cd50696ed",
-      "hash": "d6709bee7f089cf7"
+      "pageHash": "a1ea90a5fc8c25ca",
+      "hash": "cf4efe36ed9f555f"
     },
     {
       "id": "r03-card",
@@ -511,22 +511,22 @@
         "--fps",
         "30"
       ],
-      "pageHash": "f4d2e45516733dad",
-      "hash": "cc29315a9b761e5e"
+      "pageHash": "8d4b81715598460b",
+      "hash": "eef311e07bb13d8d"
     },
     {
       "id": "r03-style",
       "kind": "style",
       "index": 3,
       "label": "极简发布会",
-      "page": "templates/recipe-minimal.html?theme=coral-noir&mp=standard&brand=%E9%9D%92%E7%93%B7%E5%AE%9E%E9%AA%8C%E5%AE%A4&bpm=120&title=%E6%9E%81%E7%AE%80%E5%8F%91%E5%B8%83%E4%BC%9A&sub=%E7%95%99%E7%99%BD%2F%E5%A4%A7",
+      "page": "templates/recipe-minimal.html?theme=coral-noir&mp=standard&brand=%E9%9D%92%E7%93%B7%E5%AE%9E%E9%AA%8C%E5%AE%A4&bpm=120&title=%E6%9E%81%E7%AE%80%E5%8F%91%E5%B8%83%E4%BC%9A&sub=%E7%95%99%E7%99%BD%E5%A4%A7%E5%AD%97",
       "duration": 3,
       "t0": 0,
       "speed": 1,
       "motion": "standard",
       "copy": {
         "title": "极简发布会",
-        "subtitle": "留白/大"
+        "subtitle": "留白大字"
       },
       "startFrame": 510,
       "endFrame": 600,
@@ -536,7 +536,7 @@
       "out": "out/demo-360/r03-style.mp4",
       "renderArgs": [
         "--page",
-        "templates/recipe-minimal.html?theme=coral-noir&mp=standard&brand=%E9%9D%92%E7%93%B7%E5%AE%9E%E9%AA%8C%E5%AE%A4&bpm=120&title=%E6%9E%81%E7%AE%80%E5%8F%91%E5%B8%83%E4%BC%9A&sub=%E7%95%99%E7%99%BD%2F%E5%A4%A7",
+        "templates/recipe-minimal.html?theme=coral-noir&mp=standard&brand=%E9%9D%92%E7%93%B7%E5%AE%9E%E9%AA%8C%E5%AE%A4&bpm=120&title=%E6%9E%81%E7%AE%80%E5%8F%91%E5%B8%83%E4%BC%9A&sub=%E7%95%99%E7%99%BD%E5%A4%A7%E5%AD%97",
         "--out",
         "out/demo-360/r03-style.mp4",
         "--duration",
@@ -548,8 +548,8 @@
         "--speed",
         "1"
       ],
-      "pageHash": "7e4970ec8cb947e1",
-      "hash": "226765e9d45cffd9"
+      "pageHash": "27c4068828c4d4d6",
+      "hash": "8165cfdbeb10a76a"
     },
     {
       "id": "r04-card",
@@ -586,22 +586,22 @@
         "--fps",
         "30"
       ],
-      "pageHash": "f4d2e45516733dad",
-      "hash": "91ae1f41f91595a5"
+      "pageHash": "8d4b81715598460b",
+      "hash": "6d16f70b5ba02e08"
     },
     {
       "id": "r04-style",
       "kind": "style",
       "index": 4,
       "label": "手绘白板",
-      "page": "templates/recipe-whiteboard.html?theme=coral-noir&mp=standard&brand=%E9%9D%92%E7%93%B7%E5%AE%9E%E9%AA%8C%E5%AE%A4&bpm=120&title=%E6%89%8B%E7%BB%98%E7%99%BD%E6%9D%BF&sub=%E7%BA%BF%E7%A8%BF%2F%E8%AE%B2",
+      "page": "templates/recipe-whiteboard.html?theme=coral-noir&mp=standard&brand=%E9%9D%92%E7%93%B7%E5%AE%9E%E9%AA%8C%E5%AE%A4&bpm=120&title=%E6%89%8B%E7%BB%98%E7%99%BD%E6%9D%BF&sub=%E7%BA%BF%E7%A8%BF%E8%AE%B2%E8%A7%A3",
       "duration": 3,
       "t0": 0.3,
       "speed": 1.4,
       "motion": "standard",
       "copy": {
         "title": "手绘白板",
-        "subtitle": "线稿/讲"
+        "subtitle": "线稿讲解"
       },
       "startFrame": 630,
       "endFrame": 720,
@@ -611,7 +611,7 @@
       "out": "out/demo-360/r04-style.mp4",
       "renderArgs": [
         "--page",
-        "templates/recipe-whiteboard.html?theme=coral-noir&mp=standard&brand=%E9%9D%92%E7%93%B7%E5%AE%9E%E9%AA%8C%E5%AE%A4&bpm=120&title=%E6%89%8B%E7%BB%98%E7%99%BD%E6%9D%BF&sub=%E7%BA%BF%E7%A8%BF%2F%E8%AE%B2",
+        "templates/recipe-whiteboard.html?theme=coral-noir&mp=standard&brand=%E9%9D%92%E7%93%B7%E5%AE%9E%E9%AA%8C%E5%AE%A4&bpm=120&title=%E6%89%8B%E7%BB%98%E7%99%BD%E6%9D%BF&sub=%E7%BA%BF%E7%A8%BF%E8%AE%B2%E8%A7%A3",
         "--out",
         "out/demo-360/r04-style.mp4",
         "--duration",
@@ -623,8 +623,8 @@
         "--speed",
         "1.4"
       ],
-      "pageHash": "c2217fe5f38fa7b4",
-      "hash": "636c7f01c3025388"
+      "pageHash": "65bd04cc670a7266",
+      "hash": "5b068e36a3c8584b"
     },
     {
       "id": "r05-card",
@@ -661,22 +661,22 @@
         "--fps",
         "30"
       ],
-      "pageHash": "f4d2e45516733dad",
-      "hash": "fdf1f05edcf78e63"
+      "pageHash": "8d4b81715598460b",
+      "hash": "a3dbb3ebde99c926"
     },
     {
       "id": "r05-style",
       "kind": "style",
       "index": 5,
       "label": "赛博故障",
-      "page": "templates/recipe-glitch.html?theme=coral-noir&mp=standard&brand=%E9%9D%92%E7%93%B7%E5%AE%9E%E9%AA%8C%E5%AE%A4&bpm=120&title=%E8%B5%9B%E5%8D%9A%E6%95%85%E9%9A%9C&sub=RGB",
+      "page": "templates/recipe-glitch.html?theme=coral-noir&mp=standard&brand=%E9%9D%92%E7%93%B7%E5%AE%9E%E9%AA%8C%E5%AE%A4&bpm=120&title=%E8%B5%9B%E5%8D%9A%E6%95%85%E9%9A%9C&sub=RGB%E5%88%86",
       "duration": 3,
       "t0": 0.8,
       "speed": 1.3,
       "motion": "standard",
       "copy": {
         "title": "赛博故障",
-        "subtitle": "RGB "
+        "subtitle": "RGB分"
       },
       "startFrame": 750,
       "endFrame": 840,
@@ -686,7 +686,7 @@
       "out": "out/demo-360/r05-style.mp4",
       "renderArgs": [
         "--page",
-        "templates/recipe-glitch.html?theme=coral-noir&mp=standard&brand=%E9%9D%92%E7%93%B7%E5%AE%9E%E9%AA%8C%E5%AE%A4&bpm=120&title=%E8%B5%9B%E5%8D%9A%E6%95%85%E9%9A%9C&sub=RGB",
+        "templates/recipe-glitch.html?theme=coral-noir&mp=standard&brand=%E9%9D%92%E7%93%B7%E5%AE%9E%E9%AA%8C%E5%AE%A4&bpm=120&title=%E8%B5%9B%E5%8D%9A%E6%95%85%E9%9A%9C&sub=RGB%E5%88%86",
         "--out",
         "out/demo-360/r05-style.mp4",
         "--duration",
@@ -698,8 +698,8 @@
         "--speed",
         "1.3"
       ],
-      "pageHash": "3659eadcbe7f57c2",
-      "hash": "4a557dfc9805d9a0"
+      "pageHash": "642407f5f0f8940c",
+      "hash": "cb3600a8c0705331"
     },
     {
       "id": "r06-card",
@@ -736,22 +736,22 @@
         "--fps",
         "30"
       ],
-      "pageHash": "f4d2e45516733dad",
-      "hash": "4ebcc8c8ace99321"
+      "pageHash": "8d4b81715598460b",
+      "hash": "72ff354d6449d71e"
     },
     {
       "id": "r06-style",
       "kind": "style",
       "index": 6,
       "label": "水墨国风",
-      "page": "templates/recipe-guofeng.html?theme=coral-noir&mp=standard&brand=%E9%9D%92%E7%93%B7%E5%AE%9E%E9%AA%8C%E5%AE%A4&bpm=120&title=%E6%B0%B4%E5%A2%A8%E5%9B%BD%E9%A3%8E&sub=%E5%AE%A3%E7%BA%B8%2F%E5%A2%A8",
+      "page": "templates/recipe-guofeng.html?theme=coral-noir&mp=standard&brand=%E9%9D%92%E7%93%B7%E5%AE%9E%E9%AA%8C%E5%AE%A4&bpm=120&title=%E6%B0%B4%E5%A2%A8%E5%9B%BD%E9%A3%8E&sub=%E5%AE%A3%E7%BA%B8%E7%95%99%E7%99%BD",
       "duration": 3,
       "t0": 0.5,
       "speed": 1.35,
       "motion": "standard",
       "copy": {
         "title": "水墨国风",
-        "subtitle": "宣纸/墨"
+        "subtitle": "宣纸留白"
       },
       "startFrame": 870,
       "endFrame": 960,
@@ -761,7 +761,7 @@
       "out": "out/demo-360/r06-style.mp4",
       "renderArgs": [
         "--page",
-        "templates/recipe-guofeng.html?theme=coral-noir&mp=standard&brand=%E9%9D%92%E7%93%B7%E5%AE%9E%E9%AA%8C%E5%AE%A4&bpm=120&title=%E6%B0%B4%E5%A2%A8%E5%9B%BD%E9%A3%8E&sub=%E5%AE%A3%E7%BA%B8%2F%E5%A2%A8",
+        "templates/recipe-guofeng.html?theme=coral-noir&mp=standard&brand=%E9%9D%92%E7%93%B7%E5%AE%9E%E9%AA%8C%E5%AE%A4&bpm=120&title=%E6%B0%B4%E5%A2%A8%E5%9B%BD%E9%A3%8E&sub=%E5%AE%A3%E7%BA%B8%E7%95%99%E7%99%BD",
         "--out",
         "out/demo-360/r06-style.mp4",
         "--duration",
@@ -773,8 +773,8 @@
         "--speed",
         "1.35"
       ],
-      "pageHash": "9fb060f0dbeac427",
-      "hash": "e41defa1915ee262"
+      "pageHash": "176f3d9afe06767b",
+      "hash": "4a411345e9c2fc41"
     },
     {
       "id": "99-more",
@@ -799,8 +799,8 @@
         "--fps",
         "30"
       ],
-      "pageHash": "f4d2e45516733dad",
-      "hash": "938de44490c8c374"
+      "pageHash": "8d4b81715598460b",
+      "hash": "9501127e2f3da9fb"
     },
     {
       "id": "f01",
@@ -826,8 +826,8 @@
         "--fps",
         "30"
       ],
-      "pageHash": "f4d2e45516733dad",
-      "hash": "1faf97e98c804751"
+      "pageHash": "8d4b81715598460b",
+      "hash": "c2973be482eb3591"
     },
     {
       "id": "f02",
@@ -853,8 +853,8 @@
         "--fps",
         "30"
       ],
-      "pageHash": "f4d2e45516733dad",
-      "hash": "6e197de0cbf6ac5c"
+      "pageHash": "8d4b81715598460b",
+      "hash": "f9e9d0489995d6e2"
     },
     {
       "id": "f03",
@@ -880,8 +880,8 @@
         "--fps",
         "30"
       ],
-      "pageHash": "f4d2e45516733dad",
-      "hash": "92d6e36338642973"
+      "pageHash": "8d4b81715598460b",
+      "hash": "7f033fd4da21c85b"
     },
     {
       "id": "f04",
@@ -907,8 +907,8 @@
         "--fps",
         "30"
       ],
-      "pageHash": "f4d2e45516733dad",
-      "hash": "7af30fb04ac0fdee"
+      "pageHash": "8d4b81715598460b",
+      "hash": "9c36acce877ad493"
     },
     {
       "id": "99-ending",
@@ -933,13 +933,13 @@
         "--fps",
         "30"
       ],
-      "pageHash": "5aa147abe26ef7db",
-      "hash": "be9bf4b6c8a318c8"
+      "pageHash": "3ba3e9c70cdc5e97",
+      "hash": "c8671c404b709869"
     }
   ],
   "spec": {
     "version": 1,
-    "engine": 6,
+    "engine": 7,
     "authoredBy": "rounds",
     "duration": 41,
     "look": {

@@ -99,9 +99,12 @@ const resOf = (rep, id) => rep?.results?.find((r) => r.rule === id);
   ok('G3-3 real transition passes (not always-fail)', resOf(fade.rep, 'transition-variety')?.status === 'pass', `value=${resOf(fade.rep, 'transition-variety')?.evidence}`);
   ok('G3-3 fade fixture non-strict exit 0', fade.code === 0, `exit=${fade.code}`);
   const cut = runTaste(path.join(CASES, 'transition-cut.spec.json'));
-  ok('G3-3 all-hard-cut ≥3 rounds fails', resOf(cut.rep, 'transition-variety')?.status === 'fail', `value=${resOf(cut.rep, 'transition-variety')?.evidence}`);
-  const cutStrict = runTaste(path.join(CASES, 'transition-cut.spec.json'), ['--strict']);
-  ok('G3-3 hard-cut blocks under --strict', cutStrict.code === 1, `exit=${cutStrict.code}`);
+  ok('G3-3 explicit hard cut is an author choice', resOf(cut.rep, 'transition-variety')?.status === 'pass', `value=${resOf(cut.rep, 'transition-variety')?.evidence}`);
+  ok('G3-3 explicit hard-cut passes strict', runTaste(path.join(CASES, 'transition-cut.spec.json'), ['--strict']).code === 0);
+  const missingPath = writeSpec('transition-missing', (s) => { delete s.render.transition; });
+  const missing = runTaste(missingPath);
+  ok('G3-3 undeclared hard cut still fails', resOf(missing.rep, 'transition-variety')?.status === 'fail', `value=${resOf(missing.rep, 'transition-variety')?.evidence}`);
+  ok('G3-3 undeclared hard-cut blocks under --strict', runTaste(missingPath, ['--strict']).code === 1);
 }
 
 // ── 4d) G3-4 对比度套 accentOverride：#0a0a0a 必须 FAIL，#00a3a3 必须过 ──

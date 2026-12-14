@@ -48,7 +48,12 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { launch as launchCdp, connect, evaluate as cdpEvaluate, waitFor as cdpWaitFor, resolveOnPath } from './cdp.mjs';
+import { launch as launchCdp, connect, evaluate as cdpEvaluate, waitFor as cdpWaitFor, resolveOnPath,
+  RenderSsrfError, isPrivateHost, resolvePublicAddresses, buildHostResolverRules,
+  hostResolverLaunchArgs, createRequestGuard, installCdpRequestGuard } from './cdp.mjs';
+export { isPrivateHost } from './cdp.mjs';
+import { normalizeFilterStack, ffmpegFilterGraph } from '../lib/filters/index.mjs';
+import { prepareVideoFrames } from '../lib/video/index.mjs';
 
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
@@ -90,6 +95,14 @@ function loadVars(v, root) {
   return JSON.parse(fs.readFileSync(path.resolve(root, s), 'utf8'));
 }
 
+function loadJsonOption(v, root, fallback) {
+  if (v == null || v === '') return fallback;
+  if (typeof v === 'object') return v;
+  const s = String(v);
+  if (s.trim().startsWith('{') || s.trim().startsWith('[')) return JSON.parse(s);
+  return JSON.parse(fs.readFileSync(path.resolve(root, s), 'utf8'));
+}
+
 /** Map parsed CLI args to the plain options object renderSegment() accepts. */
 export function optionsFromArgs(args) {
   const num = (k, d) => (args[k] === undefined ? d : Number(args[k]));
@@ -121,6 +134,10 @@ export function optionsFromArgs(args) {
     // 空 = 关。开启时以 fps*N 渲染子帧，编码后 tmix+fps 回原帧率——页面是纯
     // f(t)，子帧 t 天然合法；输出帧数/帧率与关时逐帧同构，下游（probe/concat/qa）零改动。
     motionBlur: str('motion-blur', '') || str('motionBlur', ''),
+    filters: args.filters === undefined ? [] : loadJsonOption(args.filters, root, []),
+    videoAsset: args['video-asset'] === undefined ? null : String(args['video-asset']),
+    videoConfig: args['video-config'] === undefined ? null : loadJsonOption(args['video-config'], root, null),
+    captionConfig: args['caption-config'] === undefined ? null : loadJsonOption(args['caption-config'], root, null),
     headed: !!args.headed,
     // R16-W→v4.9.1 遗留：--keep-page-params 现为**兼容 no-op**（v4.9.1 起生产链
     // 本来就保留 plan 全部 query，剥离行为已删——见 withSegmentParams 注释）。
@@ -135,6 +152,7 @@ export function optionsFromArgs(args) {
     browser: args.browser === undefined ? null : String(args.browser),
     cdp: !!args.cdp,
     noPlaywright: !!args['no-playwright'],
+    allowRemotePages: bool(args['allow-remote-pages'], false) || args.allowRemotePages === true,
     profileDir: args['profile-dir'] === undefined ? null : String(args['profile-dir']),
     removeProfile: !!args['remove-profile'],
   };
@@ -182,6 +200,10 @@ export function normalizeOptions(raw = {}) {
     // CDP 回退/静帧）时使用。
     format: (() => { const f = String(str(raw.format, 'raw')).toLowerCase(); return f === 'jpeg' ? 'jpeg' : f === 'raw' ? 'raw' : 'png'; })(),
     motionBlur: String(raw.motionBlur ?? raw['motion-blur'] ?? '').trim(),
+    filters: normalizeFilterStack(raw.filters || []),
+    videoAsset: raw.videoAsset ? String(raw.videoAsset) : null,
+    videoConfig: raw.videoConfig && typeof raw.videoConfig === 'object' ? { ...raw.videoConfig } : null,
+    captionConfig: raw.captionConfig && typeof raw.captionConfig === 'object' ? { ...raw.captionConfig } : null,
     quality: num(raw.quality, 92),
     capture: str(raw.capture, 'auto'),
     headed: !!raw.headed,
@@ -198,6 +220,9 @@ export function normalizeOptions(raw = {}) {
     browser,
     cdp: !!raw.cdp,
     noPlaywright: !!raw.noPlaywright,
+    allowRemotePages: raw.allowRemotePages === true || raw['allow-remote-pages'] === true,
+    lookup: typeof raw.lookup === 'function' ? raw.lookup : undefined,
+    hostResolverRules: raw.hostResolverRules ? String(raw.hostResolverRules) : null,
     profileDir: raw.profileDir ? path.resolve(String(raw.profileDir)) : null,
     removeProfile: !!raw.removeProfile,
     // R16-W：共享浏览器端点（ws://…/devtools/browser/…）；连入既有进程不拥有它。
@@ -226,7 +251,12 @@ export function renderIdentity(renderArgs, extra = {}) {
     't0', 'speed', 'crf', 'preset', 'tune', 'quality', 'format', 'capture',
     'motionBlur', 'warmup', 'optimize', 'vars', 'browser', 'cdp',
     'noPlaywright', 'headed', 'profileDir', 'endpoint', 'keepPageParams',
+    'allowRemotePages', 'filters', 'videoAsset', 'videoConfig', 'captionConfig',
   ];
+  // Premium pages previously lost `profile=premium` between plan.page and
+  // renderArgs, so old cache entries could be reused after the URL fix. Bind the
+  // final premium page URL into the pixel identity; legacy identities stay byte-identical.
+  if (extra.premium === true && /[?&]profile=premium(?:&|$)/.test(String(o.page || ''))) keys.push('page');
   const out = {};
   for (const k of keys) {
     const v = o[k];
@@ -247,7 +277,7 @@ export function renderIdentity(renderArgs, extra = {}) {
 export function knobsCacheSuffix(raw = {}, warn) {
   const o = normalizeOptions({ ...raw });
   const d = normalizeOptions({});
-  const keys = ['capture', 'format', 'quality', 'crf', 'preset', 'tune', 'warmup', 'optimize', 'motionBlur', 'browser', 'profileDir'];
+  const keys = ['capture', 'format', 'quality', 'crf', 'preset', 'tune', 'warmup', 'optimize', 'motionBlur', 'browser', 'profileDir', 'filters', 'videoConfig', 'captionConfig'];
   const diff = {};
   for (const k of keys) if (String(o[k]) !== String(d[k])) diff[k] = o[k];
   if (diff.format === 'jpeg' && typeof warn === 'function') {
@@ -353,10 +383,14 @@ function launchFfmpeg(outFile, opts) {
   // 丢掉（PNG 解码出来的 RGB 没有 alpha，rgba 若带着 alpha 进 scale，矩阵分支
   // 与色度下采样的处理会有微差——实测单帧 PSNR 42dB / 边缘最大差 56）。
   // format=rgb24 把 alpha 剥离，之后 scale/format 与 PNG 路径逐字一致。
+  const filterGraph = opts.filters?.length ? ffmpegFilterGraph(opts.filters, { duration: opts.duration }) : '';
   const filters = [
+    ...(filterGraph ? [filterGraph] : []),
     ...(raw ? ['format=rgb24'] : []),
     'scale=in_range=pc:out_range=tv:out_color_matrix=bt709',
     'format=yuv420p',
+    // S5a/G6-2：子帧时间加权在首次编码前完成，避免先有损编码再 tmix 的双代损失。
+    ...(opts.motionBlur ? [`tmix=frames=${String(opts.motionBlur).trim().split(/\s+/).length}:weights='${String(opts.motionBlur).trim()}'`, `fps=${opts.outputFps || opts.fps}`] : []),
   ].join(',');
   const codec = [
     '-c:v', 'libx264', '-preset', opts.preset, '-crf', String(opts.crf),
@@ -371,7 +405,7 @@ function launchFfmpeg(outFile, opts) {
     '-video_track_timescale', '90000',
     '-movflags', '+faststart', outFile,
   ];
-  const p = spawn(opts.ffmpeg, ['-y', '-hide_banner', '-loglevel', 'error', ...input, ...codec], { windowsHide: true });
+  const p = spawn(opts.ffmpeg, ['-y', '-hide_banner', '-loglevel', 'error', ...input, ...codec], { windowsHide: true, cwd: opts.root });
   let err = '';
   p.stderr.on('data', (d) => (err += d));
   const done = new Promise((res, rej) => {
@@ -397,48 +431,41 @@ function writeAsync(stream, buf) {
 
 // ---------- URL ----------
 
-// R3-审计（RT-07 P2-3）：allowRemotePages opt-in 后的残余 SSRF——回环/私网/
-// 链路本地段与云元数据地址一律硬拦，导航前失败。
-// S8/G5 移交修复：旧版用裸正则匹配 IP 字符串，`[::ffff:127.0.0.1]` 被 Node 归一化为
-// `[::ffff:7f00:1]`（十六进制映射）后绕过 `127\.` 前缀判据；且 `[::ffff:a9fe:a9fe]`
-// （169.254 元数据）同样逃逸。改为先解包 IPv4-mapped IPv6（点分/十六进制两式）再判段，
-// 并把十进制/十六进制打包 IPv4（http://2130706433/ = 127.0.0.1）也还原成点分再判。
-const PRIVATE_HOST_RE = /^(?:127\.|10\.|192\.168\.|169\.254\.|0\.|172\.(?:1[6-9]|2\d|3[01])\.)/i;
-
-function ipv4FromPackedInt(s) {
-  // 十进制或 0x 十六进制的单段 IPv4（http://2130706433/、http://0x7f000001/）。
-  if (!/^(?:0x[0-9a-f]+|\d+)$/i.test(s)) return null;
-  const n = /^0x/i.test(s) ? parseInt(s, 16) : parseInt(s, 10);
-  if (!Number.isFinite(n) || n < 0 || n > 0xffffffff) return null;
-  return [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255].join('.');
-}
-
-export function isPrivateHost(url) {
-  let host = '';
-  try { host = new URL(url).hostname; } catch { return false; }
-  if (!host) return false;
-  host = host.toLowerCase();
-  if (/^localhost(?:$|\.)/.test(host)) return true;
-  if (host.startsWith('[') && host.endsWith(']')) {
-    const inner = host.slice(1, -1).split('%')[0];
-    if (inner === '::1' || inner === '::') return true;               // v6 loopback / unspecified
-    if (/^f[cd][0-9a-f]{2}:/.test(inner) || /^f[cd]/.test(inner)) return true; // ULA fc00::/7
-    // IPv4-mapped：::ffff:a.b.c.d 或 ::ffff:HHHH:HHHH。解出 v4 再走点分判段。
-    const m = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(inner)
-      || /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(inner);
-    if (m) {
-      if (m.length === 2) return isPrivateHost(`http://${m[1]}/`);
-      const hi = parseInt(m[1], 16), lo = parseInt(m[2], 16);
-      return isPrivateHost(`http://${(hi >> 8) & 255}.${hi & 255}.${(lo >> 8) & 255}.${lo & 255}/`);
+/**
+ * Validate a remote navigation before any browser sees it. Hostnames are
+ * resolved once, every answer must be public, and the caller pins the selected
+ * address with Chrome host-resolver-rules. A shared browser endpoint cannot add
+ * launch flags, so hostname-based remote pages fail closed there; public IP
+ * literals remain usable because they have no DNS rebinding window.
+ */
+export async function preflightRemotePage(url, {
+  allowRemotePages = false,
+  canPinHostname = true,
+  lookup = undefined,
+} = {}) {
+  if (!allowRemotePages) {
+    throw new RenderSsrfError('remote navigation is disabled; pass --allow-remote-pages to opt in');
+  }
+  let parsed;
+  try { parsed = new URL(url); }
+  catch { throw new RenderSsrfError(`invalid remote URL: ${url}`); }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new RenderSsrfError(`remote scheme ${parsed.protocol} is not allowed: ${url}`);
+  }
+  if (isPrivateHost(parsed.href)) {
+    throw new RenderSsrfError(`remote page points at a private, loopback, or link-local address: ${url}`);
+  }
+  const hostname = parsed.hostname.replace(/^\[|\]$/g, '');
+  const addresses = await resolvePublicAddresses(hostname, lookup);
+  const hostnameNeedsPin = !/^\d+\.\d+\.\d+\.\d+$/.test(hostname) && !hostname.includes(':');
+  let hostResolverRules = null;
+  if (hostnameNeedsPin) {
+    if (!canPinHostname) {
+      throw new RenderSsrfError(`DNS rebinding protection is unavailable for shared browser endpoint; remote hostname blocked: ${hostname}`);
     }
-    return false;
+    hostResolverRules = buildHostResolverRules(hostname, addresses);
   }
-  // 打包整数 IPv4（非点分）先还原，避免 http://2130706433/ 绕过前缀判据。
-  if (!host.includes('.')) {
-    const packed = ipv4FromPackedInt(host);
-    if (packed) return isPrivateHost(`http://${packed}/`);
-  }
-  return PRIVATE_HOST_RE.test(host);
+  return { url: parsed.href, hostname, addresses, hostResolverRules, remotePage: true, allowRemotePages: true };
 }
 
 export function withSegmentParams(page, port, t) {
@@ -456,33 +483,109 @@ export function withSegmentParams(page, port, t) {
   return u.toString();
 }
 
-function buildPageUrl(page, port, t) {
-  let pageUrl = /^https?:\/\//i.test(String(page)) ? page : withSegmentParams(page, port, t);
-  if (/^https?:\/\//i.test(String(page))) {
-    if (isPrivateHost(pageUrl)) {
-      throw new Error(`remote page blocked: ${page} points at a loopback/private range (SSRF guard)`);
+/** Resolve a page argument to the exact URL the adapter may navigate. */
+export async function resolvePageUrl(page, port, t, opts = {}) {
+  const raw = String(page);
+  const localOrigin = `http://127.0.0.1:${port}`;
+  const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(raw)?.[1]?.toLowerCase();
+  if (scheme && scheme !== 'http' && scheme !== 'https') {
+    throw new RenderSsrfError(`page scheme ${scheme}: is not allowed: ${raw}`);
+  }
+  let resolved;
+  if (scheme === 'http' || scheme === 'https') {
+    let parsed;
+    try { parsed = new URL(raw); }
+    catch { throw new RenderSsrfError(`invalid page URL: ${raw}`); }
+    if (parsed.origin === localOrigin) {
+      resolved = { url: parsed.href, hostname: parsed.hostname, addresses: [], hostResolverRules: null, remotePage: false };
+    } else {
+      resolved = await preflightRemotePage(parsed.href, {
+        allowRemotePages: opts.allowRemotePages === true,
+        canPinHostname: !opts.endpoint,
+        lookup: opts.lookup,
+      });
     }
+  } else {
+    resolved = {
+      url: withSegmentParams(raw, port, t),
+      hostname: '127.0.0.1',
+      addresses: ['127.0.0.1'],
+      hostResolverRules: null,
+      remotePage: false,
+    };
   }
   if (t.vars) {
-    const u = new URL(pageUrl);
-    u.searchParams.set('vars', Buffer.from(JSON.stringify(t.vars)).toString('base64url'));
-    pageUrl = u.toString();
+    const withVars = new URL(resolved.url);
+    withVars.searchParams.set('vars', Buffer.from(JSON.stringify(t.vars)).toString('base64url'));
+    resolved.url = withVars.toString();
   }
-  return pageUrl;
+  return { ...resolved, localOrigin };
 }
+
+export async function buildPageUrl(page, port, t, opts = {}) {
+  return (await resolvePageUrl(page, port, t, opts)).url;
+}
+
 
 // ---------- page adapters ----------
 
-async function openPlaywright(opts) {
+async function awaitWithSsrfGuard(promise, policy) {
+  const blocked = policy.waitForError().then((error) => { throw error; });
+  try {
+    const value = await Promise.race([promise, blocked]);
+    policy.throwIfBlocked();
+    return value;
+  } finally {
+    // The losing promise remains pending without a timer or socket when the
+    // guard wins; Promise.race keeps only the eventual rejection observed here.
+    blocked.catch(() => {});
+  }
+}
+
+async function navigationPolicyFor(url, opts, preflight = null) {
+  let initial;
+  try { initial = new URL(url); }
+  catch { throw new RenderSsrfError(`invalid navigation URL: ${url}`); }
+  if (opts.localOrigin && initial.origin === opts.localOrigin) {
+    return { url: initial.href, remotePage: false, hostResolverRules: null };
+  }
+  if (opts.allowRemotePages !== true && preflight?.allowRemotePages !== true) {
+    throw new RenderSsrfError('remote navigation is disabled; pass --allow-remote-pages to opt in');
+  }
+  if (preflight) {
+    if (preflight.url !== initial.href || preflight.remotePage !== true) {
+      throw new RenderSsrfError(`navigation preflight does not match URL: ${url}`);
+    }
+    if (preflight.hostResolverRules && preflight.hostResolverRules !== opts.hostResolverRules) {
+      throw new RenderSsrfError('browser was not launched with the validated DNS pinning rules');
+    }
+    return preflight;
+  }
+  const resolved = await preflightRemotePage(initial.href, {
+    allowRemotePages: opts.allowRemotePages === true,
+    canPinHostname: !opts.endpoint,
+    lookup: opts.lookup,
+  });
+  if (resolved.hostResolverRules && resolved.hostResolverRules !== opts.hostResolverRules) {
+    throw new RenderSsrfError('browser was not launched with the validated DNS pinning rules');
+  }
+  return resolved;
+}
+
+export async function openPlaywright(opts, { loadChromium } = {}) {
   let chromium;
-  try { chromium = (await import('playwright')).chromium; }
-  catch { chromium = (await import('playwright-core')).chromium; }
+  if (loadChromium) chromium = await loadChromium();
+  else {
+    try { chromium = (await import('playwright')).chromium; }
+    catch { chromium = (await import('playwright-core')).chromium; }
+  }
 
   const launchArgs = [
     '--use-angle=swiftshader', '--enable-webgl', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader',
     '--disable-gpu-sandbox', '--hide-scrollbars', '--mute-audio', '--no-first-run', '--disable-extensions',
     '--run-all-compositor-stages-before-draw', '--disable-frame-rate-limit', '--force-color-profile=srgb',
     '--disable-lcd-text', '--font-render-hinting=none',
+    ...hostResolverLaunchArgs(opts.hostResolverRules),
   ];
   if (process.platform !== 'win32') {
     launchArgs.push('--disable-dev-shm-usage');
@@ -498,18 +601,57 @@ async function openPlaywright(opts) {
   const context = await browser.newContext({ viewport: { width: opts.width, height: opts.height }, deviceScaleFactor: 1 });
   return {
     kind: 'playwright',
-    async newPage({ url, initScript, width = opts.width, height = opts.height }) {
+    async newPage({ url, initScript, width = opts.width, height = opts.height, localOrigin = opts.localOrigin || null, preflight = null }) {
+      const navigation = await navigationPolicyFor(url, { ...opts, localOrigin }, preflight);
       const page = await context.newPage();
       const errors = [];
+      const policy = createRequestGuard({ initialUrl: url, localOrigin, remotePage: navigation.remotePage });
+      let cleanup = async () => {};
       page.on('pageerror', (e) => errors.push(String(e)));
       page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
       try {
         await page.setViewportSize({ width, height });
         if (initScript) await page.addInitScript({ content: initScript });
+        const cdp = await context.newCDPSession(page);
+        // Playwright routing does not see every non-network scheme (notably
+        // data:). Block them at Chromium's network layer as defense in depth.
+        const requestUrls = new Map();
+        cdp.on?.('Network.requestWillBeSent', (params) => requestUrls.set(params.requestId, params.request?.url));
+        cdp.on?.('Network.loadingFailed', (params) => {
+          const failedUrl = requestUrls.get(params.requestId);
+          if (params.blockedReason && failedUrl && /^(?:data|file|javascript):/i.test(failedUrl)) {
+            policy.inspect({ url: failedUrl, resourceType: params.type });
+          }
+          requestUrls.delete(params.requestId);
+        });
+        await cdp.send('Network.enable').catch(() => {});
+        await cdp.send('Network.setBlockedURLs', { urls: ['data:*', 'file:*', 'javascript:*'] }).catch(() => {});
+        const routeHandler = (route) => {
+          const request = route.request();
+          const result = policy.inspect({
+            url: request.url(),
+            resourceType: request.resourceType(),
+            isNavigationRequest: request.isNavigationRequest(),
+          });
+          return result.allow ? route.continue() : route.abort('blockedbyclient');
+        };
+        await page.route('**/*', routeHandler);
+        cleanup = async () => { await page.unroute?.('**/*', routeHandler)?.catch(() => {}); };
         await page.goto(url, { waitUntil: 'domcontentloaded', timeout: opts.timeout });
-        await page.waitForFunction('window.__ready === true || window.__bootError', null, { timeout: opts.timeout });
+        policy.throwIfBlocked();
+        await awaitWithSsrfGuard(
+          page.waitForFunction('window.__ready === true || window.__bootError', null, { timeout: opts.timeout }),
+          policy,
+        );
         const bootError = await page.evaluate(() => window.__bootError || null);
-        if (bootError) throw new Error('page boot error: ' + bootError);
+        policy.throwIfBlocked();
+        if (bootError) throw new Error(`page boot error: ${bootError}`);
+        if (await page.evaluate(() => Boolean(window.__cvsCaptionConfig))) {
+          await awaitWithSsrfGuard(
+            page.waitForFunction('window.__cvsCaptionReady === true', null, { timeout: opts.timeout }),
+            policy,
+          );
+        }
         await page.evaluate(() => document.fonts.ready);
         // v4.9.1 CJK 子集竞态（test-recipes 实测暴露：kinetic/datarace/inkwash 静帧
         // 两次不一致，59~数千 px）：unicode-range 子集在**首绘用到字形时**才入队，
@@ -517,11 +659,23 @@ async function openPlaywright(opts) {
         // 等一轮 fonts.ready + status 收敛，否则冷启动 A/B 两跑分别拍到"字体半路
         // 到场"与"全到场"两种光栅 → 破坏帧=f(t)。
         await page.evaluate(async () => { window.renderFrame && window.renderFrame(0); await document.fonts.ready; });
-        await page.waitForFunction('document.fonts.status !== "loading"', null, { timeout: 12000 }).catch(() => {});
+        try {
+          await awaitWithSsrfGuard(
+            page.waitForFunction('document.fonts.status !== "loading"', null, { timeout: 12000 }),
+            policy,
+          );
+        } catch (error) {
+          policy.throwIfBlocked();
+          // Font settling remains best effort; only SSRF failures are fatal.
+        }
         await page.evaluate(() => document.fonts.ready);
+        policy.throwIfBlocked();
 
-        const cdp = await context.newCDPSession(page);
-        const ev = (fn, arg) => page.evaluate(fn, arg);
+        const ev = async (fn, arg) => {
+          const value = await page.evaluate(fn, arg);
+          policy.throwIfBlocked();
+          return value;
+        };
         const shot = async () => {
           const r = await cdp.send('Page.captureScreenshot', {
             format: cdpShotFormat(opts), ...(cdpShotFormat(opts) === 'jpeg' ? { quality: opts.quality } : {}),
@@ -532,9 +686,16 @@ async function openPlaywright(opts) {
           return Buffer.from(r.data, 'base64');
         };
         const duration = await page.evaluate(() => window.DURATION ?? null);
-        return { kind: 'playwright', ev, shot, errors, duration, close: () => page.close() };
+        return {
+          kind: 'playwright', ev, shot, errors, duration,
+          get ssrfError() { return policy.error; },
+          throwIfSsrf: () => policy.throwIfBlocked(),
+          close: async () => { await cleanup(); await page.close(); },
+        };
       } catch (e) {
+        await cleanup();
         await page.close().catch(() => {});
+        if (policy.error) throw policy.error;
         throw e;
       }
     },
@@ -558,7 +719,12 @@ function attachCreatePage(b, opts) {
   };
 }
 
-async function openCdp(opts) {
+export async function openCdp(opts, {
+  launch = launchCdp,
+  connect: connectCdp = connect,
+  evaluate: evaluateFn = cdpEvaluate,
+  waitFor: waitForFn = cdpWaitFor,
+} = {}) {
   // R16-W：opts.endpoint（ws://127.0.0.1:port/devtools/browser/…）连入已启动的浏览器，
   // 与调用方（如 frames 工作台的 live iframe）共享同一个 GPU/SwiftShader 进程——
   // 同参数同进程渲染必然逐像素一致，这是「预览帧 == 成片帧」的位级硬证据。
@@ -566,10 +732,10 @@ async function openCdp(opts) {
   if (opts.endpoint) {
     // R16-W：连入已启动的浏览器（不拥有）。句柄伪装成 launch() 的形状——内部适配器
     // 通过 b.client / b.createPage 与之交互；__owns=false 让 close() 不杀共享进程。
-    const c = await connect(opts.endpoint, opts.launchTimeout);
+    const c = await connectCdp(opts.endpoint, opts.launchTimeout);
     b = { client: c, createPage: attachCreatePage(c, opts), __owns: false, close: async () => {} };
   } else {
-    b = await launchCdp({
+    b = await launch({
       executablePath: opts.browser || undefined,
       width: opts.width,
       height: opts.height,
@@ -577,20 +743,24 @@ async function openCdp(opts) {
       timeout: opts.launchTimeout,
       profileDir: opts.profileDir,
       removeProfile: opts.removeProfile,
+      extraArgs: hostResolverLaunchArgs(opts.hostResolverRules),
     });
   }
   return {
     kind: 'cdp',
-    async newPage({ url, initScript, width = opts.width, height = opts.height }) {
+    async newPage({ url, initScript, width = opts.width, height = opts.height, localOrigin = opts.localOrigin || null, preflight = null }) {
+      const navigation = await navigationPolicyFor(url, { ...opts, localOrigin }, preflight);
       const p = await b.createPage({ width, height });
       const errors = [];
+      const policy = createRequestGuard({ initialUrl: url, localOrigin, remotePage: navigation.remotePage });
+      let cleanupGuard = async () => {};
       const offs = [
         b.client.on('Runtime.exceptionThrown', (params, sid) => {
           if (sid !== p.sessionId) return;
           errors.push(params?.exceptionDetails?.exception?.description || params?.exceptionDetails?.text || 'page exception');
           // 模块加载失败（404 依赖）时模块体不执行，__ready/__bootError 都不会置位。
           // 立一个旗标让 ready 等待提前退出，而不是烧满 timeout。
-          cdpEvaluate(b.client, p.sessionId, () => { if (!window.__ready) window.__pageException = true; }).catch(() => {});
+          evaluateFn(b.client, p.sessionId, () => { if (!window.__ready) window.__pageException = true; }).catch(() => {});
         }),
         b.client.on('Runtime.consoleAPICalled', (params, sid) => {
           if (sid !== p.sessionId) return;
@@ -601,26 +771,51 @@ async function openCdp(opts) {
         if (initScript) {
           await b.client.send('Page.addScriptToEvaluateOnNewDocument', { source: initScript }, p.sessionId);
         }
-        await b.client.send('Page.navigate', { url }, p.sessionId);
-        await cdpWaitFor(b.client, p.sessionId, 'document.readyState === "complete" || document.readyState === "interactive"', { timeout: opts.timeout, label: 'document load', warn: opts.warn });
-        await cdpWaitFor(b.client, p.sessionId, 'window.__ready === true || !!window.__bootError || !!window.__pageException', { timeout: opts.timeout, label: 'window.__ready', warn: opts.warn });
-        const bootError = await cdpEvaluate(b.client, p.sessionId, () => window.__bootError || null);
+        cleanupGuard = await installCdpRequestGuard(b.client, p.sessionId, policy);
+        await b.client.send('Page.navigate', { url }, p.sessionId, opts.timeout || 120000);
+        policy.throwIfBlocked();
+        await waitForFn(b.client, p.sessionId, 'document.readyState === "complete" || document.readyState === "interactive"', {
+          timeout: opts.timeout, label: 'document load', warn: opts.warn, shouldAbort: () => policy.error,
+        });
+        await waitForFn(b.client, p.sessionId, 'window.__ready === true || !!window.__bootError || !!window.__pageException', {
+          timeout: opts.timeout, label: 'window.__ready', warn: opts.warn, shouldAbort: () => policy.error,
+        });
+        policy.throwIfBlocked();
+        const bootError = await evaluateFn(b.client, p.sessionId, () => window.__bootError || null);
+        policy.throwIfBlocked();
         if (bootError) throw new Error('page boot error: ' + bootError);
-        const isReady = await cdpEvaluate(b.client, p.sessionId, () => window.__ready === true);
+        if (await evaluateFn(b.client, p.sessionId, () => Boolean(window.__cvsCaptionConfig))) {
+          await waitForFn(b.client, p.sessionId, 'window.__cvsCaptionReady === true', {
+            timeout: opts.timeout, label: 'caption runtime', warn: opts.warn, shouldAbort: () => policy.error,
+          });
+        }
+        const isReady = await evaluateFn(b.client, p.sessionId, () => window.__ready === true);
         if (!isReady && errors.length) throw new Error('page boot error: ' + errors[0]);
-        await cdpEvaluate(b.client, p.sessionId, () => document.fonts.ready);
+        await evaluateFn(b.client, p.sessionId, () => document.fonts.ready);
         // v4.9.1 CJK unicode-range 子集首绘后才入队——boot 的 loadFonts(sample) 只覆盖
         // 样例子集。首绘后必须再等一轮 fonts.ready + status 收敛，否则冷启动两跑分别
         // 拍到"字体半路到场/全到场"两种光栅，破坏帧=f(t)（test-recipes 实测暴露）。
-        await cdpEvaluate(b.client, p.sessionId, async () => { window.renderFrame && window.renderFrame(0); await document.fonts.ready; return true; });
-        await cdpWaitFor(b.client, p.sessionId, 'document.fonts.status !== "loading"', { timeout: 12000, label: 'fonts settled', warn: opts.warn }).catch(() => {});
-        await cdpEvaluate(b.client, p.sessionId, () => document.fonts.ready);
+        await evaluateFn(b.client, p.sessionId, async () => { window.renderFrame && window.renderFrame(0); await document.fonts.ready; return true; });
+        try {
+          await waitForFn(b.client, p.sessionId, 'document.fonts.status !== "loading"', {
+            timeout: 12000, label: 'fonts settled', warn: opts.warn, shouldAbort: () => policy.error,
+          });
+        } catch (error) {
+          policy.throwIfBlocked();
+          // Font settling remains best effort; only SSRF failures are fatal.
+        }
+        await evaluateFn(b.client, p.sessionId, () => document.fonts.ready);
+        policy.throwIfBlocked();
 
         // S8/G2 同族补漏：per-frame 取帧 evaluate（raw: renderFrame+getImageData+
         // 8.3MB base64 POST；canvas: toDataURL）此前吃 cdp.mjs 的 30s 旧默认——
         // 重段首帧冷启动 + farm 并发下会在 frame 0 撞 `CDP timeout: Runtime.evaluate`
         // （mini-41s e2e 实测 99-ending 三连败）。与截图同口径：给页面预算。
-        const ev = (fn, arg) => cdpEvaluate(b.client, p.sessionId, fn, arg, opts.timeout || 120000);
+        const ev = async (fn, arg) => {
+          const value = await evaluateFn(b.client, p.sessionId, fn, arg, opts.timeout || 120000);
+          policy.throwIfBlocked();
+          return value;
+        };
         const shot = async () => {
           const r = await b.client.send('Page.captureScreenshot', {
             format: cdpShotFormat(opts), ...(cdpShotFormat(opts) === 'jpeg' ? { quality: opts.quality } : {}),
@@ -630,11 +825,18 @@ async function openCdp(opts) {
           }, p.sessionId, opts.timeout || 120000);
           return Buffer.from(r.data, 'base64');
         };
-        const duration = await cdpEvaluate(b.client, p.sessionId, () => window.DURATION ?? null);
-        return { kind: 'cdp', ev, shot, errors, duration, close: async () => { for (const off of offs) off(); await p.close(); } };
+        const duration = await evaluateFn(b.client, p.sessionId, () => window.DURATION ?? null);
+        return {
+          kind: 'cdp', ev, shot, errors, duration,
+          get ssrfError() { return policy.error; },
+          throwIfSsrf: () => policy.throwIfBlocked(),
+          close: async () => { await cleanupGuard(); for (const off of offs) off(); await p.close(); },
+        };
       } catch (e) {
+        await cleanupGuard();
         for (const off of offs) off();
         await p.close().catch(() => {});
+        if (policy.error) throw policy.error;
         throw e;
       }
     },
@@ -719,6 +921,7 @@ async function resolveCaptureMode(page, opts) {
 }
 
 async function grab(page, t, mode, opts) {
+  page.throwIfSsrf?.();
   if (mode === 'raw') {
     // 页面里 renderFrame → getImageData（纯拷贝，无编码）→ fetch POST 原始 RGBA。
     // fetch 的 await 保证字节已全部落到 frameSink.last，Node 侧顺序取走即可。
@@ -726,16 +929,23 @@ async function grab(page, t, mode, opts) {
     // 每次都新建连接，坏掉的复用连接不会传染下一帧。
     await page.ev(async (tt) => {
       window.renderFrame(tt);
+      if (window.__cvsDrawVideo) await window.__cvsDrawVideo(tt);
+      if (window.__cvsDrawCaptions) window.__cvsDrawCaptions(tt);
       const c = document.querySelector('canvas');
+      const stack = window.__cvsApplyCanvasFilters === false ? [] : (window.__cvsFilterStack || []);
+      if (stack.length) {
+        const { applyFilterStack } = await import('/lib/filters/index.mjs');
+        applyFilterStack(c.getContext('2d'), stack, { width: c.width, height: c.height, time: tt });
+      }
       const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
       let lastErr = null;
         for (let attempt = 0; attempt < 5; attempt++) {
           try {
-            // R3-审计（RT-05 F3）：退避改指数（25→50→100→200ms），并给每次 POST
-            // 加 3s 上限——以前线性且靠 socket 关闭触发 reject，慢挂最坏拖满 125ms×5。
+            // R3-审计（RT-05 F3）：退避改指数（25→50→100→200ms）。本地 8MB POST
+            // 在 4 路 SwiftShader 并发下可能超过 3s，给 10s 上限避免慢帧被误杀。
             const r = await fetch('/__frame', {
               method: 'POST', body: d, cache: 'no-store',
-              ...((typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? { signal: AbortSignal.timeout(3000) } : {}),
+              ...((typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? { signal: AbortSignal.timeout(10000) } : {}),
             });
             if (r.ok) return attempt;
             lastErr = 'HTTP ' + r.status;
@@ -750,22 +960,42 @@ async function grab(page, t, mode, opts) {
     if (!buf || !buf.length) throw new Error('raw frame missing from frame sink');
     const want = opts.width * opts.height * 4;
     if (buf.length !== want) throw new Error(`raw frame size ${buf.length} != ${want} (${opts.width}x${opts.height} RGBA)`);
+    page.throwIfSsrf?.();
     return buf;
   }
   if (mode === 'canvas') {
-    const dataUrl = await page.ev(({ tt, fmt, q }) => {
+    const dataUrl = await page.ev(async ({ tt, fmt, q }) => {
       window.renderFrame(tt);
+      if (window.__cvsDrawVideo) await window.__cvsDrawVideo(tt);
+      if (window.__cvsDrawCaptions) window.__cvsDrawCaptions(tt);
       const c = document.querySelector('canvas');
+      const stack = window.__cvsApplyCanvasFilters === false ? [] : (window.__cvsFilterStack || []);
+      if (stack.length) {
+        const { applyFilterStack } = await import('/lib/filters/index.mjs');
+        applyFilterStack(c.getContext('2d'), stack, { width: c.width, height: c.height, time: tt });
+      }
       return c.toDataURL(fmt === 'png' ? 'image/png' : 'image/jpeg', q);
     }, { tt: t, fmt: opts.format, q: opts.quality });
     const comma = String(dataUrl).indexOf(',');
     if (comma < 0) throw new Error('canvas.toDataURL returned no data');
     const buf = Buffer.from(String(dataUrl).slice(comma + 1), 'base64');
     if (buf.length < 800) throw new Error(`canvas frame suspiciously small (${buf.length} bytes)`);
+    page.throwIfSsrf?.();
     return buf;
   }
-  await page.ev((tt) => window.renderFrame(tt), t);
+  await page.ev(async (tt) => {
+    window.renderFrame(tt);
+    if (window.__cvsDrawVideo) await window.__cvsDrawVideo(tt);
+  }, t);
+  if (opts.filters.length && opts.canvasFilters !== false) {
+    await page.ev(async (tt) => {
+      const c = document.querySelector('canvas');
+      const { applyFilterStack } = await import('/lib/filters/index.mjs');
+      applyFilterStack(c.getContext('2d'), window.__cvsFilterStack || [], { width: c.width, height: c.height, time: tt });
+    }, t);
+  }
   const buf = await page.shot();
+  page.throwIfSsrf?.();
   if (buf.length < 800) throw new Error(`CDP frame suspiciously small (${buf.length} bytes)`);
   return buf;
 }
@@ -786,6 +1016,7 @@ export async function withRenderer(rawOptions, fn) {
   const port = server.address().port;
   let browser = null;
   let restarts = 0;
+  let activeHostResolverRules = opts.hostResolverRules || null;
   const baseProfileDir = opts.profileDir;
 
   const pageOptions = (pageOpts = {}) => {
@@ -793,6 +1024,16 @@ export async function withRenderer(rawOptions, fn) {
     // normalizeOptions would re-read --vars; page-level vars win when given.
     merged.vars = pageOpts.vars !== undefined ? loadVars(pageOpts.vars, opts.root) : opts.vars;
     return merged;
+  };
+
+  const ensureBrowser = async (hostResolverRules = null) => {
+    if (browser && (!hostResolverRules || hostResolverRules === activeHostResolverRules)) return browser;
+    if (browser) await browser.close().catch(() => {});
+    const next = { ...opts, hostResolverRules: hostResolverRules || activeHostResolverRules };
+    browser = await openBrowser(next);
+    activeHostResolverRules = next.hostResolverRules || null;
+    opts.log(`[browser] ${browser.kind}`);
+    return browser;
   };
 
   const ctx = {
@@ -807,12 +1048,73 @@ export async function withRenderer(rawOptions, fn) {
       const o = pageOptions(pageOpts);
       const page = o.page || opts.page;
       if (!page) throw new Error('--page is required');
-      const url = buildPageUrl(page, port, { t0: o.t0, speed: o.speed, duration: o.duration, vars: o.vars, keepPageParams: o.keepPageParams });
-      const initScript = o.vars ? `window.__vars = ${JSON.stringify(o.vars)};` : '';
+      let video = null;
+      if (o.videoAsset) {
+        const prep = await prepareVideoFrames({
+          file: path.resolve(o.root, o.videoAsset), root: o.root,
+          fps: o.fps, width: o.width, height: o.height,
+        });
+        const rel = path.relative(o.root, prep.dir).replace(/\\/g, '/').replace(/^\/+/, '');
+        video = { base: `/${rel}`, frames: prep.frames, fps: prep.fps, config: o.videoConfig || {} };
+        o.log(`[video] ${o.videoAsset} -> ${prep.frames} frames${prep.cached ? ' (cached)' : ''}`);
+      }
+      const resolved = await resolvePageUrl(page, port, {
+        t0: o.t0, speed: o.speed, duration: o.duration, vars: o.vars, keepPageParams: o.keepPageParams,
+      }, { ...o, localOrigin: `http://127.0.0.1:${port}` });
+      const url = resolved.url;
+      const initScript = [
+        o.vars ? `window.__vars = ${JSON.stringify(o.vars)};` : '',
+        `window.__cvsFilterStack = ${JSON.stringify(o.filters || [])};`,
+        `window.__cvsApplyCanvasFilters = ${o.canvasFilters !== false ? 'true' : 'false'};`,
+        o.captionConfig?.enabled ? `
+          window.__cvsCaptionConfig = ${JSON.stringify(o.captionConfig)};
+          window.__cvsCaptionReady = import('/templates/subtitle-layer.js').then(({ drawSubtitleLayer }) => {
+            window.__cvsDrawCaptions = (t) => {
+              const cfg = window.__cvsCaptionConfig;
+              const canvas = document.querySelector('canvas');
+              if (!cfg?.enabled || !canvas) return;
+              drawSubtitleLayer(canvas.getContext('2d'), cfg.cues || [], Number(t) + Number(cfg.offset || 0), { ...(cfg.options || {}), enabled: true });
+            };
+          }).catch(() => {});
+        ` : '',
+        o.videoConfig ? `window.__cvsVideoConfig = ${JSON.stringify(o.videoConfig)};` : '',
+        video ? `window.__cvsVideo = ${JSON.stringify(video)};` : '',
+        video ? `
+          window.__cvsVideoImages = new Map();
+          window.__cvsDrawVideo = async (t) => {
+            const v = window.__cvsVideo;
+            if (!v) return;
+            const c = document.querySelector('canvas');
+            if (!c) return;
+            const cfg = v.config || {};
+            const idx = Math.max(1, Math.min(v.frames, Math.floor(((Number(cfg.start) || 0) + t * (Number(cfg.speed) || 1)) * v.fps) + 1));
+            let img = window.__cvsVideoImages.get(idx);
+            if (!img) {
+              img = new Image();
+              img.src = v.base + '/frame-' + String(idx).padStart(6, '0') + '.jpg';
+              await img.decode();
+              window.__cvsVideoImages.set(idx, img);
+            }
+            const ctx = c.getContext('2d');
+            const fit = cfg.fit || 'cover';
+            const scale = fit === 'stretch' ? Math.max(c.width / img.width, c.height / img.height)
+              : fit === 'contain' ? Math.min(c.width / img.width, c.height / img.height)
+              : Math.max(c.width / img.width, c.height / img.height);
+            const w = img.width * scale, h = img.height * scale;
+            ctx.save();
+            ctx.globalAlpha = Number.isFinite(Number(cfg.opacity)) ? Number(cfg.opacity) : 1;
+            ctx.globalCompositeOperation = cfg.blend || 'normal';
+            ctx.drawImage(img, (c.width - w) / 2, (c.height - h) / 2, w, h);
+            ctx.restore();
+          };
+        ` : '',
+      ].join('\n');
       const log = typeof pageOpts.log === 'function' ? pageOpts.log : opts.log;
       log(`[page] ${url}`);
-      if (!browser) throw new Error('renderer is not running');
-      const p = await browser.newPage({ url, initScript, width: o.width, height: o.height });
+      await ensureBrowser(resolved.hostResolverRules);
+      const p = await browser.newPage({
+        url, initScript, width: o.width, height: o.height, localOrigin: resolved.localOrigin, preflight: resolved,
+      });
       p.url = url;
       p.log = log;
       p.frameSink = server.frameSink; // raw 捕获：页面 POST 的原始帧从这里取
@@ -835,7 +1137,9 @@ export async function withRenderer(rawOptions, fn) {
       // 半写的 Local State 留在旧目录里；复用它等于把「能不能恢复」押在上一次死得
       // 够干净上。profile 只是浏览器状态，帧缓存是 .cache，换目录不损失任何复用。
       restarts += 1;
-      const next = baseProfileDir ? { ...opts, profileDir: `${baseProfileDir}-r${restarts}` } : opts;
+      const next = baseProfileDir
+        ? { ...opts, profileDir: `${baseProfileDir}-r${restarts}`, hostResolverRules: activeHostResolverRules }
+        : { ...opts, hostResolverRules: activeHostResolverRules };
       browser = await openBrowser(next);
       opts.log(`[browser] ${browser.kind}${restarts > 1 ? ` (restart ${restarts})` : ''}`);
       return browser.kind;
@@ -843,8 +1147,6 @@ export async function withRenderer(rawOptions, fn) {
   };
 
   try {
-    browser = await openBrowser(opts);
-    opts.log(`[browser] ${browser.kind}`);
     return await fn(ctx);
   } finally {
     if (browser) await browser.close().catch(() => {});
@@ -859,6 +1161,7 @@ async function preparePage(ctx, opts, pageOpts) {
   const page = await ctx.openPage(pageOpts);
   try {
     const mode = await resolveCaptureMode(page, opts);
+    page.throwIfSsrf?.();
     page.log(`[capture] ${mode}`);
     page.mode = mode;
     return page;
@@ -901,9 +1204,15 @@ async function renderVideo(ctx, opts, rawPageOpts = {}) {
       opts.format = 'png';
       page.log('[capture] raw unavailable; falling back to png (still deterministic)');
     }
-    // S5a 运动模糊：以 fps*N 渲染 N 倍子帧（页面纯 f(t)，子帧合法），编码后
-    // tmix=frames=N:weights=w + fps 回原帧率——每输出帧 = 一小段快门窗口内的
-    // 加权和。全程单线程 bitexact，确定性不破（tmix 为逐像素算术）。
+    // Final video applies the stack in FFmpeg (including exact LUT); avoid double
+    // filtering in the browser. Still/preview paths keep Canvas filtering.
+    if (opts.filters.length) {
+      opts.canvasFilters = false;
+      await page.ev(() => { window.__cvsApplyCanvasFilters = false; });
+    }
+    // S5a 运动模糊：以 fps*N 渲染 N 倍子帧（页面纯 f(t)，子帧合法），在首次
+    // FFmpeg 编码前用 tmix+fps 加权回原帧率——每输出帧 = 一小段快门窗口内的
+    // 加权和。单次编码避免中间片的有损代际；关闭档逐字节兼容既往。
     const blurW = String(opts.motionBlur || '').trim();
     const samples = blurW ? blurW.split(/\s+/).filter(Boolean).length : 1;
     if (blurW && samples < 2) throw new Error(`[E_BLUR] motion-blur weights "${blurW}" 需要 ≥2 个权重`);
@@ -911,9 +1220,7 @@ async function renderVideo(ctx, opts, rawPageOpts = {}) {
     const framesOut = Math.round(opts.duration * opts.fps);
     const frames = Math.round(opts.duration * renderFps);
     const finalOut = opts.out;
-    const encOut = blurW ? finalOut + '.preblur.mp4' : finalOut;
-    if (blurW) fs.rmSync(encOut, { force: true });
-    const ff = launchFfmpeg(encOut, { ...opts, fps: renderFps });
+    const ff = launchFfmpeg(finalOut, { ...opts, fps: renderFps, outputFps: opts.fps, motionBlur: blurW });
     const started = performance.now();
     try {
       for (let i = 0; i < frames; i++) {
@@ -945,26 +1252,11 @@ async function renderVideo(ctx, opts, rawPageOpts = {}) {
       // kill 之后 done 必然 reject（exit null），必须消费掉，否则成为未处理拒绝。
       ff.kill();
       try { await ff.done; } catch { /* expected after kill */ }
-      fs.rmSync(encOut, { force: true });
+      fs.rmSync(finalOut, { force: true });
       throw e;
     }
-    if (blurW) {
-      const r = spawnSync(opts.ffmpeg, ['-y', '-hide_banner', '-loglevel', 'error', '-i', encOut,
-        '-vf', `tmix=frames=${samples}:weights='${blurW}',fps=${opts.fps}`,
-        '-c:v', 'libx264', '-preset', opts.preset, '-crf', String(opts.crf),
-        // G6-2：tmix 后置 pass 与主编码同构——以前漏了 -tune，开 blur 的段
-        // 编码器参数与关档不同构（用户指定的 tune 被静默丢弃）。
-        ...(opts.tune ? ['-tune', opts.tune] : []),
-        '-threads', '1', '-x264-params', 'threads=1:lookahead_threads=1:rc-lookahead=10',
-        '-fflags', '+bitexact', '-flags', '+bitexact',
-        '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv',
-        '-video_track_timescale', '90000', '-movflags', '+faststart', finalOut], { windowsHide: true });
-      fs.rmSync(encOut, { force: true });
-      if (r.status !== 0) throw new Error(`[E_BLUR] tmix post-pass failed (exit ${r.status}): ${String(r.stderr || '').slice(-300)}`);
-      page.log(`[blur] tmix frames=${samples} weights='${blurW}' → ${opts.fps}fps`);
-    }
     const size = fs.statSync(finalOut).size;
-    const outFrames = blurW ? framesOut : frames;
+    const outFrames = framesOut;
     page.log(`[done] ${finalOut}  ${outFrames} frames @${opts.fps}fps  ${(size / 1024 / 1024).toFixed(2)} MB  capture=${page.mode}${blurW ? '  blur=' + samples + 'x' : ''}`);
     if (page.errors.length) opts.warn('[page errors] ' + page.errors.slice(0, 5).join(' | '));
     return { out: finalOut, frames: outFrames, seconds: (performance.now() - started) / 1000, capture: page.mode, pageUrl: page.url, errors: page.errors.slice(0, 5) };
@@ -1049,6 +1341,8 @@ const USAGE = `Usage: node render-segment.mjs --page <path-or-url> [options]
   --remove-profile        delete the persistent profile on exit
   --cdp                   skip Playwright, use raw CDP
   --no-playwright         same as --cdp
+  --allow-remote-pages    explicitly permit public http/https remote pages;
+                          redirects and cross-origin subresources stay blocked
 
 Relative --page paths get ?seg=1&t0=&speed=&dur= appended automatically.
 A page can force the capture path with window.__capture = 'canvas' | 'cdp'.`;

@@ -64,6 +64,7 @@ window.__patch   = (id, props) => diff;   // 改内存 spec → renderFrame(curr
 - **v2.4 重定的理由**：v2.3.5 有意删掉开发者占位文案（"风格段标题 / 替换 drawScene()"），v2.4 引入排版 token（`templates/tokens.mjs`）改了标题字号。两者都**有意**改变 16:9 像素。重定前做过两步验证：① 用 `git show HEAD:` 取出旧页面渲染，仍能逐字节复现旧哈希 `6915e0bf…` / `16cadad4…`，说明漂移全部来自工作区的有意改动；② 本轮 D3 接线修复（`eff()` 以 `SPEC.params` 为合并基座）对基线**零像素漂移**。
   - 旧基线（v2.2–v2.3.4，仅作历史）：big-card `6915e0bf21ce229725c577f45bdddfe4599b423187553b7f641fde36f477eff0`、segment `16cadad4252c12462cdc92a1c6ca502293e5aed99fc8a595707011c362641905`。
 - **v4.1.1 重定四条的理由（不是回归）**：① **哈希口径从「JPG 文件字节」改为「解码后灰度像素摘要」**——本仓库 R2-11 已定论 Chrome JPEG 编码器非确定：同像素的帧其 JPG 文件字节可逐跑不同（实测内容形态 JPG hash 翻转，而 ffmpeg 解码灰度 rawvideo meanAbsDiff=0，像素完全相同）。位级保护以像素为准，编码字节抖动不再污染基线；② 自 v2.9.0（RT-07 P2-2）起渲染器默认剥离页面自带查询参数，`?title/?sub` 到不了页面——两条内容基线自此与无内容形态相同、形同虚设；本版起内容形态经 `--keep-page-params` opt-in 恢复真保护，生产链默认仍剥离；③ `segment(带内容)` 的位级钉在本机 SwiftShader 下逐跑随机（CJK 标题排版微差，多次复现），无法稳定冻结——降级为「内容 ≠ 无内容」的结构守卫（RT-07 回归会让两者相同，恰是被防的失效模式），big-card(带内容) 保像素摘要钉。换机重冻时按此三件套重新校准。
+- **v4.17.0 重定 segment 默认基线（v4.18 浏览器套件复核）**：impact 缩放/位移相位量化后，`segment.html` 无内容形态 @1.2 的像素有意改变；双进程复验稳定为 `a6895e2575b4080590dcefaee4d7500c61ff47919d077ab8e8f0b76ef7b44f00`。big-card 两条基线不变。旧值 `5c5a0dd6…` 仅作历史。
 - **为什么加带内容的基线**：旧基线渲染的是**无 `?title/?sub`** 的页面。v2.3.5 之后这一形态几乎只剩 HUD 与背景，冻结它等于冻结一张近乎空白的帧——守不住标题排版，而标题排版正是 D7 要保护的东西。因此每个页面各冻两条：无内容形态 + 带内容形态。
 - 命中表 rect 必须跟随新布局；`__inspect` 在竖屏下仍能点中。
 - **空文本不注册命中区**（v2.4）：`addTextHit` / `addStampHit` 对空字符串直接返回。否则 D3 会对外宣告一个宽度 0、没有像素的「可编辑目标」，用户改它的颜色看不到任何变化。与 `templates/recipes/util.js` `drawTopMeta` 的既有约定一致。
@@ -141,7 +142,7 @@ window.__patch   = (id, props) => diff;   // 改内存 spec → renderFrame(curr
 
 ## D14 母版、投放版与字幕（v2.4 定稿）
 
-- **母版永远是 master 预设**：`compile.mjs` 的 `encode(scripted, outFile, preset)` 显式收 preset；`master.mp4` 恒用 `master`（1920×1080），平台版用平台预设。之前两者共用同一个 `platform` 变量，`build --platform douyin` 会把母版写成 1080×1920，随后 `qa-video size` 报 FAIL —— **看起来是质检的问题，其实是母版被写错了**。QA 永远量母版。
+- **母版永远是 master 预设**：`compile.mjs` 的 `encode(scripted, outFile, preset)` 显式收 preset；`master.mp4` 恒用 `master` 预设，画幅取 `spec.format` 的原生值，平台版用平台预设。之前两者共用同一个 `platform` 变量，`build --platform douyin` 会把母版写成 1080×1920，随后 `qa-video size` 报 FAIL —— **看起来是质检的问题，其实是母版被写错了**。QA 永远量母版。
 - **硬字幕只进投放版**：`--burn-subtitles`（或 `render.burnSubtitles`）给平台版烧 `master.srt`；没有平台版时产出 `master-burned.mp4`。烧完写 `<outDir>/.cvs/burned.json`，`delivery.json.subtitles.burnedInto` 据此如实标注。母版保持软字幕。
 - **封面是 card 版式**：`cvs image` 的 `cover` 默认取第一条 `card` 段（大卡：first/keyword/brand，无编号/倒计时）；`--cover style` 才回退正片风格帧。`cvs build --cover` 复用同一条路径写到 `<outDir>/images`。
 - **覆盖策略是「合并」不是「清空」**：`cvs image` 默认只替换本次请求的尺寸，`--force` 才整目录重出；清单按 preset 合并，每张图记自己的 `page/segment/at`。
@@ -180,3 +181,12 @@ window.__patch   = (id, props) => diff;   // 改内存 spec → renderFrame(curr
 - **golden 基线随之重定 2/9 张**：`mixed/02`（aqua-morandi、无 `sub`）与 `mixed/03`（aqua-morandi、`sub=现在就试试`）。重定前目视对照 HEAD 版与新版渲染，确认变化**只是**副标题：02 从材质描述变为无、03 从材质描述变回用户内容；其余 7 张逐字节不变。重定后 `--check` 9/9 相符。**删占位文案必然改像素，这类基线要重定而不是把代码改回去。**
 - **浏览器测试启动要重试**：`cdp.mjs` `launchRetry()`（默认 2 次）。全套并发负载下 Chrome 冷启动可能超过单次 30s 预算；「起不来」重试一次通常就好，「页面坏了」重试也没用。与 `renderStill` 的两次尝试约定一致。
 - 效果（真机实测）：一个故意抛错的页面，整条失败路径从 **141.7s → 27.3s**，重启从「失败」变成「成功」，报错从误导性的 `renderer is not running` 变成真实页面错误栈，孤儿 chrome 进程从 8 个变成 0 个；失败渲染子进程 **11.8s 退出（status=1）**。回归见 `scripts/test-renderer-recovery.mjs`（21 项）与 `scripts/test-summary-parse.mjs`（13 项）。
+
+## D18 Studio 全栈创作与生成式 Provider（v4.18 定稿）
+
+- **确定性核心与生成式外围分层**：原纯代码渲染链继续负责可复现成片；生图/生视频通过 `lib/providers/` 适配层接入，生成结果落成普通 `assets[]`，后续编译仍走同一 spec/plan/render/QA 链。无 key 时 Pollinations 与 FFmpeg motion 保证主流程可用。
+- **视频资产用帧序列而不是 `<video>` 实时解码**：`prepareVideoFrames()` 以资产 sha256 + fps + 尺寸为键提取 JPEG 帧序列到 `out/video-cache`，浏览器按时间索引绘制。这样视频字节变化会使段哈希失效，同时避免浏览器解码历史造成像素漂移。
+- **滤镜栈是 spec 数据，不是第二套渲染器**：`look.filters` 进段哈希；Canvas 预览与 FFmpeg graph 由同一规范化栈生成。空栈严格 no-op，旧项目默认像素不变。LUT 的精确变换由 FFmpeg 执行，Canvas 端只做明确标注的近似预览。
+- **Provider 安全边界**：公网 URL 默认拒绝私网/云元数据；只有同源相对素材路径或显式本地 ComfyUI 配置才允许 private。下载有超时与体积上限，生成文件内容寻址。
+- **规划器保持确定性**：`cvs flow` 用模板与规则把 brief 展开为分镜、提示词、素材查询、合法 spec 和 DAG，不假装调用未配置的 LLM；DAG 校验拒绝未知节点、缺依赖与环。
+- **浏览器共享模块使用同源绝对路径**：`app/shared/*.mjs` 导入 `/lib/...`，避免相对路径被解析为 `/app/lib`。这是 Studio 真实浏览器首跑发现并修复的接线错误。

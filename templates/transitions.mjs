@@ -116,6 +116,50 @@ export function normalizeTransition(raw, dur) {
   return { name, token: TRANSITIONS[name].token, duration: t, dark: !!TRANSITIONS[name].dark };
 }
 
+/** Normalize one outgoing boundary. Missing = inherit the global default. */
+export function normalizeTransitionOut(raw, fallback = null) {
+  if (raw === undefined) return fallback;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    const e = new Error('transitionOut must be an object {name,duration}');
+    e.code = 'E_TRANSITION_OUT';
+    throw e;
+  }
+  const allowed = new Set(['name', 'duration']);
+  for (const key of Object.keys(raw)) {
+    if (!allowed.has(key)) {
+      const e = new Error(`unknown transitionOut field "${key}"; allowed: name, duration`);
+      e.code = 'E_TRANSITION_OUT';
+      throw e;
+    }
+  }
+  if (!isTransition(raw.name)) {
+    const e = new Error(`unknown transition "${raw.name}"; valid: ${TRANSITION_IDS.join(', ')}`);
+    e.code = 'E_TRANSITION';
+    throw e;
+  }
+  const duration = Number(raw.duration);
+  if (!Number.isFinite(duration) || duration <= 0 || duration > 2) {
+    const e = new Error(`transitionOut.duration must be in (0, 2] seconds, got ${raw.duration}`);
+    e.code = 'E_TRANSITION_DURATION';
+    throw e;
+  }
+  return normalizeTransition(raw.name, duration);
+}
+
+function hasOwn(object, key) {
+  return !!object && Object.prototype.hasOwnProperty.call(object, key);
+}
+
+/** Effective boundary list; absent per-segment fields inherit the global default. */
+export function boundaryTransitions(segments, fallback = null) {
+  if (!Array.isArray(segments)) return [];
+  return segments.map((segment) => hasOwn(segment, 'transitionOut') ? segment.transitionOut : fallback);
+}
+
+export function hasPerSegmentTransitions(segments) {
+  return Array.isArray(segments) && segments.some((segment) => hasOwn(segment, 'transitionOut'));
+}
+
 /**
  * 把转场重叠应用到段起点上（每段渲染时长不变）。
  * 返回新数组；不修改入参。transition=null 时原样返回（逐字节一致）。
@@ -125,11 +169,17 @@ export function normalizeTransition(raw, dur) {
  * @param {{duration:number}|null} transition
  */
 export function shiftSegments(segments, fps, transition) {
-  if (!transition || !Array.isArray(segments) || segments.length === 0) return segments;
-  const tf = Math.round(transition.duration * fps);
-  if (tf <= 0) return segments;
-  return segments.map((s, i) => {
-    const startFrame = s.startFrame - i * tf;
+  if (!Array.isArray(segments) || segments.length === 0) return segments;
+  const perSegment = hasPerSegmentTransitions(segments);
+  if (!transition && !perSegment) return segments;
+  let consumedFrames = 0;
+  let changed = false;
+  const shifted = segments.map((s) => {
+    const outgoing = hasOwn(s, 'transitionOut') ? s.transitionOut : transition;
+    const tf = outgoing ? Math.round(outgoing.duration * fps) : 0;
+    const startFrame = s.startFrame - consumedFrames;
+    consumedFrames += tf;
+    if (startFrame !== s.startFrame) changed = true;
     const endFrame = startFrame + s.frames;
     return {
       ...s,
@@ -139,6 +189,8 @@ export function shiftSegments(segments, fps, transition) {
       end: endFrame / fps,
     };
   });
+  // Legacy callers rely on identity when every overlap rounds to zero.
+  return changed ? shifted : segments;
 }
 
 /**
@@ -160,8 +212,12 @@ export function totalFrames(segments, fps, transition) {
  * （shiftSegments / totalFrames 接收原始段；xfade* 接收已平移段——两类不要混用。）
  */
 export function xfadeOffsets(segments, fps, transition) {
-  if (!transition || !Array.isArray(segments)) return [];
-  return segments.slice(1).map((s) => Number(s.start.toFixed(6)));
+  if (!Array.isArray(segments)) return [];
+  const boundaries = boundaryTransitions(segments, transition);
+  if (!boundaries.some(Boolean)) return [];
+  return segments.slice(1).map((s, index) => boundaries[index]
+    ? Number(s.start.toFixed(6))
+    : null);
 }
 
 /**
@@ -169,14 +225,98 @@ export function xfadeOffsets(segments, fps, transition) {
  * 接收**已平移**的段（plan.segments）。单段或关闭时返回 null（调用方走硬切）。
  */
 export function xfadeFilterGraph(segments, fps, transition) {
-  if (!transition || segments.length < 2) return null;
+  if (!Array.isArray(segments) || segments.length < 2) return null;
+  const boundaries = boundaryTransitions(segments, transition);
+  if (!boundaries.some(Boolean)) return null;
   const offsets = xfadeOffsets(segments, fps, transition);
   const parts = [];
   let prev = '[0:v]';
   for (let k = 0; k < offsets.length; k++) {
+    const boundary = boundaries[k];
     const out = k === offsets.length - 1 ? '[vout]' : `[vx${k}]`;
-    parts.push(`${prev}[${k + 1}:v]xfade=transition=${transition.token}:duration=${transition.duration}:offset=${offsets[k]}${out}`);
+    if (!boundary) {
+      // Mixed hard-cut/xfade timelines use concat for the cut boundary. The
+      // caller normalises inputs first, so both labels already share format.
+      parts.push(`${prev}[${k + 1}:v]concat=n=2:v=1:a=0${out}`);
+    } else {
+      parts.push(`${prev}[${k + 1}:v]xfade=transition=${boundary.token}:duration=${boundary.duration}:offset=${offsets[k]}${out}`);
+    }
     prev = out;
   }
   return parts.join(';');
 }
+
+/** CLI args for concat-and-encode.sh. Legacy global transitions keep their old bytes. */
+export function transitionArgsForPlan(plan) {
+  const segments = Array.isArray(plan?.segments) ? plan.segments : [];
+  const fallback = plan?.meta?.transition || null;
+  const boundaries = boundaryTransitions(segments, fallback);
+  if (segments.length < 2 || !boundaries.some(Boolean)) return [];
+  const sameIdentity = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  if (boundaries.every((boundary) => sameIdentity(boundary, fallback))) {
+    return ['--transition', fallback.token, '--td', String(fallback.duration),
+      '--offsets', segments.slice(1).map((segment) => Number(segment.start.toFixed(6))).join(',')];
+  }
+  const args = [];
+  for (let i = 0; i + 1 < segments.length; i++) {
+    const boundary = boundaries[i];
+    const offset = Number(segments[i + 1].start.toFixed(6));
+    args.push('--boundary', boundary ? boundary.token : 'cut', String(boundary ? boundary.duration : 0), String(offset));
+  }
+  return args;
+}
+/* PREMIUM_MOTION_START */
+export const PREMIUM_SEAM_DEFAULTS = {
+  opening: { entry: { direction: 'right', speed: 0.8, carrier: 'scene' }, exit: { direction: 'left', speed: 1, carrier: 'headline' } },
+  card: { entry: { direction: 'up', speed: 1.1, carrier: 'headline' }, exit: { direction: 'left', speed: 1, carrier: 'headline' } },
+  style: { entry: { direction: 'left', speed: 1, carrier: 'headline' }, exit: { direction: 'left', speed: 0.9, carrier: 'headline' } },
+  more: { entry: { direction: 'left', speed: 0.9, carrier: 'headline' }, exit: { direction: 'left', speed: 1, carrier: 'headline' } },
+  flash: { entry: { direction: 'left', speed: 1.1, carrier: 'headline' }, exit: { direction: 'left', speed: 1.1, carrier: 'headline' } },
+  ending: { entry: { direction: 'left', speed: 0.9, carrier: 'headline' }, exit: { direction: 'left', speed: 0.7, carrier: 'scene' } },
+};
+export const PREMIUM_CARRIER_SPAN = 1.32;
+export function seamVector(v, fallback) {
+  return {
+    direction: typeof v?.direction === 'string' ? v.direction : fallback.direction,
+    speed: Number.isFinite(Number(v?.speed)) && Number(v.speed) > 0 ? Number(v.speed) : fallback.speed,
+    carrier: typeof v?.carrier === 'string' ? v.carrier : fallback.carrier,
+  };
+}
+export function segmentSeam(segment) {
+  const d = PREMIUM_SEAM_DEFAULTS[segment?.kind] || PREMIUM_SEAM_DEFAULTS.style;
+  return {
+    entry: seamVector(segment?.seam?.entry, d.entry),
+    exit: seamVector(segment?.seam?.exit, d.exit),
+  };
+}
+
+/** One row per adjacent seam; records both sides without mutating the plan. */
+export function buildSeamLedger(segments = []) {
+  const rows = [];
+  for (let i = 0; i + 1 < segments.length; i++) {
+    const a = segmentSeam(segments[i]), b = segmentSeam(segments[i + 1]);
+    rows.push({ index: i, from: segments[i].id, to: segments[i + 1].id, exit: a.exit, entry: b.entry });
+  }
+  return rows;
+}
+
+export function seamContinuityIssues(ledger = [], { speedTolerance = 0.5 } = {}) {
+  const issues = [];
+  for (const row of ledger) {
+    if (row.exit.direction !== row.entry.direction) {
+      issues.push({ code: 'W_SEAM_DIRECTION', path: `${row.from}→${row.to}`, level: 'warn',
+        message: `seam direction changes ${row.exit.direction}→${row.entry.direction}; use one house current or add a visible cause` });
+    }
+    const ratio = Math.max(row.exit.speed, row.entry.speed) / Math.max(1e-6, Math.min(row.exit.speed, row.entry.speed));
+    if (ratio > 1 + speedTolerance) {
+      issues.push({ code: 'W_SEAM_SPEED', path: `${row.from}→${row.to}`, level: 'warn',
+        message: `seam speed mismatch ${row.exit.speed}→${row.entry.speed} (ratio ${ratio.toFixed(2)}); match exit/entry velocity` });
+    }
+    if (row.exit.carrier !== row.entry.carrier) {
+      issues.push({ code: 'W_SEAM_CARRIER', path: `${row.from}→${row.to}`, level: 'fail',
+        message: `FAIL suggestion: carrier changes ${row.exit.carrier}→${row.entry.carrier}; hand off the same object or stage a motivated cut` });
+    }
+  }
+  return issues;
+}
+/* PREMIUM_MOTION_END */

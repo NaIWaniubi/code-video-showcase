@@ -47,7 +47,7 @@
       "card": {
         "layout": 0,
         "first": "想做",
-        "keyword": "科普视频？",
+        "keyword": "科普",
         "page": "templates/big-card.html"
       },
       "style": {
@@ -56,7 +56,7 @@
         "speed": 1.4,
         "copy": {
           "title": "扁平插画",
-          "subtitle": "色块 / 圆角卡片 / 矢量几何"
+          "subtitle": "色块构成"
         }
       }
     },
@@ -66,7 +66,7 @@
       "card": {
         "layout": 1,
         "first": "想做",
-        "keyword": "知识讲解？",
+        "keyword": "知识",
         "page": "templates/big-card.html"
       },
       "style": {
@@ -75,7 +75,7 @@
         "speed": 1.45,
         "copy": {
           "title": "数据竞赛",
-          "subtitle": "数字滚动 / 条形冲刺"
+          "subtitle": "数字冲刺"
         }
       }
     },
@@ -85,7 +85,7 @@
       "card": {
         "layout": 2,
         "first": "想开",
-        "keyword": "产品发布会？",
+        "keyword": "产品",
         "page": "templates/big-card.html"
       },
       "style": {
@@ -94,7 +94,7 @@
         "speed": 1,
         "copy": {
           "title": "极简发布会",
-          "subtitle": "留白 / 大字 / 高级灰"
+          "subtitle": "留白大字"
         }
       }
     },
@@ -104,7 +104,7 @@
       "card": {
         "layout": 3,
         "first": "想做",
-        "keyword": "培训课件？",
+        "keyword": "培训",
         "page": "templates/big-card.html"
       },
       "style": {
@@ -113,7 +113,7 @@
         "speed": 1.4,
         "copy": {
           "title": "手绘白板",
-          "subtitle": "线稿 / 讲解节奏"
+          "subtitle": "线稿讲解"
         }
       }
     },
@@ -123,7 +123,7 @@
       "card": {
         "layout": 0,
         "first": "想做",
-        "keyword": "炫酷预告？",
+        "keyword": "预告",
         "page": "templates/big-card.html"
       },
       "style": {
@@ -132,7 +132,7 @@
         "speed": 1.3,
         "copy": {
           "title": "赛博故障",
-          "subtitle": "RGB 分离 / 扫描线"
+          "subtitle": "RGB分离"
         }
       }
     },
@@ -142,7 +142,7 @@
       "card": {
         "layout": 1,
         "first": "想拍",
-        "keyword": "国风短片？",
+        "keyword": "国风",
         "page": "templates/big-card.html"
       },
       "style": {
@@ -151,7 +151,7 @@
         "speed": 1.35,
         "copy": {
           "title": "水墨国风",
-          "subtitle": "宣纸 / 墨色 / 留白"
+          "subtitle": "宣纸留白"
         }
       }
     }
@@ -163,7 +163,15 @@
     "keyword": "更多？"
   },
   "flash": {
-    "page": "templates/big-card.html"
+    "page": "templates/big-card.html",
+    "words": [
+      "纯代码",
+      "逐帧渲",
+      "可复现",
+      "零模型"
+    ],
+    "first": "纯代码",
+    "keyword": "逐帧渲"
   },
   "ending": {
     "page": "templates/segment.html",
@@ -175,6 +183,7 @@
     "quality": "master",
     "preset": "bilibili",
     "concurrency": 4,
-    "outDir": "out/mini-41s"
+    "outDir": "out/mini-41s",
+    "transition": "none"
   }
 }

@@ -22,7 +22,7 @@ const ok = (n, c, note = '') => { if (c) console.log(`  ok  ${n}${note ? ` — $
 
 const { toSrt, toVtt } = await import('./caption.mjs');
 const doc = {
-  engine: 'faster-whisper', model: 'large-v3', mediaSha256: 'x'.repeat(64),
+  engine: 'faster-whisper', model: 'large-v3', mediaSha256: 'a'.repeat(64),
   segments: [
     { start: 0, end: 1.5, text: '你好世界', words: [{ w: '你', t0: 0, t1: 0.5 }, { w: '好', t0: 0.5, t1: 0.9 }, { w: '世界', t0: 0.9, t1: 1.5 }] },
     { start: 2, end: 3.25, text: 'second line', words: [{ w: ' second', t0: 2, t1: 2.6 }, { w: ' line', t0: 2.6, t1: 3.25 }] },
@@ -30,7 +30,9 @@ const doc = {
 };
 const srt = toSrt(doc);
 ok('C2 srt timecode format', srt.includes('00:00:00,000 --> 00:00:01,500') && srt.includes('00:00:02,000 --> 00:00:03,250'));
-ok('C2 srt numbering', /1\n/.test(srt) && /2\n/.test(srt));
+ok('C2 srt numbering', /^1\n/.test(srt) && /\n2\n/.test(srt));
+const srtWindows = toSrt(doc, { windowsSafe: true });
+ok('C2 windows-safe srt uses BOM + CRLF', srtWindows.startsWith('\uFEFF1\r\n') && srtWindows.includes('\r\n2\r\n'));
 const vtt = toVtt(doc);
 ok('C2 vtt header + dot ms', vtt.startsWith('WEBVTT') && vtt.includes('00:00:01.500') && !vtt.includes(','));
 
@@ -39,11 +41,17 @@ const capPath = path.join(tmp, 'cap.json');
 fs.writeFileSync(capPath, JSON.stringify(doc));
 const specPath = path.join(tmp, 'spec.json');
 fs.copyFileSync(path.join(ROOT, 'fixtures/mini-41s/spec.json'), specPath);
+const withAsset = (file) => {
+  const spec = JSON.parse(fs.readFileSync(file, 'utf8'));
+  spec.assets = [...(spec.assets || []), { id: 'vo-a', kind: 'audio', path: 'assets/vo/a.wav', hash: doc.mediaSha256 }];
+  fs.writeFileSync(file, JSON.stringify(spec, null, 2) + '\n');
+};
+withAsset(specPath);
 const CAP = path.join(ROOT, 'scripts/caption.mjs');
 const r1 = spawnSync(process.execPath, [CAP, '--apply', capPath, '--into', specPath], { encoding: 'utf8', timeout: 60000 });
-ok('C3 apply ok', r1.status === 0, `exit=${r1.status}`);
+ok('C3 apply ok', r1.status === 0, `exit=${r1.status}${r1.status === 0 ? '' : ` ${String(r1.stderr || '').trim()}`}`);
 const spec2 = JSON.parse(fs.readFileSync(specPath, 'utf8'));
-ok('C3 vo rows + words + source', spec2.audio.vo.length === 2 && spec2.audio.vo[0].words.length === 3 && spec2.audio.captionSource.engine === 'faster-whisper');
+ok('C3 vo rows + words + source', spec2.audio?.vo?.length === 2 && spec2.audio.vo[0].words.length === 3 && spec2.audio.captionSource.engine === 'faster-whisper');
 ok('C3 .bak kept', fs.existsSync(specPath + '.bak'));
 const { validateSpec, normalizeSpec } = await import('../templates/spec.mjs');
 const issues = validateSpec(normalizeSpec(spec2));
@@ -54,11 +62,12 @@ const r3 = spawnSync(process.execPath, [CAP, '--apply', capPath, '--into', specP
 ok('C4b --replace-vo passes', r3.status === 0);
 // 漂移词表（t 跨度远大于 duration）→ W_VO_WORDS_DRIFT
 const drift = structuredClone(doc);
-drift.segments[0].end = 0.6; // duration 0.6s 但词到 1.5
+drift.segments = [{ start: 0, end: 2, text: 'short', words: [{ w: 'short', t0: 0, t1: 0.5 }] }];
 const driftPath = path.join(tmp, 'drift.json');
 fs.writeFileSync(driftPath, JSON.stringify(drift));
 const specD = path.join(tmp, 'spec-d.json');
 fs.copyFileSync(path.join(ROOT, 'fixtures/mini-41s/spec.json'), specD);
+withAsset(specD);
 spawnSync(process.execPath, [CAP, '--apply', driftPath, '--into', specD], { encoding: 'utf8', timeout: 60000 });
 const di = validateSpec(normalizeSpec(JSON.parse(fs.readFileSync(specD, 'utf8'))));
 ok('C5 word-span drift warns', di.some((i) => i.code === 'W_VO_WORDS_DRIFT'), di.map((i) => i.code).join(','));
@@ -67,9 +76,9 @@ ok('C5 word-span drift warns', di.some((i) => i.code === 'W_VO_WORDS_DRIFT'), di
 const bad = { ...doc, segments: [{ start: 0, end: 1, text: 'x', words: [{ w: 'a', t0: 2, t1: 1 }] }] };
 const badPath = path.join(tmp, 'bad.json'); fs.writeFileSync(badPath, JSON.stringify(bad));
 const specB = path.join(tmp, 'spec-b.json'); fs.copyFileSync(path.join(ROOT, 'fixtures/mini-41s/spec.json'), specB);
-spawnSync(process.execPath, [CAP, '--apply', badPath, '--into', specB], { encoding: 'utf8', timeout: 60000 });
-const bi = validateSpec(normalizeSpec(JSON.parse(fs.readFileSync(specB, 'utf8'))));
-ok('C5 bad word shape → E_VO_WORDS', bi.some((i) => i.code === 'E_VO_WORDS'));
+withAsset(specB);
+const badRun = spawnSync(process.execPath, [CAP, '--apply', badPath, '--into', specB], { encoding: 'utf8', timeout: 60000 });
+ok('C5 bad word shape rejected before write', badRun.status === 2 && String(badRun.stderr).includes('E_ASR_PARSE'));
 
 fs.rmSync(tmp, { recursive: true, force: true });
 if (fails) { console.error(`[test-caption] ${fails} FAIL`); process.exit(1); }

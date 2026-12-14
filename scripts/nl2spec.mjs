@@ -399,13 +399,15 @@ const KIND_RULES = [
     ['电商', '带货', '卖货', '商品', '种草', '促销', '下单', '转化', 'ecommerce', 'e-commerce', 'product ad', 'sale video'],
   ],
   ['launch', ['发布', '发布会', '新品', '上市', '亮相', '产品', 'launch', 'unveil', 'keynote', 'reveal']],
+  // 具体领域/动作复合词优先于通用「教程/科普」：手把手实操 = tutorial，金融理财科普 = fintech。
+  ['tutorial', ['手把手', '实操', '步骤演示', '操作指南', 'how-to', 'step by step']],
+  ['fintech', ['金融', '理财', '基金', '保险', 'fintech', 'finance']],
   [
     'knowledge',
     ['科普', '知识', '教程', '讲解', '原理', '课程', '教学', '为什么', 'explainer', 'tutorial', 'knowledge', 'science', 'how to', 'fourier'],
   ],
   // v2.5 新增垂直领域。放在 knowledge 之后（'教程/课程/科普' 仍归 knowledge）、
   // promo 兜底之前；关键词刻意避开既有规则的子串，防止抢走老用例。
-  ['tutorial', ['实操', '手把手', '步骤演示', '操作指南', 'how-to', 'step by step']],
   ['course', ['网课', '教育培训', '培训班', '慕课', 'course', 'enroll']],
   ['changelog', ['更新日志', '版本更新', '更新内容', 'changelog', 'release notes']],
   ['music', ['新歌', '专辑', '单曲', '音乐', 'music', 'presave', '发行']],
@@ -415,7 +417,6 @@ const KIND_RULES = [
   ['food', ['食谱', '做菜', '美食', '烹饪', '菜谱', 'recipe', 'food']],
   ['fitness', ['健身', '训练', '燃脂', '增肌', 'workout', 'fitness']],
   ['realestate', ['房产', '楼盘', '看房', '户型', '买房', 'real estate', 'property']],
-  ['fintech', ['金融', '理财', '基金', '保险', 'fintech', 'finance']],
   ['healthcare', ['健康', '养生', '医疗', '症状', 'health', 'wellness']],
   ['gaming', ['游戏', '电竞', '神操作', 'gaming', 'gameplay']],
   ['sports', ['比赛', '赛事', '集锦', '比分', '球队', 'sports', 'match']],
@@ -443,19 +444,23 @@ const STYLE_RULES = [
   ['ink-wash', ['水墨', '墨色', '山水', '宣纸', 'ink wash', 'ink-wash', 'sumi']],
   ['guofeng', ['国风', '古风', '东方', '中国风', 'guofeng', 'oriental', 'chinese style']],
   ['three-d', ['3d', '3 d', '三维', '立体', 'three.js', 'threejs', 'c4d', '粘土', 'clay', 'cinema4d']],
+  // 具体拓扑词优先于通用「数据」；宽泛的「图」仍留在后面的 network 兜底规则里。
+  ['network', ['网络拓扑', '网络', '拓扑', '节点', '流量', 'netflow']],
   ['data-viz', ['数据可视化', '数据', '图表', '条形', '竞速', '可视化', 'data viz', 'dataviz', 'data-viz', 'chart', 'infographic']],
   ['screencast', ['录屏', '代码', '编程', 'screencast', 'screen recording', 'programming', 'coding', 'developer']],
   ['vertical', ['竖屏', '竖版', '9:16', '9：16', '抖音', '快手', '小红书', 'tiktok', 'reels', 'shorts', 'vertical']],
   ['minimal', ['极简', '简约', '大字', 'minimal', 'minimalist', 'keynote style']],
   ['flat', ['扁平', '插画', 'flat', 'illustration', '矢量', 'vector']],
+  // 「粒子喷泉」是 firework 的专名，不能被 generative 的通用「粒子」提前截走。
+  ['firework', ['粒子喷泉', '烟花', '喷泉', '弹道', 'firework', '烟火']],
   // v3.1：程序化生成画面（R4 generative.mjs）——关键词早于 tech/data-viz 等通配族生效。
   ['generative', ['生成式', '生成画面', '程序化', 'procedural', 'generative', '流场', '粒子', 'swarm', '轨道动画']],
   ['wireframe', ['白模', '线框', 'wireframe', '白盒', '网格模型']],
   ['skeleton', ['骨骼', '骨架', 'skeleton', 'rig', '关节', '走路', '人物动画']],
   ['fractal', ['分形', '递归生长', 'lsystem', 'l-system', '树生长', 'mandelbrot']],
-  ['firework', ['烟花', '喷泉', '弹道', 'firework', '烟火', '粒子喷泉']],
   ['terrain', ['地形', '等高线', '测绘', 'topo', 'terrain', '高程']],
-  ['network', ['网络', '拓扑', '节点', '流量', 'netflow', '图']],
+  // 兼容旧行为：单独「图」仍可作为 network 的最终兜底，但已不能抢走前面的具体风格。
+  ['network', ['图']],
 ];
 
 const THEME_RULES = [

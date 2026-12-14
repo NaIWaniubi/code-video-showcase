@@ -33,6 +33,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isMainModule } from './lib/is-main.mjs';
 
 import { safe as safeArea, typeSize } from '../templates/tokens.mjs';
 
@@ -413,8 +414,20 @@ export async function collectFrames({ root, width, height, plan, step = 0.25, ma
       for (const [, segs] of groups) {
         const s0 = segs[0];
         let page = null;
+        let openError = null;
+        for (let attempt = 0; attempt < 2 && !page; attempt++) {
+          try {
+            page = await ctx.openPage({ page: s0.page, duration: s0.duration ?? 3, t0: s0.t0 ?? 0, speed: s0.speed ?? 1, vars: null, log });
+          } catch (error) {
+            openError = error;
+            if (attempt === 0) {
+              log(`[qa-text] open failed once (${String(error.message || error).slice(0, 120)}); restarting browser and retrying`);
+              await ctx.restart().catch(() => {});
+            }
+          }
+        }
         try {
-          page = await ctx.openPage({ page: s0.page, duration: s0.duration ?? 3, t0: s0.t0 ?? 0, speed: s0.speed ?? 1, vars: null, log });
+          if (!page) throw openError || new Error('open failed');
           const has = await page.ev(() => typeof window.__textsAt === 'function');
           if (!has) {
             for (const s of segs) pagesNaked.push(String(s.page).split('?')[0]);
@@ -504,6 +517,146 @@ export async function probeContract({ root, width = 1920, height = 1080, page, t
   return out;
 }
 
+// ── V4 speech / caption QA (pure, no browser or model) ─────────────────────────
+export function normalizeSpeechText(value) {
+  return String(value == null ? '' : value)
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[\s\u00a0\u3000]+/g, '')
+    .replace(/[\p{P}\p{S}]/gu, '');
+}
+
+export function levenshtein(a, b) {
+  const left = [...String(a || '')];
+  const right = [...String(b || '')];
+  if (!left.length) return right.length;
+  if (!right.length) return left.length;
+  let prev = Array.from({ length: right.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= left.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= right.length; j++) {
+      cur[j] = Math.min(cur[j - 1] + 1, prev[j] + 1, prev[j - 1] + (left[i - 1] === right[j - 1] ? 0 : 1));
+    }
+    prev = cur;
+  }
+  return prev[right.length];
+}
+
+export function computeCer(reference, hypothesis) {
+  const ref = [...normalizeSpeechText(reference)];
+  const hyp = [...normalizeSpeechText(hypothesis)];
+  if (!ref.length) return hyp.length ? 1 : 0;
+  return levenshtein(ref.join(''), hyp.join('')) / ref.length;
+}
+
+export function computeWer(reference, hypothesis) {
+  const tokenize = (value) => {
+    const text = String(value == null ? '' : value).normalize('NFKC').toLowerCase()
+      .replace(/[\p{P}\p{S}]/gu, ' ').replace(/\s+/g, ' ').trim();
+    if (/[\u3400-\u9fff\uf900-\ufaff]/u.test(text)) return [...text.replace(/\s+/g, '')];
+    return text ? text.split(/\s+/) : [];
+  };
+  const ref = tokenize(reference);
+  const hyp = tokenize(hypothesis);
+  if (!ref.length) return hyp.length ? 1 : 0;
+  let prev = Array.from({ length: hyp.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= ref.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= hyp.length; j++) {
+      cur[j] = Math.min(cur[j - 1] + 1, prev[j] + 1, prev[j - 1] + (ref[i - 1] === hyp[j - 1] ? 0 : 1));
+    }
+    prev = cur;
+  }
+  return prev[hyp.length] / ref.length;
+}
+
+export function analyzeVoiceCaptions({ vo = [], references = [], highlightSamples = [], thresholdMs = 120 } = {}) {
+  const threshold = Number(thresholdMs);
+  if (!Number.isFinite(threshold) || threshold <= 0 || threshold > 120) throw new Error('E_VOICE_QA_THRESHOLD: thresholdMs must be finite and in (0, 120]');
+  const checks = [];
+  const words = [];
+  for (let rowIndex = 0; rowIndex < vo.length; rowIndex++) {
+    const row = vo[rowIndex] || {};
+    const rowStart = Number(row.start) || 0;
+    const rowEnd = rowStart + (Number(row.duration) || 0);
+    for (const word of row.words || []) words.push({ ...word, rowIndex, index: words.length, rowStart, rowEnd });
+  }
+  const invalid = words.filter((word) => !String(word.w || '').trim()
+    || !Number.isFinite(Number(word.t0)) || !Number.isFinite(Number(word.t1)) || Number(word.t1) < Number(word.t0)
+    || Number(word.t0) < word.rowStart || Number(word.t1) > word.rowEnd);
+  for (let rowIndex = 0; rowIndex < vo.length; rowIndex++) {
+    let previousEnd = -Infinity;
+    for (const word of words.filter((item) => item.rowIndex === rowIndex)) {
+      if (Number(word.t0) < previousEnd - 0.02) invalid.push(word);
+      previousEnd = Number(word.t1);
+    }
+  }
+  checks.push({
+    name: 'vo word timestamps', status: !vo.length ? 'ADVISORY' : !words.length || invalid.length ? 'FAIL' : 'PASS',
+    detail: !vo.length ? 'no VO rows — alignment unavailable' : !words.length ? 'VO rows require word timestamps' : invalid.length ? `${invalid.length} invalid or out-of-cue words` : `${words.length} word timestamps are finite, ordered and inside their cues`,
+  });
+
+  let maxDriftMs = null;
+  if (!vo.length) {
+    checks.push({ name: 'word highlight drift', status: 'ADVISORY', metric: null, detail: 'no VO rows — drift unavailable (not a pass)' });
+  } else if (!words.length || !highlightSamples.length) {
+    checks.push({ name: 'word highlight drift', status: 'FAIL', metric: null, detail: 'renderer highlight samples are required for every VO word' });
+  } else {
+    const indices = highlightSamples.map((sample) => Number(sample.wordIndex));
+    const unique = new Set(indices);
+    if (indices.length !== words.length || unique.size !== words.length || indices.some((index) => !Number.isInteger(index) || index < 0 || index >= words.length)) {
+      checks.push({ name: 'word highlight drift', status: 'FAIL', metric: null, detail: 'highlight samples must cover every word index exactly once' });
+    } else {
+      const drifts = highlightSamples.map((sample) => {
+        const expected = words[Number(sample.wordIndex)];
+        if (!expected || !Number.isFinite(Number(sample.actualStart))) return null;
+        return Math.abs(Number(sample.actualStart) - Number(expected.t0)) * 1000;
+      });
+      if (drifts.some((value) => value == null)) {
+        checks.push({ name: 'word highlight drift', status: 'FAIL', metric: null, detail: 'highlight sample references an unknown word or non-finite time' });
+      } else {
+        maxDriftMs = Math.round(Math.max(...drifts) * 1000) / 1000;
+        const failed = maxDriftMs > threshold;
+        checks.push({
+          name: 'word highlight drift', status: failed ? 'FAIL' : 'PASS', metric: maxDriftMs, maxDriftMs, thresholdMs: threshold,
+          detail: `max |highlight - VO word| = ${maxDriftMs}ms (hard limit ${threshold}ms)`,
+        });
+      }
+    }
+  }
+
+  const hypothesis = vo.map((row) => row.text || '').join('');
+  const refs = Array.isArray(references) ? references.filter((item) => String(item || '').trim()) : [];
+  for (const [name, fn] of [['CER', computeCer], ['WER', computeWer]]) {
+    if (!refs.length) checks.push({ name, status: 'ADVISORY', metric: null, detail: 'no reference transcript — score unavailable (not fabricated)' });
+    else {
+      const reference = refs.join('');
+      const metric = Number(fn(reference, hypothesis).toFixed(6));
+      checks.push({ name, status: 'ADVISORY', metric, detail: `${name}=${metric} against supplied reference; no calibrated pass threshold yet` });
+    }
+  }
+
+  const bound = vo.filter((row) => row.source?.kind === 'asset' && row.source.sha256).length;
+  checks.push({
+    name: 'VO asset provenance', status: !vo.length ? 'ADVISORY' : bound === vo.length ? 'PASS' : 'WARN',
+    detail: `${bound}/${vo.length} VO rows bound to hashed assets`,
+  });
+  const fail = checks.filter((check) => check.status === 'FAIL').length;
+  const warn = checks.filter((check) => check.status === 'WARN').length;
+  const advisory = checks.filter((check) => check.status === 'ADVISORY').length;
+  return { checks, metrics: { words: words.length, maxDriftMs }, summary: { pass: checks.length - fail - warn - advisory, warn, advisory, fail }, exit: fail ? 1 : 0 };
+}
+
+export async function runVoiceQa(specPath, opts = {}) {
+  const spec = JSON.parse(fs.readFileSync(specPath, 'utf8'));
+  let references = opts.references || [];
+  if (typeof references === 'string') references = fs.readFileSync(path.resolve(references), 'utf8').split(/\r?\n/).filter(Boolean);
+  let highlightSamples = opts.highlightSamples || [];
+  if (typeof highlightSamples === 'string') highlightSamples = JSON.parse(fs.readFileSync(path.resolve(highlightSamples), 'utf8'));
+  const result = analyzeVoiceCaptions({ vo: spec.audio?.vo || [], references, highlightSamples, thresholdMs: opts.thresholdMs ?? 120 });
+  return { exit: result.exit, report: { schema: 'cvs.voice-qa/v1', spec: path.resolve(specPath), checkedAt: new Date().toISOString(), ...result } };
+}
+
 // ── CLI ──────────────────────────────────────────────────────────────────────
 function parseArgs(argv) {
   const a = {};
@@ -563,17 +716,41 @@ export async function runTextQa(planPath, opts = {}) {
   return { exit, report };
 }
 
-const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+const isMain = isMainModule(import.meta.url);
 if (isMain) {
   const a = parseArgs(process.argv.slice(2));
-  if (a.help || !a.plan) {
+  if (a.help || (!a.plan && !a.voice)) {
     console.log(`Usage: node scripts/qa-text.mjs --plan <plan.json> [options]
-  --json <file>       report path, default qa/qa-text.json (next to plan)
+       or node scripts/qa-text.mjs --voice <spec.json> [options]
+  --json <file>       report path, default qa/qa-text.json (next to plan/spec)
+  --voice <spec>      VO/caption QA mode (no browser)
+  --highlight-samples <json>  renderer samples [{wordIndex,actualStart}]
+  --reference <txt>   reference transcript, one VO row per line
+  --threshold-ms <n>  word-highlight hard limit, default 120
+  --strict            warnings fail too
   --strict            warnings (text dwell) fail too
   --step <sec>        sampling step, default 0.25
   --max-samples <n>   per-segment cap, default 24
   --quiet             JSON only`);
     process.exit(a.help ? 0 : 1);
+  }
+  if (a.voice) {
+    const thresholdMs = a['threshold-ms'] == null ? 120 : Number(a['threshold-ms']);
+    if (!Number.isFinite(thresholdMs) || thresholdMs <= 0 || thresholdMs > 120) {
+      console.error('[error] [E_VOICE_QA_THRESHOLD] --threshold-ms must be finite and in (0, 120]');
+      process.exit(2);
+    }
+    const specPath = path.resolve(String(a.voice));
+    const outJson = path.resolve(String(a.json || path.join(path.dirname(specPath), 'qa-voice.json')));
+    const { exit, report } = await runVoiceQa(specPath, {
+      references: a.reference, highlightSamples: a['highlight-samples'], thresholdMs,
+    });
+    fs.mkdirSync(path.dirname(outJson), { recursive: true });
+    fs.writeFileSync(outJson, JSON.stringify(report, null, 2) + '\n');
+    for (const c of report.checks) if (!a.quiet) console.log(`[${c.status}] ${c.name}  ${c.detail}`);
+    if (!a.quiet) console.log(`\n${report.summary.pass} pass · ${report.summary.warn} warn · ${report.summary.advisory} advisory · ${report.summary.fail} fail  ->  ${outJson}`);
+    else console.log(JSON.stringify({ exit, summary: report.summary, file: outJson }));
+    process.exit(a.strict && report.summary.warn ? 1 : exit);
   }
   const planPath = path.resolve(String(a.plan));
   const outJson = path.resolve(String(a.json || path.join(path.dirname(planPath), 'qa-text.json')));

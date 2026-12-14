@@ -31,6 +31,9 @@ import {
   formatInt, drawTracked, drawHud, drawTopMeta, roundRectPath,
 } from './recipes/util.js';
 import { typeSize, safe, probe } from './tokens.mjs';
+import { STYLE_PAGES } from './style-pages.mjs';
+
+const STYLE_TOTAL = Object.keys(STYLE_PAGES).length;
 
 const canvas = document.getElementById('c');
 const ctx = canvas.getContext('2d', { alpha: false });
@@ -168,6 +171,11 @@ function drawYear(t) {
 /* ───────────────────────────── 标题 ───────────────────────────── */
 
 let TITLE_SIZE = 0;
+// 自定义标题可能触发新的 CJK 字体子集；子集加载完成后必须重算字号，
+// 否则冷启动首绘用 fallback 度量、热缓存首绘用已加载字体度量，会给出不同像素。
+if (document.fonts && document.fonts.addEventListener) {
+  document.fonts.addEventListener('loadingdone', () => { TITLE_SIZE = 0; });
+}
 
 function drawHeading(t) {
   const title = String(params.get('title') || V.title || '播放量竞速').slice(0, 12);
@@ -331,7 +339,7 @@ window.renderFrame = (u) => {
   });
   drawHud(ctx, {
     W, H, u, duration: seg.duration, theme: THEME,
-    label: 'STYLE 14 / 16', name: 'DATA RACE', brand: BRAND, pad,
+    label: `STYLE 14 / ${STYLE_TOTAL}`, name: 'DATA RACE', brand: BRAND, pad,
   });
   ctx.restore();
 
@@ -345,7 +353,7 @@ window.__ready = false;
 window.__bootError = null;
 
 (async () => {
-  await loadFonts(FAMILIES);
+  await loadFonts(FAMILIES, 'ABCDEFG abcdefg 0123456789 中文测试 播放量竞速 主站 短视频 直播 知识区 音乐 游戏 黑马 条赛道 末位反超只用 秒');
   window.renderFrame(0);
   window.__ready = true;
 })().catch((err) => {
@@ -353,6 +361,17 @@ window.__bootError = null;
 });
 
 window.__seg = seg;
-</script>
+/* PREMIUM_MOTION_START */
+if (new URLSearchParams(location.search).get('profile') === 'premium') {
+  try {
+    const { installPremiumHook } = await import('./premium-hook.js');
+    installPremiumHook();
+  } catch (err) {
+    window.__ready = false;
+    window.__bootError = String((err && err.stack) || err);
+    throw err;
+  }
+}
+/* PREMIUM_MOTION_END */</script>
 </body>
 </html>

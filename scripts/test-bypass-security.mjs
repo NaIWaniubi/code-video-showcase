@@ -27,6 +27,7 @@ import http from 'node:http';
 import net from 'node:net';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { resolveBash } from './lib/shell.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
@@ -38,6 +39,14 @@ function test(name, fn) { asyncTests.push([name, fn]); }
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'cvs-bypass-sec-'));
 const tmp = (...p) => path.join(TMP, ...p);
+// job 目录必须在项目根内（server/api.mjs 的 outDir 闸门），所以 G5-3 的实例目录
+// 放在工作区的 out/ 下，而不是系统临时目录。
+const JOB_TMP = path.join(ROOT, 'out', 'g5-3-jobs');
+const jobTmp = (...p) => {
+  const dir = path.join(JOB_TMP, ...p);
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+};
 
 /** 读 fixtures/mini-41s 的最小合法 spec（与 test-film-export 同源）。 */
 function miniSpec(mutate = () => {}) {
@@ -138,6 +147,38 @@ test('G5-2 assertInsideRoot：仓库内深路径放行并给出真实路径', ()
   assert.ok(p.startsWith(fs.realpathSync(ROOT)) || p.startsWith(path.resolve(ROOT)));
 });
 
+test('G5-2 assertInsideRoot：同一目录的别名（junction/符号链接）不再被误判成越界', () => {
+  // 实测：项目目录经 subst 盘符或 junction 访问时，path.relative 因盘符/路径不同
+  // 返回绝对路径，词法判定会误报「越界」——项目内的绝对路径因此用不了。
+  // 真实路径判定必须放行（别名指向同一目录），而真实路径在根目录外的依旧拒绝。
+  const aliasDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cvs-alias-'));
+  const link = path.join(aliasDir, 'project-link');
+  try {
+    fs.symlinkSync(ROOT, link, process.platform === 'win32' ? 'junction' : 'dir');
+    const throughAlias = path.join(link, 'out', 'g5-2-alias', 'x.spec.json');
+    const resolved = mcp.assertInsideRoot(ROOT, throughAlias);
+    assert.ok(path.isAbsolute(resolved));
+    const realRoot = fs.realpathSync(ROOT);
+    assert.ok(
+      resolved === realRoot || resolved.startsWith(realRoot + path.sep),
+      `别名路径应解析到项目内，实际 ${resolved}`,
+    );
+    // 反向：真实路径确实在根目录外的，依然必须拒绝。
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'cvs-outside-'));
+    try {
+      fs.symlinkSync(outside, path.join(aliasDir, 'outside-link'), process.platform === 'win32' ? 'junction' : 'dir');
+      assert.throws(
+        () => mcp.assertInsideRoot(ROOT, path.join(aliasDir, 'outside-link', 'x.spec.json')),
+        (e) => e.code === 'E_OUTPATH_ESCAPE',
+      );
+    } finally {
+      fs.rmSync(outside, { recursive: true, force: true });
+    }
+  } finally {
+    fs.rmSync(aliasDir, { recursive: true, force: true });
+  }
+});
+
 test('G5-2 cvs_new 工具层：逃逸 outPath 返回结构化 error（code=E_OUTPATH_ESCAPE），不落盘', () => {
   const tool = mcp.TOOLS.find((t) => t.name === 'cvs_new');
   return tool.run({ text: '30秒赛博宣传片', outPath: '../../cvs-sec-probe-should-not-exist/spec.json' }).then((r) => {
@@ -174,8 +215,8 @@ function getJson(server, { path: p = '/health', headers = {} } = {}) {
 }
 
 test('G5-3 一进程双 server：A 带 --cors、B 不带，B 不得对 A 的 origin 回 ACAO', async () => {
-  const a = createJobServer({ cors: 'http://g5a.example', outDir: tmp('api-a') });
-  const b = createJobServer({ outDir: tmp('api-b') });
+  const a = createJobServer({ cors: 'http://g5a.example', outDir: jobTmp('api-a') });
+  const b = createJobServer({ outDir: jobTmp('api-b') });
   await new Promise((r) => a.listen(0, '127.0.0.1', r));
   await new Promise((r) => b.listen(0, '127.0.0.1', r));
   try {
@@ -189,8 +230,8 @@ test('G5-3 一进程双 server：A 带 --cors、B 不带，B 不得对 A 的 ori
 });
 
 test('G5-3 token 实例隔离：带 token 的 C 拒无凭证请求，不涉他实例', async () => {
-  const c = createJobServer({ token: 'g5-secret', outDir: tmp('api-c') });
-  const plain = createJobServer({ outDir: tmp('api-plain') });
+  const c = createJobServer({ token: 'g5-secret', outDir: jobTmp('api-c') });
+  const plain = createJobServer({ outDir: jobTmp('api-plain') });
   await new Promise((r) => c.listen(0, '127.0.0.1', r));
   await new Promise((r) => plain.listen(0, '127.0.0.1', r));
   try {
@@ -441,9 +482,9 @@ test('G5-6 deliver：干净文案不受影响（闸门不误伤）', () => {
 // ── G5-7 concat-and-encode.sh 数值闸 ────────────────────────────────────────
 
 function sh(cmd, args, opts = {}) {
-  return spawnSync('bash', [cmd, ...args], { cwd: ROOT, encoding: 'utf8', timeout: 60000, windowsHide: true, ...opts });
+  return spawnSync(resolveBash(), [cmd, ...args], { cwd: ROOT, encoding: 'utf8', timeout: 60000, windowsHide: true, ...opts });
 }
-const BASH_OK = (() => { try { return spawnSync('bash', ['--version'], { encoding: 'utf8', windowsHide: true }).status === 0; } catch { return false; } })();
+const BASH_OK = (() => { try { return spawnSync(resolveBash(), ['--version'], { encoding: 'utf8', windowsHide: true }).status === 0; } catch { return false; } })();
 
 if (!BASH_OK) console.error('[warn] G5-7 跳过：本机无 bash（Git Bash）可用');
 

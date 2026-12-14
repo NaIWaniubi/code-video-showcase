@@ -40,6 +40,7 @@ const mkHarness = () => {
   fs.mkdirSync(path.join(h, 'out'), { recursive: true });
   fs.copyFileSync(path.join(ROOT, 'scripts', 'qa.mjs'), path.join(h, 'scripts', 'qa.mjs'));
   fs.copyFileSync(path.join(ROOT, 'scripts', 'lib', 'strict-flags.mjs'), path.join(h, 'scripts', 'lib', 'strict-flags.mjs'));
+  fs.copyFileSync(path.join(ROOT, 'scripts', 'lib', 'quality-gates.mjs'), path.join(h, 'scripts', 'lib', 'quality-gates.mjs'));
   fs.writeFileSync(path.join(h, 'scripts', 'qa-video.mjs'),
     'import fs from "node:fs";\nfs.writeFileSync(process.env.STUB_DIR + "/video.json", JSON.stringify(process.argv.slice(2)));\nprocess.exit(0);\n');
   fs.writeFileSync(path.join(h, 'scripts', 'qa-audio.py'),

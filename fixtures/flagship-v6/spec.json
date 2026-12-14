@@ -1,0 +1,348 @@
+{
+  "specVersion": 1,
+  "meta": {
+    "name": "cvs-flagship-v6",
+    "title": "可验证编译器",
+    "brand": "CVS",
+    "cta": "把创意编译成片",
+    "locale": "zh-CN",
+    "description": "12 画风 · 可验证",
+    "tags": [
+      "CVS",
+      "deterministic",
+      "video",
+      "creative-coding"
+    ]
+  },
+  "format": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "aspect": "16:9",
+    "duration": 51.7
+  },
+  "look": {
+    "mode": "showcase",
+    "style": null,
+    "theme": "coral-noir",
+    "accentOverride": null,
+    "motion": "maximal",
+    "filters": []
+  },
+  "audio": {
+    "mood": "epic",
+    "bpm": 120,
+    "master": {
+      "targetLufs": -14,
+      "truePeakCeiling": -1.5,
+      "lra": 8
+    }
+  },
+  "structure": {
+    "opening": 3,
+    "rounds": 12,
+    "round": 3.6,
+    "card": 1,
+    "moreCard": 1.5,
+    "ending": 3,
+    "flash": {
+      "count": 4,
+      "each": 0.25
+    }
+  },
+  "opening": {
+    "page": "templates/segment.html",
+    "name": "创意，开始编译",
+    "duration": 3
+  },
+  "rounds": [
+    {
+      "id": "r01",
+      "name": "flat",
+      "card": {
+        "page": "templates/big-card.html",
+        "layout": 0,
+        "first": "从一句",
+        "keyword": "开始",
+        "duration": 1
+      },
+      "style": {
+        "page": "templates/recipe-flat.html",
+        "t0": 0.35,
+        "speed": 1,
+        "copy": {
+          "title": "把想法说清楚",
+          "subtitle": "flat · 清晰层级"
+        },
+        "duration": 2.6
+      }
+    },
+    {
+      "id": "r02",
+      "name": "ink-wash",
+      "card": {
+        "page": "templates/big-card.html",
+        "layout": 0,
+        "first": "让信息",
+        "keyword": "有呼吸",
+        "duration": 1
+      },
+      "style": {
+        "page": "templates/recipe-inkwash.html",
+        "t0": 0.35,
+        "speed": 1,
+        "copy": {
+          "title": "留白也是节奏",
+          "subtitle": "墨分五色·湿笔晕染"
+        },
+        "duration": 2.6
+      }
+    },
+    {
+      "id": "r03",
+      "name": "three-d",
+      "card": {
+        "page": "templates/big-card.html",
+        "layout": 0,
+        "first": "让产品",
+        "keyword": "有质感",
+        "duration": 1
+      },
+      "style": {
+        "page": "templates/recipe-threed.html",
+        "t0": 0.35,
+        "speed": 1,
+        "copy": {
+          "title": "光影塑造可信",
+          "subtitle": "等距产品动画 · 金属 / 玻璃 / 哑光"
+        },
+        "duration": 2.6
+      }
+    },
+    {
+      "id": "r04",
+      "name": "fractal",
+      "card": {
+        "page": "templates/big-card.html",
+        "layout": 0,
+        "first": "让复杂",
+        "keyword": "可探索",
+        "duration": 1
+      },
+      "style": {
+        "page": "templates/recipe-fractal.html",
+        "t0": 0.35,
+        "speed": 1,
+        "copy": {
+          "title": "层层展开逻辑",
+          "subtitle": "分形深渊 · Mandelbrot 迭代 · 指数推镜"
+        },
+        "duration": 2.6
+      }
+    },
+    {
+      "id": "r05",
+      "name": "terrain",
+      "card": {
+        "page": "templates/big-card.html",
+        "layout": 0,
+        "first": "让数据",
+        "keyword": "成地形",
+        "duration": 1
+      },
+      "style": {
+        "page": "templates/recipe-terrain.html",
+        "t0": 0.35,
+        "speed": 1,
+        "copy": {
+          "title": "趋势一眼可见",
+          "subtitle": "高程地貌 · 高程层染 · 剖面鸟瞰"
+        },
+        "duration": 2.6
+      }
+    },
+    {
+      "id": "r06",
+      "name": "skeleton",
+      "card": {
+        "page": "templates/big-card.html",
+        "layout": 0,
+        "first": "让动作",
+        "keyword": "有因果",
+        "duration": 1
+      },
+      "style": {
+        "page": "templates/recipe-skeleton.html",
+        "t0": 0.35,
+        "speed": 1,
+        "copy": {
+          "title": "关键帧驱动叙事",
+          "subtitle": "骨骼绑定 · 全身比例 · 双骨 IK"
+        },
+        "duration": 2.6
+      }
+    },
+    {
+      "id": "r07",
+      "name": "vertical",
+      "card": {
+        "page": "templates/big-card.html",
+        "layout": 0,
+        "first": "让故事",
+        "keyword": "适应屏幕",
+        "duration": 1
+      },
+      "style": {
+        "page": "templates/recipe-vertical.html",
+        "t0": 0.35,
+        "speed": 1,
+        "copy": {
+          "title": "竖屏也有起承转合",
+          "subtitle": "9:16 原生构图 · 拇指热区 · 安全区"
+        },
+        "duration": 2.6
+      }
+    },
+    {
+      "id": "r08",
+      "name": "vaporwave",
+      "card": {
+        "page": "templates/big-card.html",
+        "layout": 0,
+        "first": "让情绪",
+        "keyword": "被记住",
+        "duration": 1
+      },
+      "style": {
+        "page": "templates/recipe-vaporwave.html",
+        "t0": 0.35,
+        "speed": 1,
+        "copy": {
+          "title": "复古未来主义",
+          "subtitle": "vaporwave · 霓虹渐变 · 网格地平线"
+        },
+        "duration": 2.6
+      }
+    },
+    {
+      "id": "r09",
+      "name": "risograph",
+      "card": {
+        "page": "templates/big-card.html",
+        "layout": 0,
+        "first": "让观点",
+        "keyword": "有温度",
+        "duration": 1
+      },
+      "style": {
+        "page": "templates/recipe-risograph.html",
+        "t0": 0.35,
+        "speed": 1,
+        "copy": {
+          "title": "油墨颗粒与手工感",
+          "subtitle": "risograph · 双色叠印 · 纸感颗粒"
+        },
+        "duration": 2.6
+      }
+    },
+    {
+      "id": "r10",
+      "name": "cyber-pixel",
+      "card": {
+        "page": "templates/big-card.html",
+        "layout": 0,
+        "first": "让技术",
+        "keyword": "可感知",
+        "duration": 1
+      },
+      "style": {
+        "page": "templates/cyber-pixel.html",
+        "t0": 0.35,
+        "speed": 1,
+        "copy": {
+          "title": "像素反馈实时发生",
+          "subtitle": "8-bit 故障艺术"
+        },
+        "duration": 2.6
+      }
+    },
+    {
+      "id": "r11",
+      "name": "editorial",
+      "card": {
+        "page": "templates/big-card.html",
+        "layout": 0,
+        "first": "让重点",
+        "keyword": "被看见",
+        "duration": 1
+      },
+      "style": {
+        "page": "templates/recipe-editorial.html",
+        "t0": 0.35,
+        "speed": 1,
+        "copy": {
+          "title": "排版建立阅读秩序",
+          "subtitle": "editorial · 大标题 · 严谨网格"
+        },
+        "duration": 2.6
+      }
+    },
+    {
+      "id": "r12",
+      "name": "generative",
+      "card": {
+        "page": "templates/big-card.html",
+        "layout": 0,
+        "first": "让规则",
+        "keyword": "长出画面",
+        "duration": 1
+      },
+      "style": {
+        "page": "templates/recipe-generative.html",
+        "t0": 0.35,
+        "speed": 1,
+        "copy": {
+          "title": "每次生成都可复现",
+          "subtitle": "种子化流场 · 规则涌现 · 参数显影"
+        },
+        "duration": 2.6
+      }
+    }
+  ],
+  "moreCard": {
+    "page": "templates/big-card.html",
+    "first": "从一句",
+    "keyword": "到成片",
+    "duration": 1.5
+  },
+  "flash": {
+    "page": "templates/segment.html",
+    "words": [
+      "确定",
+      "可复现",
+      "可验证",
+      "可交付"
+    ],
+    "durations": [
+      0.25,
+      0.25,
+      0.25,
+      0.25
+    ]
+  },
+  "ending": {
+    "page": "templates/segment.html",
+    "name": "把创意编译成片",
+    "duration": 3
+  },
+  "render": {
+    "quality": "master",
+    "preset": "master",
+    "concurrency": 4,
+    "outDir": "out/flagship-v6",
+    "profile": "premium",
+    "burnSubtitles": false
+  },
+  "assets": [],
+  "patches": []
+}

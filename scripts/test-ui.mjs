@@ -13,6 +13,7 @@
  * 纯 Node（不需要 Chrome/ffmpeg）。退出码 0/1。
  */
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createUiServer } from '../app/ui/serve.mjs';
@@ -51,20 +52,28 @@ async function getText(base, p) {
     section('首页与导航');
     const landing = await getText(base, '/app/');
     check('/app/ 200', landing.res.status === 200);
-    check('首页有产品名', landing.text.includes('code-video-showcase'));
-    check('首页列出六个界面', (landing.text.match(/class="card"/g) || []).length === 6, String((landing.text.match(/class="card"/g) || []).length));
-    for (const s of ['wizard', 'script', 'canvas', 'versions', 'review', 'frames']) {
-      check(`首页链到 ${s}`, landing.text.includes(`href="./${s}/"`));
+    check('首页有产品名', landing.text.includes('CVS Studio'));
+    const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+    check('首页版本与 package.json 一致且无旧页脚', landing.text.includes(`v${pkg.version}`) && !/v2\.9\.0/.test(landing.text), `v${pkg.version}`);
+    check('首页是持久工作台壳层', ['workspaceShell', 'workspaceFrame', 'workspaceInspector', 'briefComposer'].every((id) => landing.text.includes(`id="${id}"`)));
+    check('首页保留命令面板与构建入口', landing.text.includes('data-command-open') && landing.text.includes('id="buildButton"'));
+    for (const s of ['studio', 'wizard', 'script', 'canvas', 'versions', 'review', 'frames', 'verify', 'browser', 'overview']) {
+      check(`首页链到 ${s}`, landing.text.includes(`data-route="${s}"`));
     }
+    const overview = await getText(base, '/app/overview/');
+    check('/app/overview/ 保留产品概览', overview.res.status === 200 && overview.text.includes('产品概览'));
+    check('概览列出八个创作界面', (overview.text.match(/class="card"/g) || []).length === 8, String((overview.text.match(/class="card"/g) || []).length));
+    check('概览列出十二个画风案例', (overview.text.match(/class="case-card"/g) || []).length === 12, String((overview.text.match(/class="case-card"/g) || []).length));
+    check('画风案例带 Studio 风格入口', overview.text.includes('./studio/?panel=flow&style=flat&brief=') && overview.text.includes('style=generative'));
 
-    section('六个 surface 同源可用');
+    section('创作 surface 同源可用');
     const titles = {
-      wizard: '开始', script: '剧本表格', canvas: '画布', versions: '版本树', review: '评审', frames: '帧预览',
+      studio: 'Studio', wizard: '开始', script: '剧本表格', canvas: '画布', versions: '版本树', review: '评审', frames: '帧预览', verify: '证书复核',
     };
     for (const [s, title] of Object.entries(titles)) {
       const r = await getText(base, `/app/${s}/`);
       check(`/app/${s}/ 200 且标题含「${title}」`, r.res.status === 200 && r.text.includes(title), String(r.res.status));
-      check(`/app/${s}/ 有返回工作台入口`, r.text.includes('class="app-home"') && r.text.includes('href="/app/"'));
+      check(`/app/${s}/ 有返回工作台入口`, /class="[^"]*app-home[^"]*"/.test(r.text) && r.text.includes('href="/app/"'));
     }
 
     section('API 与反代');
@@ -76,6 +85,57 @@ async function getText(base, p) {
     const jobs = await fetch(base + '/jobs/does-not-exist');
     const jobsType = jobs.headers.get('content-type') || '';
     check('/jobs/* 反代到 API（目标不可达时 502 JSON）', jobs.status === 502 && jobsType.includes('application/json'), `${jobs.status} ${jobsType}`);
+    const project = await fetch(base + '/api/project');
+    const projectBody = await project.json();
+    check('/api/project is wired to the shared store', project.status === (fs.existsSync(path.join(ROOT, 'project.spec.json')) ? 200 : 404) && projectBody.ok === (project.status === 200), `status=${project.status}`);
+    const badProject = await fetch(base + '/api/project', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    check('/api/project rejects invalid spec', badProject.status === 400, `status=${badProject.status}`);
+    const studioProviders = await fetch(base + '/api/studio/providers');
+    const studioProviderBody = await studioProviders.json();
+    check('/api/studio/providers is wired', studioProviders.status === 200 && Array.isArray(studioProviderBody.providers), `status=${studioProviders.status}`);
+    const studioImportEscape = await fetch(base + '/api/studio/assets/import', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: '/../../Windows/win.ini' }),
+    });
+    check('/api/studio asset import blocks path traversal', studioImportEscape.status === 400, `status=${studioImportEscape.status}`);
+    const studioVideoBadInput = await fetch(base + '/api/studio/video', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ provider: 'motion', image: '../outside.png', duration: 1, fps: 10, width: 160, height: 90 }),
+    });
+    check('/api/studio video input errors return 400', studioVideoBadInput.status === 400, `status=${studioVideoBadInput.status}`);
+    const studioPage = await getText(base, '/app/studio/');
+    check('Studio exposes five creation panels', studioPage.res.status === 200 && ['assets', 'image', 'filters', 'video', 'flow'].every((p) => studioPage.text.includes(`data-panel="${p}"`)), `status=${studioPage.res.status}`);
+    check('Studio supports embedded workspace mode', studioPage.text.includes("classList.add('is-embedded')") && fs.readFileSync(path.join(ROOT, 'app/studio/style.css'), 'utf8').includes('.is-embedded .topbar'));
+    const workspaceJs = await getText(base, '/app/workspace.js');
+    const workspaceCss = await getText(base, '/app/workspace.css');
+    check('工作台壳层脚本与样式同源可用', workspaceJs.res.status === 200 && workspaceCss.res.status === 200 && workspaceJs.text.includes('workspaceShell'));
+    const externalRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'cvs-ui-external-'));
+    const externalUi = createUiServer(externalRoot, { apiTarget: 'http://127.0.0.1:1' });
+    const externalPort = await listen(externalUi);
+    try {
+      const externalBase = `http://127.0.0.1:${externalPort}`;
+      const externalStudio = await fetch(externalBase + '/app/studio/');
+      const externalLib = await fetch(externalBase + '/lib/filters/index.mjs');
+      check('Studio UI is served from the package for external project roots', externalStudio.status === 200 && externalLib.status === 200, `studio=${externalStudio.status} lib=${externalLib.status}`);
+      const cube = 'LUT_3D_SIZE 2\n' + Array.from({ length: 8 }, (_, i) => `${i % 2} ${Math.floor(i / 2) % 2} ${Math.floor(i / 4)}`).join('\n');
+      const lutImport = await fetch(externalBase + '/api/studio/luts/import', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ filename: 'test.cube', content: cube, name: 'Test LUT', author: 'CVS', license: 'MIT', allowRedistribution: true }),
+      });
+      const lutBody = await lutImport.json();
+      check('Studio imports a licensed LUT with metadata', lutImport.status === 200 && lutBody.lut?.allowRedistribution === true && /\.cube$/.test(lutBody.lut?.path || ''), `status=${lutImport.status}`);
+      const lutList = await fetch(externalBase + '/api/studio/luts');
+      const lutListBody = await lutList.json();
+      check('Studio lists imported LUTs', lutList.status === 200 && lutListBody.luts?.some((x) => x.sha256 === lutBody.lut?.sha256), `status=${lutList.status}`);
+      const badLut = await fetch(externalBase + '/api/studio/luts/import', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ filename: 'bad.cube', content: 'LUT_3D_SIZE 2\n0 0 0\n', license: 'MIT', allowRedistribution: true }),
+      });
+      check('Studio rejects malformed LUT files', badLut.status === 400, `status=${badLut.status}`);
+    } finally {
+      await close(externalUi);
+      fs.rmSync(externalRoot, { recursive: true, force: true });
+    }
 
     section('浏览器可导入的模块链');
     const specSrc = fs.readFileSync(path.join(ROOT, 'templates/spec.mjs'), 'utf8');

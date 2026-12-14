@@ -66,9 +66,170 @@ export const ease = {
     return jump === 'start' ? (Math.min(n, q + 1) / n) : q / n;
   },
 };
+/* PREMIUM_MOTION_START */
+/** Arbitrary cubic-bezier easing with x controls constrained to 0..1. */
+function premiumEaseError(message) {
+  const e = new Error(message); e.code = 'E_EASE'; return e;
+}
+
+export function cubicBezier(x1, y1, x2, y2) {
+  if (![x1, y1, x2, y2].every(Number.isFinite) || x1 < 0 || x1 > 1 || x2 < 0 || x2 > 1) {
+    throw premiumEaseError('cubic-bezier requires four finite controls; x1/x2 must be in [0,1]');
+  }
+  const sample = (t, a, b) => 3 * (1 - t) * (1 - t) * t * a + 3 * (1 - t) * t * t * b + t * t * t;
+  const slope = (t, a, b) => 3 * (1 - t) * (1 - t) * a + 6 * (1 - t) * t * (b - a) + 3 * t * t * (1 - b);
+  return function bezierEase(t) {
+    t = Math.min(1, Math.max(0, Number(t) || 0));
+    if (t === 0 || t === 1) return t;
+    let x = t;
+    for (let i = 0; i < 8; i++) {
+      const err = sample(x, x1, x2) - t;
+      if (Math.abs(err) < 1e-7) break;
+      const d = slope(x, x1, x2);
+      if (Math.abs(d) < 1e-7) break;
+      x -= err / d;
+    }
+    if (x < 0 || x > 1 || Math.abs(sample(x, x1, x2) - t) > 1e-5) {
+      let lo = 0, hi = 1;
+      for (let i = 0; i < 48; i++) {
+        x = (lo + hi) / 2;
+        if (sample(x, x1, x2) < t) lo = x; else hi = x;
+      }
+    }
+    return sample(x, y1, y2);
+  };
+}
+
+export function resolveEase(spec = 'linear') {
+  if (typeof spec === 'function') return spec;
+  if (Array.isArray(spec)) {
+    if (![2, 4].includes(spec.length) || !spec.every(Number.isFinite)) {
+      throw premiumEaseError(`ease bezier array must contain 2 or 4 finite numbers, got ${JSON.stringify(spec)}`);
+    }
+    return spec.length === 2 ? cubicBezier(0, spec[0], 1, spec[1]) : cubicBezier(...spec);
+  }
+  if (spec && typeof spec === 'object') {
+    const keys = ['x1', 'y1', 'x2', 'y2'];
+    if (!keys.every((k) => Number.isFinite(spec[k]))) {
+      throw premiumEaseError(`ease bezier object must contain finite x1/y1/x2/y2, got ${JSON.stringify(spec)}`);
+    }
+    return cubicBezier(spec.x1, spec.y1, spec.x2, spec.y2);
+  }
+  if (typeof spec !== 'string') throw premiumEaseError(`ease must be a name, function, bezier array or bezier object, got ${String(spec)}`);
+  return rateFunc(spec);
+}
+
+/** Motion-style director spring: exact visual duration plus bounce/velocity. */
+export function motionSpring({ duration = 0.8, bounce = 0.25, velocity = 0, from = 0, to = 1 } = {}) {
+  if (!(Number.isFinite(Number(duration)) && Number(duration) > 0)) throw new Error('spring duration must be finite > 0');
+  if (!Number.isFinite(Number(bounce)) || Number(bounce) < -1 || Number(bounce) > 1) throw new Error('spring bounce must be in [-1,1]');
+  if (!Number.isFinite(Number(velocity))) throw new Error('spring velocity must be finite');
+  duration = Number(duration); bounce = Number(bounce); velocity = Number(velocity);
+  const zeta = bounce >= 0 ? 1 - 0.55 * bounce : 1 + 0.35 * -bounce;
+  const w0 = 4.2 / duration;
+  const raw = (t) => {
+    if (zeta < 1 - 1e-6) {
+      const wd = w0 * Math.sqrt(1 - zeta * zeta);
+      return 1 - Math.exp(-zeta * w0 * t) * (Math.cos(wd * t) + ((zeta * w0 + velocity) / wd) * Math.sin(wd * t));
+    }
+    if (Math.abs(zeta - 1) <= 1e-6) return 1 - Math.exp(-w0 * t) * (1 + (w0 + velocity) * t);
+    const s = Math.sqrt(zeta * zeta - 1);
+    const r1 = -w0 * (zeta - s), r2 = -w0 * (zeta + s);
+    const A = (-velocity - r2) / (r1 - r2), B = 1 - A;
+    return 1 - A * Math.exp(r1 * t) - B * Math.exp(r2 * t);
+  };
+  const end = raw(duration);
+  const fn = (t) => {
+    if (!(t > 0)) return from;
+    if (t >= duration) return to;
+    const norm = Math.abs(end) > 1e-9 ? raw(t) / end : 1 - Math.exp(-w0 * t);
+    return from + (to - from) * norm;
+  };
+  fn.duration = duration; fn.bounce = bounce; fn.velocity = velocity;
+  return fn;
+}
+
+function premiumStagger(n, opts = {}) {
+  const count = Math.max(0, Math.floor(Number(n) || 0));
+  if (count <= 1) return [0];
+  const lagRatio = Math.min(1, Math.max(0, Number(opts.lagRatio ?? 0.1)));
+  const total = Number(opts.total ?? 1);
+  const span = lagRatio * total;
+  const from = opts.from || 'start';
+  const easeFn = resolveEase(opts.ease || 'linear');
+  const mid = (count - 1) / 2;
+  let keys;
+  if (opts.grid) {
+    const grid = Array.isArray(opts.grid) ? { rows: opts.grid[0], cols: opts.grid[1] } : opts.grid;
+    const rows = Math.max(1, Math.floor(Number(grid.rows) || Math.ceil(Math.sqrt(count))));
+    const cols = Math.max(1, Math.floor(Number(grid.cols) || Math.ceil(count / rows)));
+    keys = Array.from({ length: count }, (_, i) => {
+      const r = Math.floor(i / cols), c = i % cols;
+      if (from === 'center') return Math.hypot((r - (rows - 1) / 2) / rows, (c - (cols - 1) / 2) / cols);
+      if (from === 'edges') return Math.min(r, rows - 1 - r, c, cols - 1 - c);
+      if (from === 'random') return hash01(i, Number(opts.seed) || 0);
+      return i / Math.max(1, count - 1);
+    });
+  } else {
+    keys = Array.from({ length: count }, (_, i) => {
+      if (from === 'center') return Math.abs(i - mid) / Math.max(1, mid);
+      if (from === 'edges') return Math.min(i, count - 1 - i) / Math.max(1, mid);
+      if (from === 'random') return hash01(i, Number(opts.seed) || 0);
+      return i / Math.max(1, count - 1);
+    });
+  }
+  if (from === 'random') {
+    const order = keys.map((key, i) => ({ key, i })).sort((a, b) => a.key - b.key || a.i - b.i);
+    const rank = new Array(count);
+    order.forEach((item, i) => { rank[item.i] = i / Math.max(1, count - 1); });
+    return rank.map((v) => easeFn(v) * span);
+  }
+  const maxKey = Math.max(...keys, 1e-9);
+  return keys.map((key) => easeFn(key / maxKey) * span);
+}
+
+function hash01(n, seed = 0) {
+  let h = Math.imul((n | 0) ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(seed | 0, 0xc2b2ae35);
+  h ^= h >>> 13; h = Math.imul(h, 0x27d4eb2f); h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+}
+
+function interpolateValue(a, b, t, custom) {
+  if (custom) return custom(a, b, t);
+  if (Array.isArray(a) && Array.isArray(b)) return a.map((v, i) => interpolateValue(v, b[i], t));
+  if (a && b && typeof a === 'object' && typeof b === 'object') {
+    const out = {};
+    for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) out[k] = interpolateValue(a[k], b[k], t);
+    return out;
+  }
+  return lerp(a, b, t);
+}
+
+function premiumTrack(points, opts = {}) {
+  const pts = points.map((p) => (Array.isArray(p)
+    ? { t: p[0], v: p[1], e: p[2] || opts.defaultEase || 'linear' }
+    : { t: p.t, v: p.v, e: p.ease || opts.defaultEase || 'linear' })).sort((a, b) => a.t - b.t);
+  return function at(t) {
+    if (!pts.length) return 0;
+    if (t <= pts[0].t) return pts[0].v;
+    if (t >= pts[pts.length - 1].t) return pts[pts.length - 1].v;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i], b = pts[i + 1];
+      if (t >= a.t && t <= b.t) {
+        const p = (t - a.t) / Math.max(1e-12, b.t - a.t);
+        return interpolateValue(a.v, b.v, resolveEase(b.e || a.e || opts.defaultEase || 'linear')(p), opts.interpolate);
+      }
+    }
+    return pts[pts.length - 1].v;
+  };
+}
+/* PREMIUM_MOTION_END */
 
 /** Manim-compatible lookup: rateFunc('smooth') / rateFunc(ease.outExpo). */
 export function rateFunc(name = 'smooth') {
+  /* PREMIUM_MOTION_START */
+  if (Array.isArray(name) || (name && typeof name === 'object' && ['x1', 'y1', 'x2', 'y2'].some((k) => k in name))) return resolveEase(name);
+  /* PREMIUM_MOTION_END */
   if (typeof name === 'function') return name;
   if (ease[name]) return ease[name];
   const camel = String(name).replace(/[-_\s]+(.)/g, (_, c) => c.toUpperCase());
@@ -86,6 +247,10 @@ export function rateFunc(name = 'smooth') {
  *   slow {280,60}
  */
 export function spring({ stiffness = 170, damping = 26, mass = 1, v0 = 0, from = 0, to = 1 } = {}) {
+  /* PREMIUM_MOTION_START */
+  const requested = arguments[0] || {};
+  if (requested.duration !== undefined || requested.bounce !== undefined || requested.velocity !== undefined) return motionSpring(requested);
+  /* PREMIUM_MOTION_END */
   const k = Math.max(1e-6, stiffness);
   const m = Math.max(1e-6, mass);
   const w0 = Math.sqrt(k / m);
@@ -135,6 +300,10 @@ export const invLerp = (a, b, v) => (v - a) / (b - a);
  * Returns normalized offsets in [0, lagRatio].
  */
 export function stagger(n, { lagRatio = 0.1, total = 1 } = {}) {
+  /* PREMIUM_MOTION_START */
+  const requested = arguments[1] || {};
+  if (requested.from || requested.ease || requested.grid || requested.seed !== undefined) return premiumStagger(n, requested);
+  /* PREMIUM_MOTION_END */
   if (n <= 1) return [0];
   const span = lagRatio * total;
   return Array.from({ length: n }, (_, i) => (i / (n - 1)) * span);
@@ -145,6 +314,13 @@ export function stagger(n, { lagRatio = 0.1, total = 1 } = {}) {
  *   const y = track([[0, 0], [0.24, 120, 'outExpo'], [0.8, 120]]) 
  */
 export function track(points, { defaultEase = 'linear' } = {}) {
+  /* PREMIUM_MOTION_START */
+  const requested = arguments[1] || {};
+  if (requested.interpolate || points.some((p) => {
+    const v = Array.isArray(p) ? p[1] : p.v;
+    return Array.isArray(v) || (v && typeof v === 'object');
+  })) return premiumTrack(points, requested);
+  /* PREMIUM_MOTION_END */
   const pts = points.map((p) => (Array.isArray(p)
     ? { t: p[0], v: p[1], e: p[2] || defaultEase }
     : { t: p.t, v: p.v, e: p.ease || defaultEase })).sort((a, b) => a.t - b.t);
@@ -358,6 +534,120 @@ export function drawKineticText(ctx, text, p, {
   ctx.restore();
   return layout;
 }
+/* PREMIUM_MOTION_START */
+function textUnits(text, unit, visualLines = null) {
+  const lines = visualLines || String(text).split('\n');
+  const out = [];
+  for (let li = 0; li < lines.length; li++) {
+    const line = lines[li];
+    if (unit === 'line') { out.push({ text: line, line: li, word: 0 }); continue; }
+    if (unit === 'char') {
+      splitGraphemes(line).forEach((ch, wi) => out.push({ text: ch, line: li, word: wi }));
+      continue;
+    }
+    if (typeof Intl !== 'undefined' && Intl.Segmenter) {
+      try {
+        const seg = new Intl.Segmenter('zh', { granularity: 'word' });
+        let wi = 0;
+        for (const part of seg.segment(line)) {
+          // Whitespace is a real advance unit. Dropping it collapses "alpha beta"
+          // into "alphabeta" and also makes visual-line reflow disagree with layout.
+          out.push({ text: part.segment, line: li, word: wi++, space: !part.segment.trim() });
+        }
+        continue;
+      } catch { /* fall through */ }
+    }
+    String(line).split(/(\s+)/).forEach((s, wi) => out.push({ text: s, line: li, word: wi, space: !s.trim() }));
+  }
+  return out;
+}
+
+/** Pure line/word/char mask-reveal plan used by premium pages. */
+export function premiumTextPlan(text, progress = 0, {
+  unit = 'line', x = 0, y = 0, maxWidth = 1200, font = '900 120px "Noto Sans SC"',
+  color = '#ffffff', lineHeight = 1.08, letterSpacing = 0, align = 'left',
+  tracking = [0.12, -0.03], scaleFrom = 0.92, skewFrom = -0.08,
+  stagger: staggerOpts = {}, duration = 0.55, ease = 'outExpo',
+  spring: springOpts = null, track: trackPoints = null, layout = null,
+} = {}) {
+  const p = clamp(progress);
+  const visualLines = layout && Array.isArray(layout.lines) ? layout.lines.map((line) => line.text) : null;
+  const units = textUnits(text, unit, visualLines);
+  const delays = stagger(Math.max(1, units.length), { lagRatio: 0.45, ...staggerOpts });
+  const easeFn = resolveEase(ease);
+  const springFn = springOpts ? motionSpring(springOpts) : null;
+  const trackFn = trackPoints ? track(trackPoints, { defaultEase: 'linear' }) : null;
+  const tr = Array.isArray(tracking) ? tracking : [Number(tracking) || 0, Number(tracking) || 0];
+  return {
+    text: String(text), progress: p, unit, x, y, maxWidth, font, color, lineHeight, letterSpacing, align,
+    units: units.map((u, i) => {
+      const local = clamp((p - delays[i]) / Math.max(1e-6, duration));
+      let e;
+      if (trackFn) e = Number(trackFn(local));
+      else if (springFn) e = local >= 1 ? 1 : Number(springFn(local * springFn.duration));
+      else e = easeFn(local);
+      if (!Number.isFinite(e)) throw premiumEaseError('text motion produced a non-finite progress value');
+      return {
+        ...u, index: i, delay: delays[i], local, progress: e, alpha: e, mask: clamp(e),
+        tracking: lerp(tr[0], tr[1], e),
+        scale: lerp(scaleFrom, 1, e),
+        skew: lerp(skewFrom, 0, e),
+      };
+    }),
+  };
+}
+
+function drawTrackedUnit(ctx, text, x, y, trackingEm, fontSize) {
+  const chars = splitGraphemes(text);
+  let cursor = x;
+  for (const ch of chars) {
+    ctx.fillText(ch, cursor, y);
+    cursor += ctx.measureText(ch).width + trackingEm * fontSize;
+  }
+  return cursor - x - trackingEm * fontSize;
+}
+
+/** Canvas mask reveal with tracking tighten + scale/skew; never uses ctx.filter. */
+export function drawPremiumText(ctx, text, progress, opts = {}) {
+  const layout = layoutCJK(ctx, text, opts.maxWidth ?? 1200, {
+    font: opts.font || '900 120px "Noto Sans SC"', lineHeight: opts.lineHeight ?? 1.08,
+    letterSpacing: opts.letterSpacing ?? 0, align: opts.align || 'left',
+  });
+  const plan = premiumTextPlan(text, progress, { ...opts, layout });
+  ctx.save();
+  ctx.font = plan.font;
+  ctx.fillStyle = plan.color;
+  ctx.textBaseline = 'alphabetic';
+  for (let li = 0; li < layout.lines.length; li++) {
+    const units = plan.units.filter((u) => u.line === li);
+    const widths = units.map((u) => ctx.measureText(u.text).width + u.tracking * layout.fontSize * Math.max(0, splitGraphemes(u.text).length - 1));
+    const total = widths.reduce((a, b) => a + b, 0);
+    let cursor = plan.x;
+    if (plan.align === 'center') cursor += (plan.maxWidth - total) / 2;
+    else if (plan.align === 'right') cursor += plan.maxWidth - total;
+    for (let wi = 0; wi < units.length; wi++) {
+      const u = units[wi];
+      if (u.progress > 0) {
+        const baseline = plan.y + li * layout.lineHeight;
+        const cx = cursor + widths[wi] / 2;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(cursor - 4, baseline - layout.fontSize * 1.08, widths[wi] + 8, layout.fontSize * 1.22 * u.mask);
+        ctx.clip();
+        ctx.translate(cx, baseline - layout.fontSize * 0.35);
+        ctx.transform(1, 0, u.skew, 1, 0, 0);
+        ctx.scale(u.scale, u.scale);
+        ctx.globalAlpha = u.alpha;
+        drawTrackedUnit(ctx, u.text, -widths[wi] / 2, layout.fontSize * 0.35, u.tracking, layout.fontSize);
+        ctx.restore();
+      }
+      cursor += widths[wi];
+    }
+  }
+  ctx.restore();
+  return { plan, layout };
+}
+/* PREMIUM_MOTION_END */
 
 // ── textures & post effects (browser only) ─────────────────────────────────
 

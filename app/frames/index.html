@@ -6,6 +6,7 @@
 <title>帧预览 · 逐帧实时预览</title>
 <link rel="stylesheet" href="/app/shared/home.css">
 <link rel="stylesheet" href="./style.css">
+<script src="/app/shared/ui.js"></script>
 </head>
 <body>
 <header class="topbar">
@@ -29,6 +30,8 @@
   <section class="stage-col">
     <div class="stage-wrap no-source" id="stageWrap">
       <img id="frameImg" alt="当前帧" draggable="false">
+      <video id="masterVideo" class="master-video letterbox" preload="metadata" playsinline hidden aria-label="已构建母版有声预览"></video>
+      <div id="safe-area" class="safe-area" hidden aria-hidden="true"></div>
       <div class="hud">
         <span id="hudFrame" class="hud-item strong">— / —</span>
         <span id="hudTc" class="hud-item mono">00:00:00:00</span>
@@ -59,6 +62,11 @@
           </select>
         </label>
         <button id="download" disabled class="ghost" title="下载当前帧 (D)">下载本帧</button>
+        <button id="loadMaster" type="button" class="ghost">载入有声母版</button>
+        <button id="fullscreenBtn" type="button" class="ghost">全屏</button>
+        <label class="chk"><input id="safeToggle" type="checkbox"> 安全区</label>
+        <label class="chk"><input id="letterboxToggle" type="checkbox" checked> Letterbox</label>
+        <span id="masterStatus" class="master-status" aria-live="polite">未载入母版</span>
       </div>
       <div class="row scrub">
         <input id="slider" type="range" min="0" max="0" step="1" value="0" aria-label="帧号" disabled>
@@ -110,6 +118,12 @@
       <h3>段表</h3>
       <!-- R9-W4：时间→文案可视化编辑——每段一行，双击改标题，改动直接进导出 copyPatch -->
       <div id="segList" class="seglist" aria-label="各段时间与文案"><p class="muted small">打开 live 源后列出每段的时间区间与标题。</p></div>
+    </section>
+
+    <section class="card">
+      <h3>有声预览说明</h3>
+      <p class="muted small">母版来自当前项目最近一次成功构建，包含最终音轨。项目有未构建修改时会明确标记为旧母版；低清有声草稿 API 暂不支持，编辑预览不会伪装成有声。</p>
+      <p class="muted small">音画同步使用视频帧回调与 120ms 偏差校正；逐帧按钮跳转同一视频时间码。</p>
     </section>
 
     <section class="card">

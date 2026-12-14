@@ -94,7 +94,8 @@ const small = path.join(ROOT, 'out', 'demo-360', 'showcase-360.mp4');
 fs.mkdirSync(path.dirname(small), { recursive: true });
 const rs = spawnSync(ffmpeg, ['-y', '-v', 'error', '-i', master, '-vf', 'scale=640:360:flags=bicubic',
   '-c:v', 'libx264', '-preset', 'slow', '-crf', '28', '-pix_fmt', 'yuv420p', '-threads', '1',
-  '-x264-params', 'threads=1:lookahead_threads=1', '-an', '-movflags', '+faststart', small], { windowsHide: true });
+  '-x264-params', 'threads=1:lookahead_threads=1', '-c:a', 'aac', '-b:a', '128k', '-ar', '48000',
+  '-movflags', '+faststart', small], { windowsHide: true });
 if (rs.status !== 0) { console.error('[ship-demo] downscale failed', String(rs.stderr || '').slice(-300)); process.exit(1); }
 
 const bytes = fs.statSync(small).size;
@@ -118,6 +119,6 @@ run(['bin/cvs.mjs', 'attest', path.relative(ROOT, DEST_MP4).split(path.sep).join
 const cert = JSON.parse(fs.readFileSync(path.join(ROOT, OUTDIR, 'attestation-360.json'), 'utf8'));
 cert.mp4 = DEST_MP4;
 cert.meta = cert.meta || {};
-cert.meta.demoNote = '41s fixture rendered at 1920x1080 then deterministic bicubic downscale (ffmpeg scale=640:360, x264 crf28 threads=1 bitexact-style params); layers.plan preserves master lineage. Rebuild: node scripts/ship-demo.mjs';
+cert.meta.demoNote = '41s fixture rendered at 1920x1080 then deterministic bicubic downscale (ffmpeg scale=640:360, x264 crf28 threads=1 bitexact-style params) with AAC 128k audio; layers.plan preserves master lineage. Rebuild: node scripts/ship-demo.mjs';
 fs.writeFileSync(path.join(ROOT, DEST_CERT), JSON.stringify(cert, null, 2));
 console.log(`[ship-demo] wrote ${DEST_MP4} (${(bytes / 1048576).toFixed(2)} MB) + ${DEST_CERT} + ${DEST_PLAN} + ${DEST_MANIFEST} (digest ${(cert.digest || '').slice(0, 12)}…)`);

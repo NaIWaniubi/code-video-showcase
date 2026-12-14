@@ -9,7 +9,9 @@
  * No npm packages, no bundled browser, no telemetry.
  */
 import { spawn, spawnSync } from 'node:child_process';
+import dns from 'node:dns/promises';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -107,6 +109,229 @@ export const DETERMINISTIC_RASTER_ARGS = [];
 export function extraChromeArgsFromEnv() {
   const raw = String(process.env.CVS_CHROME_ARGS || '').trim();
   return raw ? raw.split(',').map((s) => s.trim()).filter(Boolean) : [];
+}
+
+// ---------- renderer SSRF policy ----------
+
+export class RenderSsrfError extends Error {
+  constructor(message, options = {}) {
+    super(`[E_RENDER_SSRF] ${message}`, options);
+    this.name = 'RenderSsrfError';
+    this.code = 'E_RENDER_SSRF';
+  }
+}
+
+function ipv4Octets(host) {
+  if (net.isIP(host) === 4) return host.split('.').map(Number);
+  // WHATWG URL normally canonicalises these already. Keep the fallback for
+  // direct callers and for hosts reused by the request guard.
+  if (!/^(?:0x[0-9a-f]+|\d+)(?:\.(?:0x[0-9a-f]+|\d+)){0,3}$/i.test(host)) return null;
+  const parts = host.split('.');
+  if (parts.length > 4) return null;
+  const values = parts.map((part) => {
+    if (/^0x/i.test(part)) return parseInt(part.slice(2), 16);
+    if (/^0[0-7]+$/.test(part)) return parseInt(part.slice(1), 8);
+    return parseInt(part, 10);
+  });
+  if (values.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return null;
+  const missing = 4 - values.length;
+  for (let i = 0; i < missing; i++) values.splice(values.length - 1, 0, 0);
+  return values;
+}
+
+function blockedIpv4(octets) {
+  const [a, b, c] = octets;
+  if (a === 0 || a === 10 || a === 127 || a >= 224) return true;       // this-host/private/loopback/multicast/reserved
+  if (a === 100 && b >= 64 && b <= 127) return true;                   // CGNAT 100.64/10
+  if (a === 169 && b === 254) return true;                             // link-local / metadata
+  if (a === 172 && b >= 16 && b <= 31) return true;                    // 172.16/12
+  if (a === 192 && b === 168) return true;                             // 192.168/16
+  if (a === 192 && b === 0) return true;                               // 192.0.0/24 IETF assignments
+  if (a === 198 && (b === 18 || b === 19)) return true;                // benchmarking 198.18/15
+  if (a === 198 && b === 51 && c === 100) return true;                 // documentation
+  if (a === 203 && b === 0 && c === 113) return true;                  // documentation
+  return false;
+}
+
+function ipv6Bytes(host) {
+  let value = host.split('%')[0];
+  if (value.includes('.')) {
+    const dot = value.lastIndexOf(':');
+    if (dot < 0) return null;
+    const v4 = ipv4Octets(value.slice(dot + 1));
+    if (!v4) return null;
+    value = `${value.slice(0, dot + 1)}${((v4[0] << 8) | v4[1]).toString(16)}:${((v4[2] << 8) | v4[3]).toString(16)}`;
+  }
+  const halves = value.split('::');
+  if (halves.length > 2) return null;
+  const parseGroups = (side) => side ? side.split(':').filter(Boolean).map((g) => parseInt(g, 16)) : [];
+  const left = parseGroups(halves[0]);
+  const right = parseGroups(halves[1] || '');
+  if ([...left, ...right].some((g) => !Number.isInteger(g) || g < 0 || g > 0xffff)) return null;
+  const groups = halves.length === 2
+    ? [...left, ...Array(8 - left.length - right.length).fill(0), ...right]
+    : left;
+  if (groups.length !== 8) return null;
+  return groups.flatMap((g) => [(g >> 8) & 255, g & 255]);
+}
+
+function blockedIpv6(bytes) {
+  if (bytes.every((b) => b === 0)) return true;                         // unspecified
+  if (bytes.slice(0, 15).every((b) => b === 0) && bytes[15] === 1) return true; // loopback
+  if ((bytes[0] & 0xfe) === 0xfc) return true;                         // ULA fc00::/7
+  if (bytes[0] === 0xfe && (bytes[1] & 0xc0) === 0x80) return true;    // link-local fe80::/10
+  if (bytes[0] === 0xff) return true;                                  // multicast
+  if (bytes[0] === 0x20 && bytes[1] === 0x01 && bytes[2] === 0x0d && bytes[3] === 0xb8) return true; // documentation
+  if (bytes[0] === 0x01 && bytes.slice(1, 8).every((b) => b === 0)) return true; // discard 100::/64
+  // IPv4-mapped and IPv4-compatible forms.
+  if (bytes.slice(0, 12).every((b) => b === 0) || (bytes.slice(0, 10).every((b) => b === 0) && bytes[10] === 0xff && bytes[11] === 0xff)) {
+    return blockedIpv4(bytes.slice(12));
+  }
+  // NAT64 can embed a private IPv4 destination even though the outer address
+  // looks global. Reject the well-known prefix when its payload is non-public.
+  if (bytes[0] === 0x00 && bytes[1] === 0x64 && bytes[2] === 0xff && bytes[3] === 0x9b && bytes.slice(4, 12).every((b) => b === 0)) {
+    return blockedIpv4(bytes.slice(12));
+  }
+  // 6to4 embeds the IPv4 relay address in bytes 2..5.
+  if (bytes[0] === 0x20 && bytes[1] === 0x02) return blockedIpv4(bytes.slice(2, 6));
+  return false;
+}
+
+export function isPrivateIp(address) {
+  const family = net.isIP(address);
+  if (family === 4) return blockedIpv4(address.split('.').map(Number));
+  if (family === 6) {
+    const bytes = ipv6Bytes(address);
+    return bytes ? blockedIpv6(bytes) : true;
+  }
+  return false;
+}
+
+export function isPrivateHost(url) {
+  let host = '';
+  try { host = new URL(url).hostname; } catch { return false; }
+  if (!host) return false;
+  host = host.toLowerCase().replace(/^\[|\]$/g, '').split('%')[0];
+  if (/^localhost(?:$|\.)/.test(host) || /\.(?:localhost|local|internal|home\.arpa)$/.test(host)) return true;
+  if (net.isIP(host)) return isPrivateIp(host);
+  const v4 = ipv4Octets(host);
+  return v4 ? blockedIpv4(v4) : false;
+}
+
+export async function resolvePublicAddresses(hostname, lookup = dns.lookup) {
+  const host = String(hostname || '').replace(/^\[|\]$/g, '').split('%')[0];
+  if (!host) throw new RenderSsrfError('empty hostname');
+  if (net.isIP(host)) {
+    if (isPrivateIp(host)) throw new RenderSsrfError(`private or reserved address blocked: ${host}`);
+    return [host];
+  }
+  if (isPrivateHost(`http://${host}/`)) throw new RenderSsrfError(`private or reserved hostname blocked: ${host}`);
+  let records;
+  try { records = await lookup(host, { all: true, verbatim: true }); }
+  catch (error) { throw new RenderSsrfError(`DNS resolution failed for ${host}: ${error.message}`, { cause: error }); }
+  if (!Array.isArray(records) || records.length === 0) throw new RenderSsrfError(`DNS resolution returned no addresses for ${host}`);
+  const addresses = [...new Set(records.map((record) => record?.address).filter(Boolean))];
+  if (!addresses.length || addresses.some((address) => !net.isIP(address))) {
+    throw new RenderSsrfError(`DNS resolution returned an invalid address for ${host}`);
+  }
+  if (addresses.some((address) => isPrivateIp(address))) {
+    throw new RenderSsrfError(`hostname resolves to a private or reserved address: ${host}`);
+  }
+  return addresses;
+}
+
+export function buildHostResolverRules(hostname, addresses) {
+  const host = String(hostname || '').replace(/^\[|\]$/g, '');
+  const list = Array.isArray(addresses) ? addresses : [];
+  if (!host || /[\s,]/.test(host) || !list.length || list.some((address) => !net.isIP(address) || isPrivateIp(address))) {
+    throw new RenderSsrfError('cannot build DNS pinning rules for an unvalidated host');
+  }
+  const pinned = list.find((address) => net.isIP(address) === 4) || list[0];
+  return `MAP ${host} ${pinned}, MAP * ~NOTFOUND`;
+}
+
+export function hostResolverLaunchArgs(rules) {
+  return rules ? [`--host-resolver-rules=${rules}`, '--disable-async-dns', '--no-proxy-server'] : [];
+}
+
+/**
+ * Build the per-request policy shared by Playwright routing and CDP Fetch
+ * interception. Remote pages are deliberately single-document/same-origin:
+ * redirects and cross-origin subresources are denied because a shared browser
+ * cannot safely add host-resolver rules after launch.
+ */
+export function createRequestGuard({ initialUrl, localOrigin = null, remotePage = false } = {}) {
+  let initial;
+  let local = null;
+  try { initial = new URL(initialUrl); }
+  catch { throw new RenderSsrfError(`invalid initial URL: ${initialUrl}`); }
+  if (localOrigin) {
+    try { local = new URL(localOrigin).origin; }
+    catch { throw new RenderSsrfError(`invalid local origin: ${localOrigin}`); }
+  }
+  let documentSeen = false;
+  let error = null;
+  const waiters = [];
+  const requests = [];
+  const deny = (url, reason) => {
+    const denied = error || new RenderSsrfError(`${reason}: ${url}`);
+    error = denied;
+    for (const resolve of waiters.splice(0)) resolve(denied);
+    return { allow: false, error: denied };
+  };
+  const inspect = ({ url, resourceType = '', isNavigationRequest = false } = {}) => {
+    let parsed;
+    try { parsed = new URL(url); }
+    catch { return deny(url, 'invalid request URL'); }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return deny(url, `scheme ${parsed.protocol} is not allowed`);
+    }
+    const sameLocal = !remotePage && local !== null && parsed.origin === local;
+    if (!sameLocal && isPrivateHost(parsed.href)) return deny(url, 'private, loopback, or link-local address blocked');
+    const isDocument = String(resourceType).toLowerCase() === 'document' || isNavigationRequest;
+    if (isDocument) {
+      if (documentSeen) return deny(url, 'remote redirect or secondary navigation blocked');
+      if (parsed.href !== initial.href) return deny(url, 'main document URL changed');
+      documentSeen = true;
+    }
+    if (!sameLocal && parsed.origin !== initial.origin) return deny(url, 'cross-origin remote subresource blocked');
+    requests.push(parsed.href);
+    return { allow: true, url: parsed.href };
+  };
+  return {
+    inspect,
+    requests,
+    get error() { return error; },
+    waitForError() {
+      if (error) return Promise.resolve(error);
+      return new Promise((resolve) => waiters.push(resolve));
+    },
+    throwIfBlocked() { if (error) throw error; },
+  };
+}
+
+export async function installCdpRequestGuard(client, sessionId, policy) {
+  const off = client.on('Fetch.requestPaused', (params, sid) => {
+    if (sid !== sessionId) return;
+    const result = policy.inspect({ url: params?.request?.url, resourceType: params?.resourceType });
+    const pending = result.allow
+      ? client.send('Fetch.continueRequest', { requestId: params.requestId }, sid)
+      : client.send('Fetch.failRequest', { requestId: params.requestId, errorReason: 'BlockedByClient' }, sid);
+    // A redirect can invalidate a request between pause and fail/continue. The
+    // policy error is already recorded; do not turn that race into an unhandled
+    // rejection that masks E_RENDER_SSRF.
+    pending.catch(() => {});
+  });
+  try {
+    await client.send('Fetch.enable', { patterns: [{ urlPattern: '*', requestStage: 'Request' }] }, sessionId);
+  } catch (error) {
+    off();
+    throw error;
+  }
+  return async () => {
+    off();
+    try { await client.send('Fetch.disable', {}, sessionId); } catch { /* page already closed */ }
+  };
 }
 
 export class Cdp {
@@ -262,10 +487,16 @@ export async function launch({
   const started = Date.now();
   while (Date.now() - started < timeout) {
     if (fs.existsSync(portFile)) {
-      const txt = fs.readFileSync(portFile, 'utf8').trim().split(/\r?\n/);
-      port = parseInt(txt[0], 10);
-      wsPath = txt[1] || '';
-      if (port && wsPath) break;
+      try {
+        const txt = fs.readFileSync(portFile, 'utf8').trim().split(/\r?\n/);
+        port = parseInt(txt[0], 10);
+        wsPath = txt[1] || '';
+        if (port && wsPath) break;
+      } catch (error) {
+        // Chrome may create the file before releasing its handle. Under 4-way
+        // cold starts this briefly surfaces as EBUSY/EPERM on Windows.
+        if (!['EBUSY', 'EPERM', 'EACCES'].includes(error.code)) throw error;
+      }
     }
     if (proc.exitCode !== null) break;
     await sleep(60);
@@ -373,15 +604,23 @@ export async function evaluate(client, sessionId, fn, arg, timeoutMs) {
 /** Poll a page expression until truthy. */
 export async function waitFor(client, sessionId, fn, {
   timeout = 120000, interval = 80, label = 'condition', warnAfter = 30000, warn = null,
+  shouldAbort = null,
 } = {}) {
   const started = Date.now();
   let lastErr = null;
   let warned = false;
+  const checkAbort = () => {
+    if (typeof shouldAbort !== 'function') return;
+    const aborted = shouldAbort();
+    if (aborted) throw aborted instanceof Error ? aborted : new Error(String(aborted));
+  };
   while (Date.now() - started < timeout) {
-    try {
-      const v = await evaluate(client, sessionId, fn);
-      if (v) return v;
-    } catch (e) { lastErr = e; }
+    checkAbort();
+    let v;
+    try { v = await evaluate(client, sessionId, fn); }
+    catch (e) { lastErr = e; v = undefined; }
+    checkAbort();
+    if (v) return v;
     const elapsed = Date.now() - started;
     // 卡住要看得见。重启浏览器后的首个页面若迟迟不 ready，以前会静默到 timeout
     // （默认 120s）才报错，日志上看起来像挂死。超过 warnAfter 先告警一次。

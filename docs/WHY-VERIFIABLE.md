@@ -1,7 +1,7 @@
 # 为什么「可验证」是唯一的护城河
 ### —— 对标 HyperFrames / OpenFilm 的《same input, same video》：话术 vs 哈希
 
-> 2026-11-24 发布口径定稿。本文所有数字来自本仓库当轮实测（提交 `1c2a904`，v4.12.0+），命令可逐条复跑。
+> 2026-11-28 更新。本文数字来自本仓库当轮实测（v4.18.1），命令可逐条复跑。
 
 ## 1. 赛道现状：人人都说确定性，没人出示证据
 
@@ -21,7 +21,7 @@
 诚实是这篇文能存在的前提。本仓 11-23 的六路审计（61 条 finding）先扒了自己的皮：
 
 1. **门禁薛定谔**：主 CI 测试步骤 `| tee` 吞退出码，`ok:false` 时步骤照样绿——我们差点用假绿去指控别人没证据。修：pipefail + `tallySuite` 聚合强一致（`failed:0` 与 `ok:false` 同屏这种谎报被回归钉死）。
-2. **S8 冷重跑像素漂移**：同参三连跑逐帧互异。定案：病灶不是玄学的 GPU 调度，是捕获模式启发式把页面误踢进 CDP 合成器截图链（实测 raw/canvas 各 3/3 逐字节同、cdp 6 次 2 偏）。修后复现配置三连跑**容器层+解码帧层全同**。
+2. **S8 冷重跑像素漂移**：同参三连跑逐帧互异。首轮定案病灶是捕获模式启发式把页面误踢进 CDP 合成器截图链；v4.17 又定位到 impact 非整数相位与 ink-wash 静态日轮的光栅历史态，分别用相位量化和预烘焙消除。修后复现配置三连跑**容器层+解码帧层全同**。
 3. **缓存混拼**：`capture/format/crf` 等旋钮不进段哈希，非默认参数产物会毒化「同内容同缓存」承诺。修：knobs 折进缓存键+manifest 记账，全默认不失效 warm 缓存。
 
 **没有这一段，第 3 节的证书就是空口白话。** 竞品若认真做审计，大概率也会挖出同族问题——区别只是他们还没人公开挖。
@@ -49,13 +49,13 @@ cvs attest out/master.mp4 --verify attestation.json
 
 - 幂等：`determinism-check --video --runs 3`（640×360 cyber-neon，当年漂移复现配置）→ 容器+帧层逐字节同。
 - 全链：mini-41s `--strict` e2e → QA 21 PASS/0 FAIL → 旗舰 demo 入库；fresh-clone `cvs attest --verify` 对 1230 帧/19 段血缘复跑 → container/frames/plan match、toolchain differ、`verdict=pass-with-note`（exit 0）。
-- 负例（防自证）：篡改 attestation 帧摘要 / 重编码像素变体 → verify 必红且指认到层与帧号（`test-attest` B4/C 组固化）。
+- 负例（防自证）：篡改 attestation 帧摘要 → verify 必红且指认到层与帧号（`test-attest` B 组固化）。重编码像素变体尚未单独纳入 C 组，本文不宣称已覆盖。
 - 回归网：UNIT 全套由 `scripts/test-all.mjs --json` 机器汇总；golden 位级基线 4 projects × 3 frames = 12 静帧每次 CI 对账。
-- **跨机实证**：`cross-machine-proof.yml` 在 Ubuntu 与 Windows 上用同一 @fontsource 字体栈、同一页面、同一参数各渲 2s，比较**解码帧 framemd5**（容器 sha 只作 note，因为 mux 元数据跨平台本就可能不同）。徽章结果即活体证据，不是 README 话术。
+- **跨机实证**：`cross-machine-proof.yml` 定义 Ubuntu 与 Windows 同字体栈、同页面、同参数的 2 秒渲染，比较**解码帧 framemd5**（容器 sha 只作 note）。公开徽章结果以实际 CI 为准；在公开前不宣称已有跨机活体证明。
 
 ## 5. 我们不强辩什么（边界即信用）
 
-- **静帧级幂等是硬承诺；视频级"一次成像"**：交付物出片时即封存证书，此后任何非同 toolchain 重放都属于"另一支片子"——这是渲染管线（浏览器光栅化）的物理边界，我们把它写进证书语义而不是藏进脚注。
+- **同 toolchain 的视频级幂等是硬门禁**：`determinism-check --video` 已进入 nightly 且失败会红。跨 toolchain 重放属于另一套光栅环境，证书会如实标差异，不把“同机稳定”冒充“任意机器位级一致”。
 - 音频层不在 attest v1 范围（合成器链确定性另行验证）；跨**大版本** ffmpeg/Chrome 的字节级一致不作为承诺，证书会如实标 toolchain diff。
 - 赛道竞品没有"错"——他们只是没把可验证当产品主张。若他们明天跟进，本文的对照表欢迎更新。
 

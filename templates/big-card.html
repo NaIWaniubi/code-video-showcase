@@ -18,6 +18,13 @@ import { loadFonts, clamp, ease, rng, mulberry32, motionProfile } from './common
 import { themeFromURL, cardColors, mix } from './themes.js';
 import { createEditBridge, mergePatches } from './edit-bridge.mjs';
 import { transitionParams, rateFunc, springs, drawGrain, drawScanlines, drawPaperTexture } from './motion.js';
+/* PREMIUM_MOTION_START */
+import { isPremiumProfile, premiumConfigFromSearch } from './common.js';
+import { motionSpring, track, drawPremiumText } from './motion.js';
+import { applyPremiumPost, premiumFrameBudget } from './effects.mjs';
+import { premiumCarrier, premiumCarrierBoundary } from './generative.mjs';
+import { PREMIUM_SEAM_DEFAULTS } from './transitions.mjs';
+/* PREMIUM_MOTION_END */
 // G12：画幅缩放唯一真值（K = min(W/1920, H/1080)）+ 字阶下限 + 安全区。
 import { scaleK, safe as safeArea, typeSize } from './tokens.mjs';
 
@@ -66,6 +73,14 @@ if (stageEl) {
 const ctx = canvas.getContext('2d');
 // ---------- per-card config (pass via the --page URL, e.g. --page "/big-card.html?layout=1&index=2") ----------
 const p = new URLSearchParams(location.search);
+/* PREMIUM_MOTION_START */
+const PREMIUM = isPremiumProfile(location.search);
+const MOTION = premiumConfigFromSearch(location.search);
+const PREMIUM_TEXT = MOTION.text || {};
+const PREMIUM_STAGGER = MOTION.stagger || {};
+const PREMIUM_POST = MOTION.post || {};
+window.__premiumBudget = PREMIUM ? premiumFrameBudget({ width: W, height: H, ...PREMIUM_POST }) : null;
+/* PREMIUM_MOTION_END */
 // FINDING-5（v4.12/G4）：动画时钟由段时长驱动，不再硬编 1.0s。
 // 以前 renderFrame 直接把绝对秒 clamp(u,0,1)：flash 的 0.5s 段只烧进半截入场动画，
 // structure.card>1 的卡从第 1 秒起冻结。plan 对 card/more/flash 段都下发
@@ -746,6 +761,101 @@ function drawLayer(layer, slamInfo, dx = 0, dy = 0) {
   ctx.drawImage(layer.sharp, 0, 0);
   ctx.restore();
 }
+/* PREMIUM_MOTION_START */
+function drawPremiumCarrier(t, exitP) {
+  const L = ASSETS.L;
+  const carrierOpts = {
+    ease: MOTION.carrier?.ease || 'linear',
+    spring: MOTION.carrier?.spring || MOTION.spring || null,
+    track: MOTION.carrier?.track || MOTION.track || null,
+    transition: MOTION.carrier?.transition || MOTION.transition || 'none',
+    transitionDur: MOTION.carrier?.transitionDur ?? MOTION.transitionDur ?? 1,
+    transitionAmp: MOTION.carrier?.transitionAmp ?? MOTION.transitionAmp ?? 1,
+  };
+  const state = t < 0.42
+    ? premiumCarrier({ t: clamp(t / 0.42), duration: 1, from: 1.16, to: 0.82, ease: 'outExpo', seam: MOTION.seam?.entry || PREMIUM_SEAM_DEFAULTS.card.entry, ...carrierOpts })
+    : premiumCarrier({ t: exitP, duration: 1, from: 1.16, to: -0.16, ease: 'linear', seam: MOTION.seam?.exit || PREMIUM_SEAM_DEFAULTS.card.exit, ...carrierOpts });
+  const x = state.x * W, y = state.y * H + (L.keyY - H / 2);
+  const h = Math.max(40, Math.round(H * 0.46));
+  ctx.save();
+  ctx.globalAlpha = t < 0.42 ? 0.5 * (1 - t / 0.42) : 0.5 * Math.sin(Math.PI * exitP);
+  ctx.fillStyle = PAL.speedLine;
+  ctx.fillRect(x, y - h / 2, Math.max(2, Math.round(W * 0.004)), h);
+  ctx.restore();
+  return state;
+}
+
+function drawPremiumCardFrame(u) {
+  const t = clamp(u / DURATION, 0, 1);
+  const exitStart = Number(MOTION.exitStart) || 0.72;
+  const exitP = clamp((t - exitStart) / Math.max(0.01, 1 - exitStart));
+  const cardTrack = MOTION.card?.track || MOTION.track;
+  const cardSpring = MOTION.card?.spring || MOTION.spring;
+  let exitE = exitP;
+  if (cardTrack) exitE = Number(track(cardTrack, { defaultEase: 'linear' })(exitP));
+  else if (cardSpring) { const fn = motionSpring(cardSpring); exitE = exitP >= 1 ? 1 : Number(fn(exitP * fn.duration)); }
+  const dx = -W * 1.35 * exitE;
+  const scale = 1 - 0.06 * exitE;
+  const alpha = 1 - exitP;
+  const L = ASSETS.L;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.translate(dx, 0);
+  ctx.translate(W / 2, H / 2); ctx.scale(scale, scale); ctx.translate(-W / 2, -H / 2);
+  drawBackground();
+  drawGlow(t < 0.16 ? 1 - t / 0.16 : 0, L.glow);
+  const carrierState = drawPremiumCarrier(t, exitP);
+
+  const textOpts = {
+    unit: PREMIUM_TEXT.unit || 'line',
+    tracking: PREMIUM_TEXT.tracking || [0.16, -0.035],
+    scaleFrom: PREMIUM_TEXT.scaleFrom ?? 0.9,
+    skewFrom: PREMIUM_TEXT.skewFrom ?? -0.1,
+    stagger: PREMIUM_STAGGER,
+    ease: PREMIUM_TEXT.ease || [0.16, 1, 0.3, 1],
+    duration: PREMIUM_TEXT.duration || 0.42,
+    spring: PREMIUM_TEXT.spring || null,
+    track: PREMIUM_TEXT.track || null,
+  };
+  const firstTextY = PREMIUM ? L.firstY - 24 : L.firstY;
+  const keyTextY = PREMIUM ? L.keyY + 24 : L.keyY;
+  drawPremiumText(ctx, STATE.first.text, clamp(t / 0.38), {
+    ...textOpts, x: 0, y: firstTextY, maxWidth: L.maxTextW,
+    font: `700 ${L.firstSize}px ${FONT}`, color: PAL.firstColor, align: 'center',
+  });
+  drawSpeedLines(t < 0.16 ? t / 0.16 : 0, 18, PAL.speedLine, L.speed);
+  drawPremiumText(ctx, STATE.keyword.text, clamp((t - 0.14) / 0.44), {
+    ...textOpts, x: 0, y: keyTextY, maxWidth: L.maxTextW,
+    font: `900 ${L.keySize}px ${FONT}`, color: PAL.keyColor, align: 'center',
+  });
+  if (t >= 0.45) drawUnderline(t);
+  if (exitP > 0) drawSpeedLines(exitP, 26, PAL.speedLine, { ...L.speed, x: W * 0.82 });
+
+  const footIndex = `STYLE ${String(STATE.index).padStart(2, '0')} / ${STATE.total}`;
+  ctx.fillStyle = PAL.footerStyle; ctx.font = L.footIndexFont; ctx.textAlign = 'right';
+  ctx.fillText(footIndex, L.footerRight, L.footY);
+  ctx.textAlign = 'left'; ctx.fillStyle = PAL.footerBrand; ctx.font = L.footBrandFont;
+  ctx.fillText(STATE.brand, L.footerLeft, L.footY);
+  drawBrandLogo();
+  ctx.restore();
+
+  if (exitP >= 0.98) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    drawBackground();
+  }
+  applyPremiumPost(ctx, canvas, { W, H, t, ...PREMIUM_POST });
+  const boundary = premiumCarrierBoundary();
+  window.__premiumCardExit = {
+    offscreen: exitP >= 0.98 || dx <= -W * 1.2, progress: exitP, dx, scale, alpha,
+    carrier: exitP >= 1 ? boundary.exit : carrierState,
+  };
+  const info = { scale, dx: 0, dy: 0, alpha, blurT: 1 };
+  registerHits(STATE, { s1: info, s2: info, sx: dx, sy: 0, footIndex });
+}
+/* PREMIUM_MOTION_END */
 
 // ---------- hit map（D3 编辑契约：只登记矩形，不额外绘制像素） ----------
 // rect 一律是画布位图坐标；slam 缩放/位移与全局 shake 都折算进去，和实际绘制位置一致。
@@ -867,6 +977,9 @@ window.renderFrame = (u) => {
   bridge.setTime(u);
   bridge.begin();
   const S = ensureState();
+  /* PREMIUM_MOTION_START */
+  if (PREMIUM) { drawPremiumCardFrame(u); return; }
+  /* PREMIUM_MOTION_END */
 
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, W, H);

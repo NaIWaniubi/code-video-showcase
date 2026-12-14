@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "apply": false,
+  "name": "browser-bot-smoke",
+  "profileName": "default",
+  "headless": true,
+  "saveState": true,
+  "storageStatePath": null,
+  "allowPrivateNetwork": false,
+  "timeoutMs": 30000,
+  "retries": 1,
+  "steps": [
+    {
+      "id": "open",
+      "action": "navigate",
+      "params": {
+        "url": "https://example.com/",
+        "waitUntil": "domcontentloaded"
+      }
+    },
+    {
+      "id": "heading",
+      "action": "extract",
+      "params": {
+        "selector": "h1",
+        "mode": "text"
+      }
+    },
+    {
+      "id": "capture",
+      "action": "screenshot",
+      "params": {
+        "outPath": "example.png",
+        "fullPage": false
+      }
+    }
+  ]
+}

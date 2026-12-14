@@ -1,0 +1,142 @@
+@layer tokens {
+  :root {
+    color-scheme: dark;
+
+    /* CVS stage stays neutral in both themes so grading is not biased. */
+    --stage: #0a0a0c;
+    --stage-foreground: #f4f4f8;
+    --stage-muted: #c2c2cf;
+    --background: light-dark(#ffffff, #16161a);
+    --surface-1: light-dark(#f7f7f8, #1b1b20);
+    --surface-2: light-dark(#f0f0f2, #222228);
+    --surface-3: light-dark(#ffffff, #2a2a32);
+    --foreground: light-dark(#1b1b20, #e6e6ee);
+    --foreground-2: light-dark(#3c3c46, #c2c2cf);
+    --muted-foreground: light-dark(#62626f, #8a8a9e);
+    --placeholder: light-dark(#62626f, #9a9aad);
+    --disabled: light-dark(#e2e2e6, #34343e);
+    --disabled-foreground: light-dark(#8a8a96, #6e6e82);
+    --border: light-dark(#e2e2e6, #34343e);
+    --border-strong: light-dark(#858592, #6e6e82);
+
+    /* shadcn-style semantic aliases. */
+    --card: var(--surface-1);
+    --popover: var(--surface-3);
+    --primary: var(--accent-solid);
+    --primary-foreground: var(--accent-ink);
+    --secondary: var(--surface-2);
+    --secondary-foreground: var(--foreground);
+    --muted: var(--muted-foreground);
+    --muted-surface: var(--surface-2);
+    --accent-brand: light-dark(#b4532f, #e08a68);
+    --accent-brand-2: light-dark(#c25e3d, #f0a184);
+    --accent: var(--accent-brand);
+    --accent-solid: #d97757;
+    --accent-ink: #1c120d;
+    --accent-2: var(--accent-brand-2);
+    --accent-soft: color-mix(in oklab, var(--accent) 14%, transparent);
+    --destructive: light-dark(#c2372b, #f0877c);
+    --danger: var(--destructive);
+    --input: var(--surface-2);
+    --ring: light-dark(#0b8cbf, #4cc9f0);
+    --cue: light-dark(#0b8cbf, #4cc9f0);
+    --success: light-dark(#187a43, #62c98c);
+    --warning: light-dark(#8a5a00, #f2c96d);
+    --info: light-dark(#0b6fa8, #4cc2ff);
+    --ok: var(--success);
+    --warn: var(--warning);
+    --err: var(--danger);
+    --overlay: color-mix(in oklab, var(--stage) 72%, transparent);
+
+    /* Typography.
+       T-UI-SUBSET-SWITCH: 已切换到 T 生成的 /shared/fonts/ui/ 400/600 子集；
+       未覆盖字符回落到系统字体，不再请求 15 个 Noto 全量 shard。 */
+    --font-sans: "CVS UI Sans", "CVS UI CJK", system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+    --font-mono: "CVS UI Mono", "CVS UI CJK", ui-monospace, "Cascadia Mono", Consolas, "Microsoft YaHei", monospace;
+    --text-2xs: 10.5px;
+    --text-xs: 11px;
+    --text-sm: 12px;
+    --text-base: 13px;
+    --text-md: 14px;
+    --text-lg: 16px;
+    --text-xl: 20px;
+    --text-2xl: 24px;
+    --text-3xl: 32px;
+    --leading-xs: 1.4;
+    --leading-sm: 1.45;
+    --leading-base: 1.5;
+    --leading-md: 1.55;
+    --leading-lg: 1.4;
+    --leading-xl: 1.3;
+    --leading-2xl: 1.25;
+    --leading-3xl: 1.15;
+    --weight-normal: 400;
+    --weight-medium: 500;
+    --weight-semibold: 600;
+    --weight-bold: 700;
+
+    /* Spacing, shape and elevation. */
+    --sp-1: 4px;
+    --sp-2: 8px;
+    --sp-3: 12px;
+    --sp-4: 16px;
+    --sp-5: 20px;
+    --sp-6: 24px;
+    --sp-8: 32px;
+    --sp-10: 40px;
+    --sp-12: 48px;
+    --r-1: 4px;
+    --r-2: 6px;
+    --r-3: 8px;
+    --r-4: 12px;
+    --r-5: 16px;
+    --r-full: 999px;
+    --radius: var(--r-3);
+    --shadow-1: 0 1px 2px light-dark(rgba(15, 15, 20, .08), rgba(0, 0, 0, .5));
+    --shadow-2: 0 4px 16px light-dark(rgba(15, 15, 20, .12), rgba(0, 0, 0, .45));
+    --shadow-3: 0 16px 48px light-dark(rgba(15, 15, 20, .18), rgba(0, 0, 0, .6));
+    --control-h-sm: 28px;
+    --control-h-md: 32px;
+    --control-h-lg: 40px;
+
+    /* Motion. */
+    --dur-fast: 120ms;
+    --dur-base: 180ms;
+    --dur-med: 240ms;
+    --dur-slow: 320ms;
+    --ease-out: cubic-bezier(.2, 0, 0, 1);
+    --ease-in: cubic-bezier(.4, 0, 1, 1);
+    --ease-move: cubic-bezier(.65, 0, .35, 1);
+
+    /* Product shell. */
+    --topbar-h: 48px;
+    --side-w: 208px;
+    --inspect-w: 320px;
+    --bottom-h: 144px;
+
+    /* Legacy Studio / home aliases: existing JS and pages keep working. */
+    --bg: var(--background);
+    --bg-2: var(--surface-1);
+    --panel: var(--surface-1);
+    --panel-2: var(--surface-2);
+    --line: var(--border);
+    --line-soft-color: color-mix(in oklab, var(--foreground) 8%, transparent);
+    --line-soft: var(--line-soft-color);
+    --ink: var(--foreground);
+    --dim: var(--muted-foreground);
+    --mono: var(--font-mono);
+    --sans: var(--font-sans);
+  }
+
+  :root[data-theme="light"] { color-scheme: light; }
+  :root[data-theme="dark"] { color-scheme: dark; }
+
+  @media (prefers-reduced-motion: reduce) {
+    :root {
+      --dur-fast: 1ms;
+      --dur-base: 1ms;
+      --dur-med: 1ms;
+      --dur-slow: 1ms;
+    }
+  }
+}

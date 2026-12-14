@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "apply": false,
+  "name": "agent-reliability-demo",
+  "profileName": "default",
+  "headless": true,
+  "saveState": true,
+  "storageStatePath": null,
+  "allowPrivateNetwork": false,
+  "timeoutMs": 30000,
+  "retries": 1,
+  "steps": [
+    {
+      "id": "open-example",
+      "action": "navigate",
+      "params": { "url": "https://example.com/", "waitUntil": "domcontentloaded" }
+    },
+    {
+      "id": "verify-title",
+      "action": "assert",
+      "params": { "mode": "title", "contains": "Example Domain" }
+    },
+    {
+      "id": "verify-heading",
+      "action": "assert",
+      "params": {
+        "selector": { "role": "heading", "name": "Example Domain", "exact": true },
+        "mode": "text",
+        "contains": "Example Domain"
+      }
+    },
+    {
+      "id": "collect-diagnostics",
+      "action": "inspect",
+      "params": { "networkLimit": 50, "consoleLimit": 50, "clear": false }
+    }
+  ]
+}

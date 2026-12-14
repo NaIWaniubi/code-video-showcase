@@ -1,0 +1,122 @@
+{
+  "schema": "cvs.audio-assets/v1",
+  "name": "CVS Original Drum One-Shots",
+  "author": "CVS contributors",
+  "source": "Original procedural synthesis created for CVS; no third-party recordings or samples.",
+  "license": "CC0-1.0",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "allowRedistribution": true,
+  "sampleRate": 48000,
+  "assets": [
+    {
+      "id": "kick-0",
+      "kind": "kick",
+      "path": "kick-0.wav",
+      "bytes": 44204,
+      "sha256": "d906f227f40c8d07a3516628a541b6aa10e896dfa83e0f37557947c48d7b0fe6",
+      "sampleRate": 48000,
+      "channels": 1,
+      "license": "CC0-1.0",
+      "allowRedistribution": true
+    },
+    {
+      "id": "kick-1",
+      "kind": "kick",
+      "path": "kick-1.wav",
+      "bytes": 44204,
+      "sha256": "273be39eb1a15394d6040eb28cfae7429a8fccdfd08b4220b5f6ba555f9a3af5",
+      "sampleRate": 48000,
+      "channels": 1,
+      "license": "CC0-1.0",
+      "allowRedistribution": true
+    },
+    {
+      "id": "snare-0",
+      "kind": "snare",
+      "path": "snare-0.wav",
+      "bytes": 23084,
+      "sha256": "14ca2ec68df8b92afe84751264371f84708f2603570bbb8a37b203cb376e1886",
+      "sampleRate": 48000,
+      "channels": 1,
+      "license": "CC0-1.0",
+      "allowRedistribution": true
+    },
+    {
+      "id": "snare-1",
+      "kind": "snare",
+      "path": "snare-1.wav",
+      "bytes": 23084,
+      "sha256": "ed90edc48dd47ca762a7027031abd695e3a60b1f0490f268b19d422c7cf04c9d",
+      "sampleRate": 48000,
+      "channels": 1,
+      "license": "CC0-1.0",
+      "allowRedistribution": true
+    },
+    {
+      "id": "clap-0",
+      "kind": "clap",
+      "path": "clap-0.wav",
+      "bytes": 26924,
+      "sha256": "2b2bd343b5db017768c4361d7f652b109ac6d9e53a52c06d384e6ada43bf331e",
+      "sampleRate": 48000,
+      "channels": 1,
+      "license": "CC0-1.0",
+      "allowRedistribution": true
+    },
+    {
+      "id": "clap-1",
+      "kind": "clap",
+      "path": "clap-1.wav",
+      "bytes": 26924,
+      "sha256": "74974c6b5069db114548d5b6b030e5397cc820213804af179bef8c8b426e9d8f",
+      "sampleRate": 48000,
+      "channels": 1,
+      "license": "CC0-1.0",
+      "allowRedistribution": true
+    },
+    {
+      "id": "hat-0",
+      "kind": "hat",
+      "path": "hat-0.wav",
+      "bytes": 8204,
+      "sha256": "db9d5a7746402e2651e246dcb471f683da5e97ab1013a53c3d28f6bd4a07cda3",
+      "sampleRate": 48000,
+      "channels": 1,
+      "license": "CC0-1.0",
+      "allowRedistribution": true
+    },
+    {
+      "id": "hat-1",
+      "kind": "hat",
+      "path": "hat-1.wav",
+      "bytes": 8204,
+      "sha256": "25a8525ac8aec64034def7d443937d2a33c80dc0fc2482e792361966206a1e5f",
+      "sampleRate": 48000,
+      "channels": 1,
+      "license": "CC0-1.0",
+      "allowRedistribution": true
+    },
+    {
+      "id": "open-hat-0",
+      "kind": "open-hat",
+      "path": "open-hat-0.wav",
+      "bytes": 32684,
+      "sha256": "fb8134a5b183bf4fd02c9997e025f2fbf69fa175b7acb85429cb8c6eb66c430e",
+      "sampleRate": 48000,
+      "channels": 1,
+      "license": "CC0-1.0",
+      "allowRedistribution": true
+    },
+    {
+      "id": "open-hat-1",
+      "kind": "open-hat",
+      "path": "open-hat-1.wav",
+      "bytes": 32684,
+      "sha256": "9e5cf281068b1b6dab649c6d0548c8c469da43c3b35c24629670179e5e3becea",
+      "sampleRate": 48000,
+      "channels": 1,
+      "license": "CC0-1.0",
+      "allowRedistribution": true
+    }
+  ]
+}

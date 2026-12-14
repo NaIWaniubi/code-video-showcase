@@ -47,7 +47,7 @@ export const STYLE_PAGES = {
   screencast: 'templates/recipe-screencast.html',
   flat: 'templates/recipe-flat.html',
   minimal: 'templates/recipe-minimal.html',
-  vertical: 'templates/segment.html',
+  vertical: 'templates/recipe-vertical.html',
   // v2.5：新增画风（研究背书：guizang Swiss / Editorial / neo-brutalist /
   // vaporwave / blueprint / risograph）+ 收编此前未注册的 kinetic。
   kinetic: 'templates/recipe-kinetic.html',
@@ -103,13 +103,17 @@ export const STYLE_RECIPE_IDS = {
 };
 
 /**
- * 画风 id → 页面。未知 id 回落到通用场景页（而不是占位骨架）。
+ * 画风 id → 页面。未知 id 为兼容旧调用方仍返回通用场景页，但必须显式 WARN；
+ * 缺配方不再被静默伪装成成功。
  * @param {string} styleId
  * @returns {string}
  */
 export function stylePageFor(styleId) {
   const key = String(styleId || '');
-  return STYLE_PAGES[key] || GENERIC_PAGE;
+  if (Object.prototype.hasOwnProperty.call(STYLE_PAGES, key)) return STYLE_PAGES[key];
+  const message = `[style-pages] 未知画风 "${key}" 缺少专属配方，回落通用页 ${GENERIC_PAGE}；请在 STYLE_PAGES 注册真实页面。`;
+  if (typeof console !== 'undefined' && typeof console.warn === 'function') console.warn(message);
+  return GENERIC_PAGE;
 }
 
 /**

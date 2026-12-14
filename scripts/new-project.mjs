@@ -54,7 +54,8 @@ if (fs.existsSync(OUT) && fs.readdirSync(OUT).length && !args.force) {
   process.exit(1);
 }
 fs.mkdirSync(OUT, { recursive: true });
-for (const d of ['segments', 'audio', 'out', 'shared', 'scripts', 'qa', 'templates']) fs.mkdirSync(path.join(OUT, d), { recursive: true });
+for (const d of ['segments', 'audio', 'out', 'shared', 'scripts', 'qa', 'templates', 'lib']) fs.mkdirSync(path.join(OUT, d), { recursive: true });
+fs.cpSync(path.join(REPO, 'lib'), path.join(OUT, 'lib'), { recursive: true });
 
 function copy(rel, destDir = OUT) {
   const src = path.join(REPO, rel);

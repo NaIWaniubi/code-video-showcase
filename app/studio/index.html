@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>Studio · code-video-showcase</title>
+<script>if (window.parent !== window) document.documentElement.classList.add('is-embedded');</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2316161a'/%3E%3Cpath d='M8 10h5v12H8zm6 0h10v3h-7v3h6v3h-6v3h7v3H14z' fill='%23d97757'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="../shared/tokens.css">
+<link rel="stylesheet" href="../shared/base.css">
+<link rel="stylesheet" href="../shared/ui.css">
+<link rel="stylesheet" href="./style.css">
+<script src="../shared/ui.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main-content">跳到主工作区</a>
+<header class="topbar">
+  <a class="brand app-home" href="/app/" aria-label="返回工作台首页">
+    <span class="brand-mark" aria-hidden="true">C</span>
+    <span>CVS <b>STUDIO</b></span>
+  </a>
+  <div class="project-status" aria-label="全局项目状态">
+    <button id="projectMenuButton" class="project-switcher" type="button" data-popover-target="projectMenu" aria-haspopup="menu" aria-expanded="false" aria-controls="projectMenu" aria-label="切换项目">
+      <svg class="icon icon--sm" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-folder"></use></svg>
+      <span class="project-label">项目</span>
+      <strong id="projectName" class="cv-truncate">载入中…</strong>
+      <svg class="icon icon--sm project-chevron" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-command"></use></svg>
+    </button>
+    <span id="saveState" class="save-state">载入中…</span>
+    <span id="projectMeta" class="project-meta cv-mono">—</span>
+  </div>
+  <div class="top-actions">
+    <button class="command-button" type="button" data-command-open aria-haspopup="dialog" aria-label="打开命令面板">
+      <svg class="icon icon--sm" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-search"></use></svg><span>命令</span><kbd>⌘K</kbd>
+    </button>
+    <button class="icon-button" type="button" data-theme-toggle aria-label="切换主题">
+      <svg class="icon" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-sun"></use></svg>
+    </button>
+    <button id="reloadProject" class="cv-btn cv-btn--ghost cv-btn--sm" type="button"><svg class="icon icon--sm" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-refresh"></use></svg>重载</button>
+    <button id="saveProject" class="cv-btn cv-btn--secondary cv-btn--sm" type="button"><svg class="icon icon--sm" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-save"></use></svg>保存项目</button>
+    <button id="buildProject" class="cv-btn cv-btn--primary cv-btn--sm" type="button" aria-describedby="buildHint"><svg class="icon icon--sm" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-build"></use></svg><span>构建</span></button>
+    <span id="buildHint" class="cv-sr-only">保存当前项目并开始构建；可查看真实阶段、取消、重试与播放产物。</span>
+  </div>
+</header>
+
+<div id="projectMenu" class="cv-popover project-menu" popover role="dialog" aria-label="最近项目">
+  <div class="project-menu__head"><strong>最近项目</strong><span class="cv-muted">独立 spec 与 outDir</span></div>
+  <div id="projectList" class="project-list" role="menu" aria-label="最近打开的项目"></div>
+  <button id="newProjectButton" class="cv-btn cv-btn--secondary wide" type="button"><svg class="icon icon--sm" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-plus"></use></svg>新建项目</button>
+</div>
+
+<div id="projectError" class="project-error" role="alert" hidden>
+  <span id="projectErrorText">项目尚未载入。</span>
+  <details class="error-details"><summary>技术详情</summary><pre id="projectErrorDetail"></pre></details>
+  <button id="retryProject" class="cv-btn cv-btn--secondary cv-btn--sm" type="button">重试</button>
+  <button id="loadExampleProject" class="cv-btn cv-btn--ghost cv-btn--sm" type="button">载入示例（不保存）</button>
+  <a href="/app/wizard/">创建设计稿</a>
+</div>
+
+<dialog id="newProjectDialog" class="cv-dialog" aria-labelledby="newProjectTitle">
+  <form id="newProjectForm">
+    <div class="cv-dialog__head"><h2 id="newProjectTitle" class="cv-dialog__title">新建项目</h2><button class="icon-button" type="button" data-close-dialog="newProjectDialog" aria-label="关闭"><svg class="icon" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-close"></use></svg></button></div>
+    <div class="cv-dialog__body cv-stack">
+      <label class="cv-field"><span>项目名称</span><input id="newProjectName" name="name" maxlength="80" placeholder="例如：青瓷实验室·品牌故事" required autocomplete="off"></label>
+      <p class="cv-muted">新项目拥有独立的 project.spec.json 与 out/api 构建目录。创建后可从向导生成内容，或先在 Studio 中编辑。</p>
+    </div>
+    <div class="cv-dialog__foot"><button class="cv-btn cv-btn--ghost" type="button" data-close-dialog="newProjectDialog">取消</button><button class="cv-btn cv-btn--primary" type="submit">创建并切换</button></div>
+  </form>
+</dialog>
+
+<dialog id="draftRecovery" class="cv-dialog" aria-labelledby="draftRecoveryTitle">
+  <div class="cv-dialog__head"><h2 id="draftRecoveryTitle" class="cv-dialog__title">发现未保存草稿</h2></div>
+  <div class="cv-dialog__body cv-stack"><p id="draftRecoveryText">当前项目有一份浏览器草稿比已保存版本更新。</p><p class="cv-muted">恢复后会继续自动保存；丢弃则使用服务器上的已保存版本。</p></div>
+  <div class="cv-dialog__foot"><button id="discardDraft" class="cv-btn cv-btn--ghost" type="button">丢弃草稿</button><button id="restoreDraft" class="cv-btn cv-btn--primary" type="button">恢复草稿</button></div>
+</dialog>
+
+<dialog id="buildCenter" class="cv-dialog cv-drawer" aria-labelledby="buildCenterTitle">
+  <div class="cv-dialog__head"><div><h2 id="buildCenterTitle" class="cv-dialog__title">构建中心</h2><p id="buildProjectName" class="cv-muted">当前项目</p></div><button class="icon-button" type="button" data-close-dialog="buildCenter" aria-label="关闭构建中心"><svg class="icon" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-close"></use></svg></button></div>
+  <div class="cv-dialog__body build-body">
+    <div id="buildEmpty" class="cv-empty"><span class="cv-empty__icon"><svg class="icon icon--lg" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-build"></use></svg></span><span class="cv-empty__title">还没有构建任务</span><span class="cv-empty__text">点击顶部“构建”按钮，阶段、百分比、取消与产物都会显示在这里。</span></div>
+    <div id="buildContent" hidden>
+      <div class="build-status-row"><span id="buildStatus" class="cv-tag">等待中</span><span id="buildJobId" class="cv-mono cv-muted">—</span></div>
+      <div class="build-progress-meta"><span id="buildPhase">等待服务端进度</span><strong id="buildPercent">—</strong></div>
+      <div id="buildProgress" class="cv-progress" role="progressbar" aria-label="构建进度" aria-valuemin="0" aria-valuemax="100"><div id="buildProgressBar" class="cv-progress__bar" style="width:0%"></div></div>
+      <p id="buildSegment" class="build-note">等待编译日志。</p>
+      <div id="buildError" class="build-error" role="alert" hidden><strong id="buildErrorText">构建失败</strong><p id="buildNextStep"></p><a id="locateFailure" class="cv-btn cv-btn--secondary cv-btn--sm" href="/app/frames/" hidden>在帧预览中定位</a><details class="error-details"><summary>技术详情</summary><pre id="buildErrorDetail"></pre></details></div>
+      <div class="build-actions"><button id="cancelBuild" class="cv-btn cv-btn--danger" type="button">取消构建</button><button id="retryBuild" class="cv-btn cv-btn--primary" type="button">重试</button><button id="viewBuildLog" class="cv-btn cv-btn--ghost" type="button">查看日志</button></div>
+      <section id="buildArtifacts" class="build-artifacts" hidden><h2>构建产物</h2><div id="artifactTabs" class="artifact-tabs" role="tablist" aria-label="构建产物"></div><div id="artifactPanel" role="tabpanel" aria-labelledby="artifact-tab-master"><video id="artifactPlayer" controls playsinline preload="metadata"></video></div><div id="artifactLinks" class="artifact-links"></div></section>
+      <details id="buildLogDetails" class="build-log"><summary>构建日志</summary><pre id="buildLog">尚未加载日志。</pre></details>
+    </div>
+  </div>
+</dialog>
+
+<div class="shell">
+  <nav class="sidebar" role="tablist" aria-label="Studio 创作面板" aria-orientation="vertical">
+    <p class="sidebar-label">创作</p>
+    <button class="nav-item active" data-panel="assets" id="tab-assets" role="tab" aria-selected="true" aria-controls="panel-assets" type="button"><svg class="icon" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-assets"></use></svg><span class="nav-text">素材库</span><small>01</small></button>
+    <button class="nav-item" data-panel="image" id="tab-image" role="tab" aria-selected="false" tabindex="-1" aria-controls="panel-image" type="button"><svg class="icon" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-image"></use></svg><span class="nav-text">图像实验室</span><small>02</small></button>
+    <button class="nav-item" data-panel="filters" id="tab-filters" role="tab" aria-selected="false" tabindex="-1" aria-controls="panel-filters" type="button"><svg class="icon" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-palette"></use></svg><span class="nav-text">调色台</span><small>03</small></button>
+    <button class="nav-item" data-panel="video" id="tab-video" role="tab" aria-selected="false" tabindex="-1" aria-controls="panel-video" type="button"><svg class="icon" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-video"></use></svg><span class="nav-text">视频实验室</span><small>04</small></button>
+    <button class="nav-item" data-panel="flow" id="tab-flow" role="tab" aria-selected="false" tabindex="-1" aria-controls="panel-flow" type="button"><svg class="icon" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-flow"></use></svg><span class="nav-text">流程编排</span><small>05</small></button>
+    <div class="sidebar-foot">
+      <span class="local-status"><i class="status-dot" aria-hidden="true"></i>本地工作区</span>
+      <small>编辑与编译在本机完成；主动生成时，提示词与所选素材会发送到所配置的 Provider。</small>
+    </div>
+  </nav>
+
+  <main class="workspace" id="main-content" tabindex="-1">
+    <section class="panel active" data-panel="assets" id="panel-assets" role="tabpanel" aria-labelledby="tab-assets" data-view-transition>
+      <div class="panel-head">
+        <div><p class="eyebrow">素材与来源</p><h1>素材库</h1><p>搜索开放图库，或导入自己的素材。来源与许可信息会随资产保留。</p></div>
+        <span class="cv-tag cv-tag--info">本地优先</span>
+      </div>
+      <div class="toolbar cv-panel">
+        <label class="cv-field"><span>来源</span><select id="assetProvider" aria-label="素材来源" data-project-required><option value="openverse">Openverse</option><option value="wikimedia">Wikimedia Commons</option><option value="picsum">Picsum</option><option value="local">本地 assets</option></select></label>
+        <label class="cv-field"><span>关键词</span><input id="assetQuery" type="search" placeholder="搜索素材，例如 cinematic city" aria-label="搜索素材" data-project-required></label>
+        <button id="assetSearch" class="cv-btn cv-btn--primary" type="button" data-project-required><svg class="icon icon--sm" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-search"></use></svg>搜索</button>
+      </div>
+      <div class="cv-panel local-upload">
+        <div class="local-upload__head"><div><strong>导入本地素材</strong><span class="cv-muted">图片、视频、BGM / VO、品牌 Logo；文件按 SHA-256 去重并保留许可信息。</span></div><span class="cv-tag">≤64 MiB</span></div>
+        <input id="assetUpload" type="file" accept=".png,.jpg,.jpeg,.webp,.mp4,.webm,.mov,.wav,.mp3,.m4a,.ogg,.flac" hidden>
+        <div class="local-upload__row">
+          <button id="assetUploadChoose" class="cv-btn cv-btn--secondary" type="button" data-project-required><svg class="icon icon--sm" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-upload"></use></svg>选择文件</button>
+          <span id="assetUploadName" class="cv-muted cv-truncate">尚未选择文件</span>
+          <label class="cv-field cv-field--inline"><span class="cv-sr-only">资产类型</span><select id="assetUploadKind" aria-label="资产类型"><option value="auto">自动识别</option><option value="image">图片</option><option value="video">视频</option><option value="audio">音频 / 配音</option><option value="logo">品牌 Logo</option></select></label>
+          <label class="cv-field cv-field--inline"><span class="cv-sr-only">许可</span><select id="assetUploadLicense" aria-label="素材许可"><option value="unknown">许可未知</option><option value="CC0">CC0</option><option value="CC BY">CC BY</option><option value="MIT">MIT</option><option value="All Rights Reserved">保留所有权利</option></select></label>
+          <button id="assetUploadSubmit" class="cv-btn cv-btn--primary" type="button" disabled data-project-required data-initially-disabled>上传并加入项目</button>
+          <button id="assetUploadCancel" class="cv-btn cv-btn--ghost" type="button" disabled>取消</button>
+        </div>
+        <div class="local-upload__attribution">
+          <label class="cv-field cv-field--inline"><span>作者 / 归属</span><input id="assetUploadCreator" type="text" maxlength="120" placeholder="CC BY 必填" autocomplete="off"></label>
+          <label class="cv-field cv-field--inline"><span>来源 URL</span><input id="assetUploadSourceUrl" type="url" maxlength="500" placeholder="https://…" autocomplete="off"></label>
+        </div>
+        <div id="assetUploadStatus" class="status-line" role="status" aria-live="polite">文件只写入当前项目，不会自动发送到外部 Provider。</div>
+      </div>
+      <div id="assetStatus" class="status-line" role="status" aria-live="polite">选择来源并开始搜索。</div>
+      <div id="assetGrid" class="asset-grid">
+        <div class="cv-empty"><span class="cv-empty__icon"><svg class="icon icon--lg" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-assets"></use></svg></span><span class="cv-empty__title">从一张图片开始</span><span class="cv-empty__text">输入关键词搜索开放素材，或先在图像实验室生成一张属于你的画面。</span><span class="cv-empty__actions"><button class="cv-btn cv-btn--secondary" type="button" data-goto-panel="image">前往图像实验室</button></span></div>
+      </div>
+      <section class="project-assets" aria-labelledby="projectAssetsTitle"><div class="project-assets__head"><h2 id="projectAssetsTitle">项目资产</h2><span id="projectAssetCount" class="cv-muted">0 项</span></div><div id="projectAssetList" class="project-asset-list"><div class="cv-empty"><span class="cv-empty__title">还没有项目资产</span><span class="cv-empty__text">上传本地文件，或从搜索结果 / 生成结果加入项目。</span></div></div></section>
+    </section>
+
+    <section class="panel" data-panel="image" id="panel-image" role="tabpanel" aria-labelledby="tab-image" data-view-transition>
+      <div class="panel-head">
+        <div><p class="eyebrow">图像工作台</p><h1>图像实验室</h1><p>统一 Provider 适配：开放生图、OpenAI 兼容、Replicate 与本地 ComfyUI。</p></div>
+        <span class="cv-tag">生成 · 检查 · 入项目</span>
+      </div>
+      <div class="two-col">
+        <div class="card form-card cv-panel">
+          <label class="cv-field"><span>Provider</span><select id="imageProvider"><option value="pollinations">Pollinations · 无需 key</option><option value="openai">OpenAI-compatible</option><option value="replicate">Replicate</option><option value="comfyui">ComfyUI</option></select></label>
+          <label class="cv-field"><span>提示词</span><textarea id="imagePrompt" rows="5" placeholder="描述主体、光线、镜头、材质与风格…"></textarea></label>
+          <label class="cv-field"><span>排除内容</span><input id="imageNegative" placeholder="不希望出现的元素"></label>
+          <div class="form-row">
+            <label class="cv-field"><span>宽</span><input id="imageWidth" type="number" value="1024" min="256" max="2048" step="2"></label>
+            <label class="cv-field"><span>高</span><input id="imageHeight" type="number" value="1024" min="256" max="2048" step="2"></label>
+            <label class="cv-field"><span>Seed</span><input id="imageSeed" type="number" placeholder="随机"></label>
+          </div>
+          <button id="generateImage" class="cv-btn cv-btn--primary wide" type="button"><svg class="icon icon--sm" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-sparkles"></use></svg>生成图像</button>
+          <div id="imageStatus" class="status-line" role="status" aria-live="polite">就绪。</div>
+        </div>
+        <div class="preview-card cv-panel">
+          <div class="preview-meta"><span>预览</span><span id="imageMeta" class="cv-muted">—</span></div>
+          <div class="image-stage"><img id="imagePreview" alt="生成图像预览" hidden><div id="imageEmpty" class="cv-empty"><span class="cv-empty__icon"><svg class="icon icon--lg" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-image"></use></svg></span><span class="cv-empty__title">等待第一张画面</span><span class="cv-empty__text">填写提示词并生成，结果会在这里显示。</span></div></div>
+          <button id="saveImageAsset" class="cv-btn cv-btn--ghost wide" type="button" disabled data-project-required data-initially-disabled><svg class="icon icon--sm" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-plus"></use></svg>加入项目资产</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" data-panel="filters" id="panel-filters" role="tabpanel" aria-labelledby="tab-filters" data-view-transition>
+      <div class="panel-head">
+        <div><p class="eyebrow">色彩与质感</p><h1>调色台</h1><p>专业预设与可组合滤镜栈共用同一套预览，最终输出沿用当前滤镜配置。</p></div>
+        <span class="cv-tag">实时预览</span>
+      </div>
+      <div class="filter-layout">
+        <div class="preview-card cv-panel">
+          <div class="preview-meta"><span>画面预览</span><span id="filterMeta" class="cv-muted">原图</span></div>
+          <div class="canvas-stage"><canvas id="filterCanvas" width="960" height="540" aria-label="滤镜实时预览"></canvas></div>
+          <div class="filter-actions"><button id="resetFilters" class="cv-btn cv-btn--ghost" type="button" data-project-required>清空</button><button id="saveFilters" class="cv-btn cv-btn--primary" type="button" data-project-required>写入 look.filters</button></div>
+        </div>
+        <div class="card cv-panel">
+          <h2>专业预设</h2><div id="presetGrid" class="preset-grid"></div>
+          <h2>LUT 库</h2>
+          <div class="lut-import">
+            <input id="lutFile" type="file" accept=".cube,text/plain" hidden>
+            <div class="lut-file-row"><button id="lutChoose" class="cv-btn cv-btn--ghost cv-btn--sm" type="button" data-project-required>选择 .cube</button><span id="lutFileName" class="cv-muted">未选择文件</span></div>
+            <div class="form-row"><label class="cv-field"><span>名称</span><input id="lutName" placeholder="My Look"></label><label class="cv-field"><span>作者</span><input id="lutAuthor" placeholder="作者 / 团队"></label></div>
+            <label class="cv-field"><span>来源 URL</span><input id="lutSourceUrl" type="url" placeholder="https://…"></label>
+            <div class="form-row"><label class="cv-field"><span>许可</span><select id="lutLicense"><option value="unknown">未知</option><option value="MIT">MIT</option><option value="CC0">CC0</option><option value="CC BY">CC BY</option><option value="Custom">自定义</option><option value="All Rights Reserved">保留所有权利</option></select></label><label class="check-label"><input id="lutAllowRedistribution" type="checkbox">允许再分发</label></div>
+            <label class="cv-field"><span>许可链接</span><input id="lutLicenseUrl" type="url" placeholder="https://…"></label>
+            <button id="lutImport" class="cv-btn cv-btn--primary wide" type="button" data-project-required>导入 LUT</button>
+            <div id="lutStatus" class="status-line" role="status" aria-live="polite">仅本机导入不会自动进入默认预设库。</div>
+          </div>
+          <div id="lutList" class="lut-list"><div class="cv-empty"><span class="cv-empty__title">尚未导入 LUT</span><span class="cv-empty__text">导入 .cube 文件后，可在这里应用并保留许可信息。</span></div></div>
+          <h2>当前滤镜栈</h2><div id="filterStack" class="stack-list"><span class="cv-muted">空栈 = 原样输出</span></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" data-panel="video" id="panel-video" role="tabpanel" aria-labelledby="tab-video" data-view-transition>
+      <div class="panel-head">
+        <div><p class="eyebrow">静帧到运动</p><h1>视频实验室</h1><p>无 key 也能把静帧变成确定性运动镜头；有 key 时接入 Replicate / ComfyUI。</p></div>
+        <span class="cv-tag">图像 → 视频</span>
+      </div>
+      <div class="two-col">
+        <div class="card form-card cv-panel">
+          <label class="cv-field"><span>Provider</span><select id="videoProvider"><option value="motion">Motion · FFmpeg 静帧运动</option><option value="replicate">Replicate</option><option value="comfyui">ComfyUI</option></select></label>
+          <label class="cv-field"><span>输入图像</span><select id="videoImage" data-project-required></select></label>
+          <label class="cv-field"><span>运动描述</span><input id="videoPrompt" placeholder="例如 slow push-in, cinematic"></label>
+          <div class="form-row"><label class="cv-field"><span>时长(s)</span><input id="videoDuration" type="number" value="4" min="1" max="30"></label><label class="cv-field"><span>FPS</span><input id="videoFps" type="number" value="30" min="1" max="60"></label><label class="cv-field"><span>Zoom</span><input id="videoZoom" type="number" value="0.12" min="0" max="0.8" step="0.01"></label></div>
+          <button id="generateVideo" class="cv-btn cv-btn--primary wide" type="button" data-project-required><svg class="icon icon--sm" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-video"></use></svg>生成视频</button>
+          <div id="videoStatus" class="status-line" role="status" aria-live="polite">就绪。</div>
+        </div>
+        <div class="preview-card cv-panel">
+          <div class="preview-meta"><span>预览</span><span id="videoMeta" class="cv-muted">—</span></div>
+          <div class="video-stage"><video id="videoPreview" controls hidden></video><div id="videoEmpty" class="cv-empty"><span class="cv-empty__icon"><svg class="icon icon--lg" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-video"></use></svg></span><span class="cv-empty__title">先准备一张图像</span><span class="cv-empty__text">视频实验室以图像为输入。生成或导入图像后，再回来创建运动镜头。</span><span class="cv-empty__actions"><button class="cv-btn cv-btn--secondary" type="button" data-goto-panel="image">前往图像实验室</button></span></div></div>
+          <button id="saveVideoAsset" class="cv-btn cv-btn--ghost wide" type="button" disabled data-project-required data-initially-disabled><svg class="icon icon--sm" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-plus"></use></svg>加入项目资产</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" data-panel="flow" id="panel-flow" role="tabpanel" aria-labelledby="tab-flow" data-view-transition>
+      <div class="panel-head">
+        <div><p class="eyebrow">从想法到结构</p><h1>流程编排</h1><p>用一句 brief 生成分镜、提示词、素材查询、可编译 spec 与工作流依赖。</p></div>
+        <span class="cv-tag cv-tag--success">一句话入口</span>
+      </div>
+      <div class="two-col">
+        <div class="card form-card cv-panel">
+          <label class="cv-field"><span>创作 brief</span><textarea id="flowBrief" rows="5" placeholder="做一个 30 秒赛博像素产品发布片，面向开发者，CTA 是立即体验"></textarea></label>
+          <div class="form-row"><label class="cv-field"><span>时长(s)</span><input id="flowDuration" type="number" value="30" min="6" max="120"></label><label class="cv-field"><span>平台</span><select id="flowPlatform"><option value="douyin">抖音 / 竖屏</option><option value="youtube">YouTube / 横屏</option><option value="square">方形</option></select></label></div>
+          <div class="form-row"><label class="cv-field"><span>风格</span><input id="flowStyle" placeholder="cyber / minimal / guofeng"></label><label class="cv-field"><span>受众</span><input id="flowAudience" placeholder="开发者"></label></div>
+          <label class="cv-field"><span>CTA</span><input id="flowCta" placeholder="立即体验"></label>
+          <button id="planFlow" class="cv-btn cv-btn--primary wide" type="button" data-project-required><svg class="icon icon--sm" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-flow"></use></svg>生成完整工作流</button>
+          <div id="flowStatus" class="status-line" role="status" aria-live="polite">就绪。</div>
+        </div>
+        <div class="preview-card cv-panel">
+          <div class="preview-meta"><span>工作流</span><span id="flowMeta" class="cv-muted">—</span></div>
+          <div id="flowNodes" class="flow-nodes"><div class="cv-empty"><span class="cv-empty__icon"><svg class="icon icon--lg" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-flow"></use></svg></span><span class="cv-empty__title">先描述你的片子</span><span class="cv-empty__text">生成后会显示节点、依赖与当前状态。</span></div></div>
+          <div class="filter-actions"><button id="exportFlow" class="cv-btn cv-btn--ghost" type="button" disabled data-project-required data-initially-disabled>导出 workflow.json</button><button id="saveFlowSpec" class="cv-btn cv-btn--primary" type="button" disabled data-project-required data-initially-disabled>保存 spec 到项目</button></div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+<script type="module" src="./app.js"></script>
+</body>
+</html>

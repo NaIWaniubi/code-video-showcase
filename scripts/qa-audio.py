@@ -10,6 +10,7 @@ Checks, with numpy/scipy only (spectrogram is a pure-numpy PNG, v2.5.1):
   • cue alignment against out/plan.json (default tolerance ±30 ms)
   • high-frequency restraint: 8–16 kHz energy in ornament windows vs the rest
   • silence spans
+  • V3 premium: LRA, 20–120 / 250–2000 / 16–24 kHz power share, stereo correlation
 
     python scripts/qa-audio.py audio/mix.wav --plan out/plan.json \
         --out qa/qa-audio.json --spectrogram qa/spectrogram.png --strict
@@ -22,6 +23,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -43,33 +45,6 @@ EPS = 1e-12
 
 
 # ── loading ────────────────────────────────────────────────────────────────
-def _sampwidth_any(src: str) -> int:
-    """R3-审计（RT-06 F11）：WAVE_FORMAT_EXTENSIBLE（wFormatTag=0xFFFE）会让
-    wave 模块直接拒解析，24-bit 的文件就被回落成 int32 假设 → 全表错 ~18 dB。
-    规范头拿不到 sampwidth 时手工解 fmt 块的 wBitsPerSample。"""
-    try:
-        with wave.open(src, "rb") as w:
-            return w.getsampwidth()
-    except Exception:
-        pass
-    import struct
-    with open(src, "rb") as f:
-        hdr = f.read(12)
-        if len(hdr) < 12 or hdr[:4] != b"RIFF" or hdr[8:12] != b"WAVE":
-            return 4
-        while True:
-            head = f.read(8)
-            if len(head) < 8:
-                return 4
-            cid, size = head[:4], struct.unpack("<I", head[4:8])[0]
-            body = f.read(size)
-            if cid == b"fmt " and len(body) >= 16:
-                bits = struct.unpack("<H", body[14:16])[0]
-                return max(1, bits // 8)
-            if size % 2:
-                f.read(1)
-
-
 def _read_wav_any(src: str):
     """Read PCM *and* IEEE-float WAVs. Returns (float64 samples Nxch, sr)."""
     from scipy.io import wavfile
@@ -81,17 +56,10 @@ def _read_wav_any(src: str):
         elif x.dtype == np.int16:
             x = x.astype(np.float64) / 32768.0
         elif x.dtype == np.int32:
-            # v2.5.2 R2-03：24-bit WAV 被 scipy 返回成 int32（满幅 2^23），
-            # 真 32-bit 是 2^31。旧实现拿样本峰 >2^23 猜——低电平 32-bit 素材
-            # 被按 2^23 除，全表读数错 18 dB。改为读文件头的实际位宽。
-            # R3（RT-06 F11）：位宽探测走 _sampwidth_any，EXTENSIBLE 头不再回落。
-            sw = _sampwidth_any(src)
-            divisor = 2147483648.0
-            if sw * 8 == 24:
-                divisor = 8388608.0
-            elif sw and sw * 8 < 32:
-                divisor = float(1 << (sw * 8 - 1))
-            x = x.astype(np.float64) / divisor
+            # scipy 对 24-bit WAV 返回 int32，但样本是左对齐的（满幅 2^31），
+            # 不是 2^23。FFmpeg pcm_s24le 实测若按 2^23 除会整体错 256 倍（+48 dB）。
+            # stdlib fallback 仍按真实 24-bit 位宽解析；scipy 分支统一除以 2^31。
+            x = x.astype(np.float64) / 2147483648.0
         elif x.dtype.kind == "f":
             x = x.astype(np.float64)
         else:
@@ -118,35 +86,58 @@ def _read_wav_any(src: str):
         return x.reshape(-1, ch), sr
 
 
+def _probe_sample_rate(path: str) -> int | None:
+    try:
+        result = subprocess.run([
+            "ffprobe", "-v", "error", "-select_streams", "a:0",
+            "-show_entries", "stream=sample_rate", "-of", "default=nw=1:nk=1", path,
+        ], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
+        if result.returncode == 0 and result.stdout.strip().isdigit():
+            return int(result.stdout.strip())
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return None
+
+
 def load_audio(path: str, sr_expected: int | None = None):
-    """Return (mono float64, stereo float64 Nx2, sample_rate)."""
+    """Return mono/stereo at 48 kHz plus channel count and original sample rate."""
     src = path
     tmp = None
+    probed_sr = _probe_sample_rate(path)
     if not path.lower().endswith(".wav"):
         tmp = tempfile.NamedTemporaryFile(suffix=".wav", delete=False)
         tmp.close()
         subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", path,
-                        "-ar", "48000", "-ac", "2", tmp.name], check=True)
+                        "-ar", "48000", "-ac", "2", tmp.name], check=True, timeout=60)
         src = tmp.name
     try:
         x, sr = _read_wav_any(src)
         if x.ndim == 1:
             x = x.reshape(-1, 1)
+        if len(x) == 0:
+            raise RuntimeError("audio is empty (no samples)")
     finally:
         if tmp:
             try:
-                os.unlink(tmp.name)
+                os.unlink(tmp)
             except OSError:
                 pass
-    if sr_expected and sr != sr_expected:
-        print(f"[warn] sample rate {sr} != expected {sr_expected}", file=sys.stderr)
+    decoded_sr = int(sr)
+    original_sr = decoded_sr if path.lower().endswith(".wav") else (probed_sr or decoded_sr)
+    if sr_expected and original_sr != sr_expected:
+        print(f"[warn] sample rate {original_sr} != expected {sr_expected}", file=sys.stderr)
     stereo = np.zeros((len(x), 2))
     for i in range(min(2, x.shape[1])):
         stereo[:, i] = x[:, i]
-    if x.shape[1] == 1:
+    channels = x.shape[1]
+    if channels == 1:
         stereo[:, 1] = x[:, 0]
+    if decoded_sr != 48000:
+        gcd = np.gcd(decoded_sr, 48000)
+        stereo = signal.resample_poly(stereo, 48000 // gcd, decoded_sr // gcd, axis=0)
     mono = stereo.mean(axis=1)
-    return mono, stereo, sr
+    return mono, stereo, 48000, channels, original_sr
+
 
 
 # ── loudness (BS.1770, approximate) ────────────────────────────────────────
@@ -159,16 +150,17 @@ def k_weight(x: np.ndarray, sr: int) -> np.ndarray:
     return signal.lfilter(b2, a2, signal.lfilter(b1, a1, x, axis=0), axis=0)
 
 
-def integrated_lufs(stereo: np.ndarray, sr: int) -> float:
+def integrated_lufs(stereo: np.ndarray, sr: int, channels: int = 2) -> float:
     y = k_weight(stereo, sr)
     block = int(0.4 * sr)
     step = int(0.1 * sr)
+    weight = 0.5 if channels == 1 else 1.0
     if len(y) < block:
         ms = np.mean(y ** 2, axis=0)
-        return -0.691 + 10 * np.log10(float(np.sum(ms)) + EPS)
+        return -0.691 + 10 * np.log10(float(np.sum(ms)) * weight + EPS)
     starts = range(0, len(y) - block + 1, step)
     ms = np.array([np.mean(y[s:s + block] ** 2, axis=0) for s in starts])
-    power = ms.sum(axis=1)
+    power = ms.sum(axis=1) * weight
     l = -0.691 + 10 * np.log10(power + EPS)
     keep = l > -70
     if not np.any(keep):
@@ -178,6 +170,76 @@ def integrated_lufs(stereo: np.ndarray, sr: int) -> float:
     if not np.any(keep):
         return float(ungated)
     return float(-0.691 + 10 * np.log10(float(np.mean(power[keep])) + EPS))
+
+
+def loudness_range_lufs(stereo: np.ndarray, sr: int, channels: int = 2) -> float:
+    """EBU R128-style LRA: gated 3 s loudness blocks, 1 s hop, P95-P10."""
+    y = k_weight(stereo, sr)
+    block = int(3.0 * sr)
+    step = int(1.0 * sr)
+    weight = 0.5 if channels == 1 else 1.0
+    if len(y) < block:
+        return 0.0
+    starts = range(0, len(y) - block + 1, step)
+    power = np.array([np.mean(y[s:s + block] ** 2, axis=0).sum() for s in starts]) * weight
+    loud = -0.691 + 10 * np.log10(power + EPS)
+    keep = loud > -70
+    if not np.any(keep):
+        return 0.0
+    ungated = -0.691 + 10 * np.log10(float(np.mean(power[keep])) + EPS)
+    keep &= loud > (ungated - 20)
+    if np.count_nonzero(keep) < 2:
+        return 0.0
+    values = loud[keep]
+    return float(np.percentile(values, 95) - np.percentile(values, 10))
+
+
+def band_energy_ratios(mono: np.ndarray, sr: int, original_sr: int | None = None):
+    """Share of Welch power in V3 bands; a band is N/A if the source could not contain it fully."""
+    f, power = signal.welch(mono, fs=sr, nperseg=8192, noverlap=4096)
+    total = float(power.sum()) + EPS
+    nyquist = (original_sr or sr) / 2.0
+    bands = {
+        "low20_120": (20, 120),
+        "mid250_2000": (250, 2000),
+        "high16k_24k": (16000, 24000),
+    }
+    out = {}
+    unavailable = []
+    for name, (lo, hi) in bands.items():
+        if lo >= nyquist or hi > nyquist + 1e-9:
+            out[name] = None
+            unavailable.append(name)
+        else:
+            out[name] = round(float(power[(f >= lo) & (f < hi)].sum() / total), 6)
+    out["total"] = 1.0
+    return out, unavailable
+
+
+def stereo_correlation(stereo: np.ndarray) -> float:
+    if stereo.shape[1] < 2:
+        return 1.0
+    left = stereo[:, 0] - float(np.mean(stereo[:, 0]))
+    right = stereo[:, 1] - float(np.mean(stereo[:, 1]))
+    denom = float(np.sqrt(np.mean(left ** 2) * np.mean(right ** 2))) + EPS
+    return float(np.mean(left * right) / denom)
+
+
+def ffmpeg_loudnorm_metrics(path: str) -> dict | None:
+    """Use FFmpeg/BS.1770 for premium LRA when available; numpy remains fallback."""
+    try:
+        result = subprocess.run([
+            "ffmpeg", "-hide_banner", "-i", path, "-af",
+            "loudnorm=I=-14:TP=-1.5:LRA=11:print_format=json", "-f", "null", "-",
+        ], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+        if result.returncode != 0:
+            return None
+        matches = re.findall(r"\{\s*\"input_i\".*?\}", result.stderr, flags=re.DOTALL)
+        if not matches:
+            return None
+        return json.loads(matches[-1])
+    except (OSError, subprocess.SubprocessError, json.JSONDecodeError):
+        return None
 
 
 # ── onset / tempo ──────────────────────────────────────────────────────────
@@ -209,26 +271,26 @@ def pick_peaks(env: np.ndarray, frame_dt: float, min_gap: float = 0.08):
     return peaks
 
 
-def estimate_tempo(env: np.ndarray, frame_dt: float, lo: float = 60, hi: float = 200,
-                   expected: float | None = None):
+def estimate_tempo_details(env: np.ndarray, frame_dt: float, lo: float = 60, hi: float = 200,
+                          expected: float | None = None):
     if len(env) < 8:
-        return None, None
+        return {"rawBpm": None, "foldedBpm": None, "confidence": None}
     # Resample envelope to 100 Hz for a stable lag grid.
     t = np.arange(len(env)) * frame_dt
     grid = np.arange(0, t[-1], 0.01)
     e = np.interp(grid, t, env)
     e = e - e.mean()
-    ac = np.correlate(e, e, mode="full")[len(e) - 1:]
+    # FFT correlation avoids O(n²) on long BGM envelopes.
+    ac = signal.correlate(e, e, mode="full", method="fft")[len(e) - 1:]
     ac0 = float(ac[0]) if len(ac) and ac[0] > 0 else 1.0
     ac[0] = 1e-9
     lag_lo = int((60.0 / hi) / 0.01)
     lag_hi = int((60.0 / lo) / 0.01)
     lag_hi = min(lag_hi, len(ac) - 1)
     if lag_hi <= lag_lo:
-        return None, None
+        return {"rawBpm": None, "foldedBpm": None, "confidence": None}
     seg = ac[lag_lo:lag_hi]
     best = int(np.argmax(seg)) + lag_lo
-    # Parabolic refinement around the peak.
     if 0 < best < len(ac) - 1:
         y0, y1, y2 = ac[best - 1], ac[best], ac[best + 1]
         denom = (y0 - 2 * y1 + y2)
@@ -236,23 +298,25 @@ def estimate_tempo(env: np.ndarray, frame_dt: float, lo: float = 60, hi: float =
     else:
         frac = 0.0
     lag = (best + frac) * 0.01
-    bpm_raw = 60.0 / lag
-    conf = float(seg.max() / (ac0 + EPS))
-    # R2-26（N07-F4）：无节奏素材（纯正弦/静音）的 onset 包络近乎平坦，
-    # 自相关没有真峰——旧版照样报一个 BPM 还判 PASS。置信度地板拦掉。
+    raw_bpm = 60.0 / lag
+    conf = float(np.clip(seg.max() / (ac0 + EPS), 0.0, 1.0))
     if conf < 0.05:
-        return None, conf
-    # 自相关天生八度歧义（90 BPM 的真周期 0.667s 与 0.333s/1.333s 都有峰）。
-    # 有 plan 的目标 BPM 时，把检出值折叠到最接近目标的八度——这是交付场景
-    # 的正确做法（曲谱告诉我们意图）；无 plan 时保留原始估计（仅 advisory）。
+        return {"rawBpm": None, "foldedBpm": None, "confidence": conf}
+    folded = raw_bpm
     if expected:
-        best_bpm = bpm_raw
+        # Report the nearest octave for diagnostics only; never use it as the measured value.
         for k in (-2, -1, 0, 1, 2):
-            cand = bpm_raw * (2 ** k)
-            if abs(cand - expected) < abs(best_bpm - expected):
-                best_bpm = cand
-        return best_bpm, conf
-    return bpm_raw, conf
+            candidate = raw_bpm * (2 ** k)
+            if lo <= candidate <= hi and abs(candidate - expected) < abs(folded - expected):
+                folded = candidate
+    return {"rawBpm": raw_bpm, "foldedBpm": folded, "confidence": conf}
+
+
+def estimate_tempo(env: np.ndarray, frame_dt: float, lo: float = 60, hi: float = 200,
+                   expected: float | None = None):
+    """Compatibility wrapper: returns the advisory folded value, never the raw measurement."""
+    details = estimate_tempo_details(env, frame_dt, lo, hi, expected)
+    return details["foldedBpm"], details["confidence"]
 
 
 def grid_phase(peaks, bpm: float, subdiv: int = 1, fixed_off: float | None = None):
@@ -458,20 +522,34 @@ def main():
         expected_bpm = None
         cues = []
 
-    mono, stereo, sr = load_audio(args.audio)
+    spec_audio = ((plan or {}).get("spec") or {}).get("audio") or {}
+    premium = any(key in spec_audio for key in ("bgm", "beats", "master", "duck"))
+    if premium and spec_audio.get("beats", {}).get("bpm"):
+        expected_bpm = float(spec_audio["beats"]["bpm"])
+    master_cfg = spec_audio.get("master") or {}
+
+    mono, stereo, sr, channels, original_sr = load_audio(args.audio)
     dur = len(mono) / sr
     peak = float(np.max(np.abs(stereo))) if len(stereo) else 0.0
     rms = float(np.sqrt(np.mean(mono ** 2) + EPS))
     clip = int(np.sum(np.abs(stereo) >= 0.999))
     # R2-01（N03+N07 交叉实证）：采样峰不是交付门限，inter-sample 峰才是。
     tp_dbtp = true_peak_dbtp(stereo, sr)
+    lra = loudness_range_lufs(stereo, sr, channels)
+    bands, band_unavailable = band_energy_ratios(mono, sr, original_sr)
+    correlation = stereo_correlation(stereo)
+    ffmetrics = ffmpeg_loudnorm_metrics(args.audio) if premium else None
+    lra_measured = float(ffmetrics["input_lra"]) if ffmetrics and ffmetrics.get("input_lra") not in (None, "-inf") else lra
 
     env, frame_dt, _, pad_s = onset_envelope(mono, sr)
     # 减去前置静音偏移还原真实 onset 时间。STFT 窗中心会让峰时偏 ~n_fft/2，
     # t=0 的峰可能落在略负处——允许到 -pad_s 并钳到 0（垫的是静音，不会有假峰）。
     peaks = [(max(0.0, t - pad_s), e) for (t, e) in pick_peaks(env, frame_dt) if t - pad_s >= -pad_s]
-    tempo, tempo_conf = estimate_tempo(env, frame_dt, expected=expected_bpm)
-    bpm = expected_bpm or tempo
+    tempo_details = estimate_tempo_details(env, frame_dt, expected=expected_bpm)
+    raw_bpm = tempo_details["rawBpm"]
+    folded_bpm = tempo_details["foldedBpm"]
+    tempo_conf = tempo_details["confidence"]
+    bpm = raw_bpm
     # R2-24（N07-F3）：细分与相位都**锚定在 plan 自己的 cue 网格上**——
     # ① subdiv 取「能解释最多 cue 间距的**最粗** 1/2^k」而不是最小间距；
     # ② offset 不再全区间自由搜索（220 ms 的 offset 照样报 PASS，等于把挑尺子
@@ -538,6 +616,8 @@ def main():
     silences = silence_spans(mono, sr)
 
     checks = []
+    target_lufs = float(master_cfg.get("targetLufs", -14.0)) if premium else -14.0
+    peak_ceiling = float(master_cfg.get("truePeakCeiling", -1.0)) if premium else -1.0
 
     # 三档语义（v2.3.5）：
     #   fail     —— 交付物是错的（削波、卡点错位）
@@ -550,15 +630,23 @@ def main():
         checks.append({"name": name, "status": status, "level": level, "detail": detail})
 
     # R2-01：峰值门禁以 dBTP 为准（采峰值一并报告，便于定位差异来源）。
-    chk("peak (true, 8x)", tp_dbtp <= -1.0,
-        f"{tp_dbtp:.2f} dBTP true-peak (≤ -1 dBTP) · sample {20*np.log10(peak+EPS):.2f} dBFS", level="contract")
+    chk("peak (true, 8x)", tp_dbtp <= peak_ceiling,
+        f"{tp_dbtp:.2f} dBTP true-peak (≤ {peak_ceiling:.2f} dBTP) · sample {20*np.log10(peak+EPS):.2f} dBFS", level="contract")
     chk("clipping", clip == 0, f"{clip} samples ≥ 0.999")
-    chk("integrated loudness", abs(integrated_lufs(stereo, sr) + 14) <= 1.0,
-        f"{integrated_lufs(stereo, sr):.2f} LUFS (target -14 ±1)", level="contract")
-    if expected_bpm and tempo:
-        chk("tempo", abs(tempo - expected_bpm) <= 2.0, f"detected {tempo:.2f} BPM, expected {expected_bpm} (conf {tempo_conf:.2f})", level="advisory")
-    elif tempo:
-        chk("tempo", True, f"detected {tempo:.2f} BPM (no plan expectation)")
+    chk("integrated loudness", abs(integrated_lufs(stereo, sr, channels) - target_lufs) <= 1.0,
+        f"{integrated_lufs(stereo, sr, channels):.2f} LUFS (target {target_lufs:.2f} ±1)", level="contract")
+    if expected_bpm:
+        if raw_bpm:
+            chk("tempo", abs(raw_bpm - expected_bpm) <= 2.0,
+                f"raw {raw_bpm:.2f} BPM, folded {folded_bpm:.2f} BPM, expected {expected_bpm} (conf {tempo_conf:.2f}; folded is advisory)",
+                level="advisory")
+            chk("tempo confidence", tempo_conf is not None and tempo_conf >= 0.05,
+                f"raw tempo confidence {tempo_conf:.2f} (floor 0.05)", level="contract")
+        else:
+            chk("tempo confidence", False,
+                f"no reliable raw tempo (confidence {tempo_conf}); folded expectation is not a measurement", level="contract")
+    elif raw_bpm:
+        chk("tempo", True, f"raw {raw_bpm:.2f} BPM (no plan expectation; folded {folded_bpm:.2f})")
     if cues:
         chk("cue alignment", align_rate >= 0.8,
             f"{matched}/{len(cues)} cues within ±{int(args.tolerance*1000)}ms "
@@ -573,12 +661,38 @@ def main():
         # 否则 R2-02「checks complete」会把「少一项」判成 FAIL。advisory 不阻塞。
         chk("HF restraint", True, "no key/rest window split (no ornament cues); HF contrast not measurable", level="advisory")
 
+    if premium:
+        chk("loudness range", 6.0 <= lra_measured <= 9.0,
+            f"{lra_measured:.2f} LU LRA (target 6–9)", level="contract")
+        if bands["mid250_2000"] is None:
+            chk("midrange energy", True, "N/A: source sample rate cannot contain 250–2000 Hz", level="advisory")
+        else:
+            chk("midrange energy", .25 <= bands["mid250_2000"] <= .65,
+                f"250–2000 Hz {bands['mid250_2000']*100:.1f}% of power (target 25–65%)", level="contract")
+        if bands["low20_120"] is None:
+            chk("low-frequency energy", True, "N/A: source sample rate cannot contain 20–120 Hz", level="advisory")
+        else:
+            chk("low-frequency energy", bands["low20_120"] <= .35,
+                f"20–120 Hz {bands['low20_120']*100:.1f}% of power (target ≤35%)", level="contract")
+        if bands["high16k_24k"] is None:
+            chk("high-frequency limit", True, "N/A: source sample rate cannot contain the full 16–24 kHz band", level="advisory")
+        else:
+            chk("high-frequency limit", bands["high16k_24k"] <= .05,
+                f"16–24 kHz {bands['high16k_24k']*100:.2f}% of power (target ≤5%)", level="contract")
+        chk("stereo correlation", correlation < .9,
+            f"L/R correlation {correlation:.3f} (target <0.90)", level="contract")
+
     # R2-02 补完：有 plan 时门禁必须齐全——任何一项被静默吞掉本身就是 FAIL，
     # 而不是「少一项也全绿」。
     if plan is not None:
         present = {c["name"] for c in checks}
         needed = ["peak (true, 8x)", "clipping", "integrated loudness",
                   "cue alignment", "beat grid", "silence", "HF restraint"]
+        if premium:
+            needed += ["loudness range", "midrange energy", "low-frequency energy",
+                       "high-frequency limit", "stereo correlation"]
+        if expected_bpm:
+            needed += ["tempo confidence"]
         absent = [n for n in needed if n not in present]
         if absent:
             checks.append({"name": "checks complete", "status": "FAIL", "level": "fail",
@@ -587,9 +701,14 @@ def main():
     report = {
         "file": os.path.abspath(args.audio),
         "duration": round(dur, 3),
-        "sampleRate": sr,
+        "sampleRate": original_sr,
+        "originalSampleRate": original_sr,
+        "measurementSampleRate": sr,
+        "channels": channels,
         "expectedBpm": expected_bpm,
-        "detectedBpm": None if tempo is None else round(tempo, 3),
+        "rawBpm": None if raw_bpm is None else round(raw_bpm, 3),
+        "foldedBpm": None if folded_bpm is None else round(folded_bpm, 3),
+        "detectedBpm": None if raw_bpm is None else round(raw_bpm, 3),
         "tempoConfidence": None if tempo_conf is None else round(tempo_conf, 3),
         "beatOffset": None if offset is None else round(offset, 4),
         "gridHitRate": None if hit_rate is None else round(hit_rate, 4),
@@ -602,7 +721,14 @@ def main():
         "clippingSamples": clip,
         "peakDbfs": round(20 * np.log10(peak + EPS), 3),
         "truePeakDbtp": round(tp_dbtp, 3),
-        "integratedLufs": round(integrated_lufs(stereo, sr), 3),
+        "integratedLufs": round(integrated_lufs(stereo, sr, channels), 3),
+        "loudnessRangeLu": round(lra_measured, 3),
+        "loudnessRangeSource": "ffmpeg-loudnorm" if ffmetrics else "numpy-r128",
+        "bandEnergy": bands,
+        "bandEnergyUnavailable": band_unavailable,
+        "stereoCorrelation": round(correlation, 6),
+        "ffmpegLoudnorm": ffmetrics,
+        "premium": premium,
         "hf": hf,
         "silence": silences,
         "cues": cue_rows,

@@ -14,6 +14,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseStrict, rejectUnknown } from './lib/strict-flags.mjs';
+import { pythonThreadEnv } from './lib/quality-gates.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PROG = 'node scripts/qa.mjs';
@@ -95,7 +96,7 @@ vCode = spawnSync(process.execPath,
 console.error('[qa] audio gate…');
 aCode = spawnSync(py,
   [path.join(ROOT, 'scripts', 'qa-audio.py'), audioArg, ...extraA],
-  { cwd: ROOT, stdio: 'inherit' }).status ?? 1;
+  { cwd: ROOT, stdio: 'inherit', env: pythonThreadEnv() }).status ?? 1;
 
 // ── 汇总 ───────────────────────────────────────────────────
 const hardFail = vCode !== 0 || aCode !== 0;

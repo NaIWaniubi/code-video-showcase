@@ -115,10 +115,15 @@ jobs:
       - name: Build local fonts
         run: node scripts/build-fonts.mjs
 
-      # Same machine, two passes: proves frames are reproducible here.
-      # Cross-machine hashes in fixtures/golden/manifest.json are font/Chrome
-      # dependent, so CI checks self-consistency instead of the committed hashes.
-      - name: Golden self-check
+      # First compare against the committed baseline when Chrome/fonts match.
+      # A mismatch is an explicit skip, never a silent pass. Then prove same-machine
+      # stability with a second render pass.
+      - name: Golden committed-baseline check
+        env:
+          CHROME_EXE: google-chrome
+        run: node scripts/golden.mjs --check
+
+      - name: Golden same-machine self-check
         env:
           CHROME_EXE: google-chrome
         run: node scripts/golden.mjs --selfcheck

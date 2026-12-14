@@ -30,7 +30,9 @@ import {
   THEMES, THEME_IDS, themeFromURL, paletteRows, auditTheme, chrome, cardColors,
   drawThemeBackground, drawGlassPanel, loadFontsFor, hexToRgba, mix, contrastRatio,
 } from './themes.js';
+import { STYLE_PAGES } from './style-pages.mjs';
 
+const STYLE_TOTAL = Object.keys(STYLE_PAGES).length;
 const W = 1920, H = 1080;
 const canvas = document.getElementById('c');
 const ctx = canvas.getContext('2d');
@@ -343,7 +345,7 @@ function drawHud() {
     border: cap.border,
   });
 
-  drawSpaced('STYLE 01 / 11', LEFT_R, 828, { size: 17, spacing: 2, color: hud.stamp.color, align: 'right' });
+  drawSpaced(`STYLE 01 / ${STYLE_TOTAL}`, LEFT_R, 828, { size: 17, spacing: 2, color: hud.stamp.color, align: 'right' });
   setFont(400, 34, MONO);
   ctx.fillStyle = hud.countdown.color;
   ctx.textAlign = 'right';

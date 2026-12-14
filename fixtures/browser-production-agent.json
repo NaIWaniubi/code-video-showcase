@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "apply": false,
+  "name": "production-agent-template",
+  "profileName": "default",
+  "headless": true,
+  "saveState": true,
+  "storageStatePath": null,
+  "allowPrivateNetwork": true,
+  "timeoutMs": 30000,
+  "retries": 1,
+  "steps": [
+    {
+      "id": "open-form",
+      "action": "navigate",
+      "params": { "url": "http://127.0.0.1:8080/form", "waitUntil": "domcontentloaded" }
+    },
+    {
+      "id": "username",
+      "action": "type",
+      "params": { "selector": { "label": "Username" }, "text": "alice" }
+    },
+    {
+      "id": "password",
+      "action": "type",
+      "params": { "selector": { "label": "Password" }, "text": { "env": "CVS_PASSWORD" } }
+    },
+    {
+      "id": "plan",
+      "action": "select",
+      "params": { "selector": { "label": "Plan" }, "label": "Pro" }
+    },
+    {
+      "id": "submit",
+      "action": "press",
+      "params": { "selector": { "role": "button", "name": "Save" }, "key": "Enter" }
+    },
+    {
+      "id": "verify",
+      "action": "assert",
+      "params": { "selector": { "role": "status" }, "mode": "text", "contains": "Saved" }
+    }
+  ]
+}

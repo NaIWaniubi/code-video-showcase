@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <title>Agent 浏览器 / Bot 驾驶舱</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2316161a'/%3E%3Cpath d='M8 10h5v12H8zm6 0h10v3h-7v3h6v3h-6v3h7v3H14z' fill='%23d97757'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/app/shared/tokens.css">
+  <link rel="stylesheet" href="/app/shared/base.css">
+  <link rel="stylesheet" href="/app/shared/ui.css">
+  <link rel="stylesheet" href="./style.css">
+  <script src="/app/shared/ui.js" defer></script>
+  <script type="module" src="./app.js"></script>
+</head>
+<body class="cockpit-body">
+  <header class="cockpit-topbar">
+    <a class="brand app-home" href="/app/" aria-label="返回创作工作台">
+      <span class="brand-mark" aria-hidden="true">C</span>
+      <span class="brand-name">code-video-showcase</span>
+      <span class="brand-divider" aria-hidden="true"></span>
+      <span class="brand-sub">Agent 浏览器 / Bot 驾驶舱</span>
+    </a>
+    <div class="cockpit-topbar__right">
+      <span id="apiStatus" class="cv-tag cv-tag--warning" role="status" aria-live="polite">正在连接本机服务</span>
+      <button id="copyMcpConfig" class="cv-btn cv-btn--ghost cv-btn--sm" type="button">
+        <svg class="icon icon--sm" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-script"></use></svg>
+        复制 MCP 配置
+      </button>
+      <span id="mcpCopyStatus" class="cockpit-copy-status" role="status" aria-live="polite" hidden></span>
+      <button id="refreshAll" class="cv-btn cv-btn--ghost cv-btn--sm" type="button">
+        <svg class="icon icon--sm" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-refresh"></use></svg>
+        重新连接
+      </button>
+      <button class="icon-button" type="button" data-theme-toggle aria-label="切换主题">
+        <svg class="icon" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-sun"></use></svg>
+      </button>
+    </div>
+  </header>
+
+  <main class="cockpit-shell">
+    <div id="globalError" class="cockpit-alert" role="alert" hidden>
+      <svg class="icon" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-alert"></use></svg>
+      <div class="cv-grow">
+        <strong id="globalErrorTitle">浏览器服务未启动</strong>
+        <p id="globalErrorText">请先启动本地浏览器服务，再重新连接。驾驶舱界面仍可查看。</p>
+      </div>
+      <button id="globalErrorRetry" class="cv-btn cv-btn--ghost cv-btn--sm" type="button">重试</button>
+    </div>
+
+    <div class="cockpit-grid">
+      <aside class="cockpit-column cockpit-column--left" aria-label="Profile 与会话">
+        <section id="profilesPanel" class="cv-panel cockpit-panel" aria-labelledby="profilesTitle">
+          <div class="cv-panel__head">
+            <div>
+              <p class="cockpit-kicker">身份空间</p>
+              <h2 id="profilesTitle">Profiles</h2>
+            </div>
+            <span id="profileCount" class="cv-tag">0</span>
+          </div>
+          <div class="cv-panel__body cockpit-stack">
+            <div id="profilesLoading" class="cockpit-loading" aria-label="正在加载 Profiles">
+              <span class="cv-skeleton"></span><span class="cv-skeleton"></span><span class="cv-skeleton"></span>
+            </div>
+            <div id="profileList" class="cockpit-profile-list" aria-live="polite"></div>
+            <div id="profileEmpty" class="cv-empty cv-empty--compact" hidden>
+              <div class="cv-empty__icon"><svg class="icon" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-folder"></use></svg></div>
+              <div class="cv-empty__title">正在连接浏览器服务</div>
+              <div class="cv-empty__text">正在检查本机浏览器 API…</div>
+              <code id="profileEmptyCommand" class="cockpit-empty-command" hidden>node app/ui/serve.mjs</code>
+              <button id="profileEmptyAction" class="cv-btn cv-btn--secondary wide cockpit-empty-action" type="button" hidden>重新连接服务</button>
+            </div>
+            <form id="createProfileForm" class="cockpit-create-form">
+              <label class="cv-field" for="profileNameInput">
+                <span>新 Profile 名称</span>
+                <input id="profileNameInput" name="profileName" type="text" maxlength="64" pattern="[a-z0-9][a-z0-9-]{0,63}" placeholder="例如 work" autocomplete="off" required>
+                <span class="cv-field__hint">小写字母、数字或连字符。</span>
+              </label>
+              <button class="cv-btn cv-btn--secondary wide" type="submit">
+                <svg class="icon icon--sm" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-plus"></use></svg>
+                创建 Profile
+              </button>
+            </form>
+          </div>
+        </section>
+
+        <section class="cv-panel cockpit-panel" aria-labelledby="sessionTitle">
+          <div class="cv-panel__head">
+            <div>
+              <p class="cockpit-kicker">当前连接</p>
+              <h2 id="sessionTitle">浏览器会话</h2>
+            </div>
+            <span id="sessionBadge" class="cv-tag">未打开</span>
+          </div>
+          <div class="cv-panel__body cockpit-stack">
+            <div id="selectedProfileSummary" class="cockpit-selection">请选择一个 Profile。</div>
+            <label class="cv-field" for="headlessMode">
+              <span>运行方式</span>
+              <select id="headlessMode">
+                <option value="true">后台运行（不显示窗口）</option>
+                <option value="false">显示浏览器窗口（用于登录）</option>
+              </select>
+              <span id="headlessHint" class="cv-field__hint">交互登录请选择“显示浏览器窗口（用于登录）”；后台运行无法完成手动登录。</span>
+            </label>
+            <div class="cockpit-button-grid">
+              <button class="cv-btn cv-btn--primary" type="button" data-action="open-session" disabled>打开浏览器</button>
+              <button class="cv-btn cv-btn--secondary" type="button" data-action="restore-session" disabled>恢复登录态</button>
+            </div>
+            <div id="sessionEmpty" class="cockpit-inline-empty">会话关闭时不会保留窗口中未保存的临时状态。</div>
+            <div id="sessionActive" class="cockpit-session-active" hidden>
+              <dl class="cockpit-session-facts">
+                <div><dt>Profile</dt><dd id="sessionProfile">—</dd></div>
+                <div><dt>模式</dt><dd id="sessionMode">—</dd></div>
+                <div><dt>连接</dt><dd id="sessionAttached">—</dd></div>
+              </dl>
+              <div class="cockpit-button-grid">
+                <button class="cv-btn cv-btn--secondary" type="button" data-action="save-state">保存登录态</button>
+                <button class="cv-btn cv-btn--ghost" type="button" data-action="close-session">关闭会话</button>
+              </div>
+            </div>
+            <div class="cockpit-privacy">
+              <svg class="icon icon--sm" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-check"></use></svg>
+              <p>Profile 是工作区级身份，不按项目隔离。登录态只保存在本机工作目录的 <code>.cvs/browser</code>。历史默认仅保留操作元数据，不记录输入内容或提取结果。</p>
+            </div>
+            <div class="cockpit-danger-zone">
+              <button class="cockpit-text-button" type="button" data-action="clear-history">清除历史</button>
+              <button class="cockpit-text-button cockpit-text-button--danger" type="button" data-action="forget-state" disabled>忘记登录态</button>
+            </div>
+          </div>
+        </section>
+      </aside>
+
+      <section class="cockpit-column cockpit-column--center" aria-label="历史与事件">
+        <section id="historyPanel" class="cv-panel cockpit-panel cockpit-panel--history" aria-labelledby="historyTitle">
+          <div class="cv-panel__head cockpit-panel__head--wrap">
+            <div>
+              <p class="cockpit-kicker">活动时间线</p>
+              <h2 id="historyTitle">浏览器历史</h2>
+            </div>
+            <label class="cockpit-search" for="historySearch">
+              <svg class="icon icon--sm" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-search"></use></svg>
+              <input id="historySearch" type="search" placeholder="搜索操作或目标" autocomplete="off">
+            </label>
+          </div>
+          <div class="cv-panel__body cockpit-stack">
+            <div class="cockpit-section-meta"><span id="historySummary">尚未选择 Profile</span><span id="historyCorrupt" class="cv-tag cv-tag--warning" hidden></span></div>
+            <div id="historyLoading" class="cockpit-loading" aria-label="正在加载历史"><span class="cv-skeleton"></span><span class="cv-skeleton"></span></div>
+            <div id="historyTimeline" class="cockpit-timeline" aria-live="polite"></div>
+            <div id="historyEmpty" class="cv-empty cv-empty--compact" hidden>
+              <div class="cv-empty__icon"><svg class="icon" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-clock"></use></svg></div>
+              <div class="cv-empty__title">还没有历史记录</div>
+              <div class="cv-empty__text">打开浏览器并完成操作后，这里会显示不含内容的时间线。</div>
+            </div>
+          </div>
+        </section>
+
+        <section class="cv-panel cockpit-panel cockpit-panel--events" aria-labelledby="eventsTitle">
+          <div class="cv-panel__head">
+            <div>
+              <p class="cockpit-kicker">运行脉搏</p>
+              <h2 id="eventsTitle">事件日志</h2>
+            </div>
+            <button id="clearEvents" class="cockpit-text-button" type="button">清空显示</button>
+          </div>
+          <div class="cv-panel__body">
+            <div id="eventLog" class="cockpit-event-log" role="log" aria-live="polite" aria-relevant="additions"></div>
+          </div>
+        </section>
+      </section>
+
+      <aside class="cockpit-column cockpit-column--right" aria-label="任务与运行状态">
+        <section id="taskPanel" class="cv-panel cockpit-panel" aria-labelledby="taskTitle">
+          <div class="cv-panel__head">
+            <div>
+              <p class="cockpit-kicker">自动化指令</p>
+              <h2 id="taskTitle">Bot 任务</h2>
+            </div>
+            <span class="cv-tag cv-tag--info">本机执行</span>
+          </div>
+          <div class="cv-panel__body cockpit-stack">
+            <div class="cockpit-task-toolbar">
+              <button id="formatTask" class="cockpit-text-button" type="button">整理格式</button>
+              <button id="resetTask" class="cockpit-text-button" type="button">恢复示例</button>
+            </div>
+            <label class="cv-field" for="taskEditor">
+              <span>任务配置（JSON）</span>
+              <textarea id="taskEditor" class="cockpit-code-editor" spellcheck="false" aria-describedby="taskValidation"></textarea>
+            </label>
+            <div id="taskValidation" class="cockpit-validation" role="status" aria-live="polite">等待检查任务配置。</div>
+            <div class="cockpit-task-actions">
+              <button class="cv-btn cv-btn--secondary" type="button" data-action="dry-run">先预演</button>
+              <button class="cv-btn cv-btn--primary" type="button" data-action="apply-run">确认并执行</button>
+            </div>
+            <p class="cockpit-help">预演不会启动浏览器，也不会执行页面操作。正式执行前会显示确认摘要。</p>
+          </div>
+        </section>
+
+        <section class="cv-panel cockpit-panel cockpit-panel--runs" aria-labelledby="runsTitle">
+          <div class="cv-panel__head">
+            <div>
+              <p class="cockpit-kicker">任务状态</p>
+              <h2 id="runsTitle">运行记录</h2>
+            </div>
+            <button id="refreshRuns" class="icon-button" type="button" aria-label="刷新运行记录"><svg class="icon icon--sm" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-refresh"></use></svg></button>
+          </div>
+          <div class="cv-panel__body cockpit-stack">
+            <div id="runLoading" class="cockpit-loading" aria-label="正在加载运行记录"><span class="cv-skeleton"></span><span class="cv-skeleton"></span></div>
+            <div id="runList" class="cockpit-run-list" aria-live="polite"></div>
+            <div id="runEmpty" class="cv-empty cv-empty--compact" hidden>
+              <div class="cv-empty__icon"><svg class="icon" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-play"></use></svg></div>
+              <div class="cv-empty__title">还没有运行记录</div>
+              <div class="cv-empty__text">先预演任务，确认步骤无误后再正式执行。</div>
+            </div>
+            <div id="runDetail" class="cockpit-run-detail" hidden>
+              <div class="cockpit-run-detail__head">
+                <div><strong id="runDetailTitle">—</strong><p id="runDetailMeta">—</p></div>
+                <span id="runDetailStatus" class="cv-tag">—</span>
+              </div>
+              <div id="runSteps" class="cockpit-run-steps" aria-live="polite"></div>
+              <div class="cockpit-button-grid cockpit-button-grid--three">
+                <button id="resumeRun" class="cv-btn cv-btn--ghost cv-btn--sm" type="button" disabled>继续</button>
+                <button id="retryRun" class="cv-btn cv-btn--secondary cv-btn--sm" type="button" disabled>重试</button>
+                <button id="cancelRun" class="cv-btn cv-btn--danger cv-btn--sm" type="button" disabled>取消</button>
+              </div>
+              <button id="refreshEvents" class="cv-btn cv-btn--ghost cv-btn--sm wide" type="button">同步远程事件</button>
+            </div>
+          </div>
+        </section>
+      </aside>
+    </div>
+  </main>
+
+  <dialog id="confirmDialog" class="cv-dialog" aria-labelledby="confirmTitle" aria-describedby="confirmMessage">
+    <form method="dialog" class="cv-dialog__contents">
+      <div class="cv-dialog__head"><h2 id="confirmTitle" class="cv-dialog__title">确认操作</h2></div>
+      <div class="cv-dialog__body"><p id="confirmMessage">确认继续吗？</p></div>
+      <div class="cv-dialog__foot">
+        <button id="confirmCancel" class="cv-btn cv-btn--ghost" value="cancel" type="submit">取消</button>
+        <button id="confirmAccept" class="cv-btn cv-btn--primary" value="accept" type="submit">确认</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="noticeDialog" class="cv-dialog" aria-labelledby="noticeTitle" aria-describedby="noticeMessage">
+    <form method="dialog" class="cv-dialog__contents">
+      <div class="cv-dialog__head"><h2 id="noticeTitle" class="cv-dialog__title">提示</h2></div>
+      <div class="cv-dialog__body"><p id="noticeMessage">请在 CLI 执行。</p></div>
+      <div class="cv-dialog__foot"><button class="cv-btn cv-btn--primary" value="close" type="submit">知道了</button></div>
+    </form>
+  </dialog>
+
+  <noscript><div class="cockpit-alert">请启用 JavaScript 以使用浏览器驾驶舱。</div></noscript>
+</body>
+</html>

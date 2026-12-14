@@ -34,6 +34,9 @@ import {
   fitTextSize, drawTracked, drawHud, drawTopMeta, roundRectPath,
 } from './recipes/util.js';
 import { typeSize, safe, probe } from './tokens.mjs';
+import { STYLE_PAGES } from './style-pages.mjs';
+
+const STYLE_TOTAL = Object.keys(STYLE_PAGES).length;
 
 const canvas = document.getElementById('c');
 const ctx = canvas.getContext('2d', { alpha: false });
@@ -113,13 +116,14 @@ function buildLayout() {
   // safe() 字幕带。G7 闸实测 y1=991 > 带顶 972。整列上移 + 必要时缩字号，
   // 保证最后一行底边留在带上方。
   {
-    const subBandTop = Math.round(H * 0.9);
+    const subBandTop = safe(W, H).subtitle[0] - 12;
+    const subChars = Array.from(SUB).length;
     let size = subSize;
-    const lastBottom = (s) => subTop + (SUB.length - 1) * Math.round(s * 1.5) + Math.round(s * 0.5);
+    const lastBottom = (s) => subTop + (subChars - 1) * Math.round(s * 1.5) + Math.round(s * 1.2);
     while (size > 11 && lastBottom(size) > subBandTop) size -= 1;
     const lh = Math.round(size * 1.5);
-    if (subTop + (SUB.length - 1) * lh + Math.round(size * 0.5) > subBandTop) {
-      subTop = Math.max(Math.round(H * 0.10), subBandTop - (SUB.length - 1) * lh - Math.round(size * 0.5));
+    if (subTop + (subChars - 1) * lh + Math.round(size * 1.2) > subBandTop) {
+      subTop = Math.max(Math.round(H * 0.10), subBandTop - (subChars - 1) * lh - Math.round(size * 1.2));
     }
     return {
       titleSize, lineH, colX, colTop, sealSize, sealX, sealY,
@@ -347,7 +351,7 @@ window.renderFrame = (u) => {
   });
   drawHud(ctx, {
     W, H, u, duration: seg.duration, theme: THEME,
-    label: 'STYLE 18 / 23', name: 'GUOFENG', brand: BRAND, pad,
+    label: `STYLE 18 / ${STYLE_TOTAL}`, name: 'GUOFENG', brand: BRAND, pad,
     accent: SEAL,
   });
   ctx.restore();
@@ -372,6 +376,17 @@ window.__bootError = null;
 });
 
 window.__seg = seg;
-</script>
+/* PREMIUM_MOTION_START */
+if (new URLSearchParams(location.search).get('profile') === 'premium') {
+  try {
+    const { installPremiumHook } = await import('./premium-hook.js');
+    installPremiumHook();
+  } catch (err) {
+    window.__ready = false;
+    window.__bootError = String((err && err.stack) || err);
+    throw err;
+  }
+}
+/* PREMIUM_MOTION_END */</script>
 </body>
 </html>

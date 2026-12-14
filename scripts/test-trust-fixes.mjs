@@ -72,8 +72,8 @@ const baseSpec = JSON.parse(fs.readFileSync(path.join(ROOT, 'fixtures/mini-41s/s
 {
   const src = fs.readFileSync(path.join(ROOT, 'mcp/server.mjs'), 'utf8');
   const qaSeg = src.slice(src.indexOf("name: 'cvs_qa'"), src.indexOf("name: 'cvs_qa'") + 1200);
-  ok('T4 mcp cvs_qa passes --plan', qaSeg.includes("'--plan', a.planPath") || qaSeg.includes('"--plan", a.planPath'));
-  ok('T4b mcp cvs_qa no bare positional plan', !/a\.planPath \? \[a\.planPath\]/.test(qaSeg));
+  ok('T4 mcp cvs_qa passes --plan through root gate', qaSeg.includes("'--plan', pathArg(a, 'planPath')") || qaSeg.includes('"--plan", pathArg(a, "planPath")'));
+  ok('T4b mcp cvs_qa no bare positional plan', !/a\.planPath \? \[a\.planPath\]/.test(qaSeg) && qaSeg.includes("pathArg(a, 'planPath')"));
 }
 
 // ── T5: 正常 fixture 仍过 plan（回归安全） ──────────────────────────

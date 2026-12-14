@@ -10,10 +10,14 @@
  * 用法：
  *   import { normalizeSpec, validateSpec, specToTimeline, specDuration } from './spec.mjs';
  */
-import { query, resolveFlashEach } from './timeline-core.mjs';
+import { query, resolveFlashEach, totalDuration, hasDurationOverrides } from './timeline-core.mjs';
 import { MOTION_LEVELS, deriveMotionProfile, motionQuery } from './motion-profile.mjs';
 import { isTransition, isTransitionOff, normalizeTransition, isMotionBlurOff } from './transitions.mjs';
 import { THEMES } from './themes.js';
+import { validateFilterStack, normalizeFilterStack } from '../lib/filters/index.mjs';
+/* PREMIUM_MOTION_START */
+import { validatePremiumConfig } from './premium-hook.js';
+/* PREMIUM_MOTION_END */
 
 export const SPEC_VERSION = 1;
 /**
@@ -32,7 +36,7 @@ export const CONTRACT_VERSION = 1;
  * v2.3.5 → 2：页面开始消费 title/sub/brand/capsule 参数，默认画面文案变了，
  * 所有旧缓存段必须失效一次（一次性全量重渲，是有意为之）。
  */
-export const ENGINE_VERSION = 6; // v4.14/G14：renderArgs/字体字节/实际工具链进入缓存身份，缓存条目升级 v2（hash+knobs+MP4 sha+geometry），旧缓存与旧 resume 账一律保守失效
+export const ENGINE_VERSION = 7; // v4.17：impact 缩放/位移相位量化，旧光栅缓存一律失效
 
 const HEX = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
 
@@ -58,14 +62,14 @@ const ABS_PATH_RE = /^(?:\/|[A-Za-z]:[\\/]|\\\\)/;
  * 之前 `style.motion:'maximal'` 能被读入、写进 spec、再被忽略，出片毫无变化。
  * `params` 是给页面自定义参数留的逃生口。
  */
-const STYLE_KEYS = new Set(['page', 'recipe', 't0', 'speed', 'motion', 'copy', 'reflow', 'name', 'label', 'params']);
+const STYLE_KEYS = new Set(['page', 'recipe', 't0', 'speed', 'motion', 'video', 'copy', 'reflow', 'name', 'label', 'params', 'duration', 'transitionOut']);
 
 /**
  * flash 块允许的字段（S9）：以前 flash 块没有任何白名单，`words` 拼错成
  * `wordz` 会一路写进 spec、被 plan 忽略、成片继续放 4 遍默认词。
  * words = 快闪词表（plan 逐段取词 first/keyword=words[i%len]）。
  */
-const FLASH_KEYS = new Set(['page', 'name', 'params', 'words', 'layout', 'first', 'keyword', 'color']);
+const FLASH_KEYS = new Set(['page', 'name', 'params', 'words', 'layout', 'first', 'keyword', 'color', 'durations', 'transitionOut']);
 /** flash 单词上限（码点）：对齐 big-card slice(0,8)；校验用 [...s] 防劈代理对。 */
 export const FLASH_WORD_MAX_CODEPOINTS = 8;
 
@@ -96,7 +100,7 @@ const DEFAULTS = {
   specVersion: SPEC_VERSION,
   meta: { name: 'untitled', title: '', description: '', tags: [], brand: '{{BRAND}}', cta: '', locale: 'zh-CN' },
   format: { width: 1920, height: 1080, fps: 30, aspect: '16:9', duration: null },
-  look: { mode: 'showcase', style: null, theme: 'coral-noir', accentOverride: null, motion: null },
+  look: { mode: 'showcase', style: null, theme: 'coral-noir', accentOverride: null, motion: null, filters: [] },
   audio: { mood: 'electronic', bpm: 120, vo: null },
   structure: DEFAULT_STRUCTURE,
   opening: {},
@@ -112,6 +116,13 @@ const DEFAULTS = {
 
 const PRESETS = ['bilibili', 'douyin', 'youtube', 'wechat', 'weixin', 'xiaohongshu', 'master', 'square'];
 const MOODS = ['electronic', 'restrained', 'epic', 'upbeat', 'guofeng'];
+/* PREMIUM_MOTION_START */
+export const RENDER_PROFILES = ['legacy', 'premium'];
+export function renderProfile(input) {
+  const value = typeof input === 'string' ? input : input?.render?.profile;
+  return value === 'premium' ? 'premium' : 'legacy';
+}
+/* PREMIUM_MOTION_END */
 
 const clone = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
 
@@ -165,7 +176,7 @@ export function migrateTimeline(raw) {
       aspect: aspectOf(w, h),
       duration: null,
     },
-    look: { mode: 'showcase', style: null, theme: raw.meta?.theme || 'coral-noir', accentOverride: null, motion: null },
+    look: { mode: 'showcase', style: null, theme: raw.meta?.theme || 'coral-noir', accentOverride: null, motion: null, filters: [] },
     audio: { mood: 'electronic', bpm: Number(raw.meta?.bpm ?? 120), vo: null },
     structure: raw.structure || {},
     opening: raw.opening || {},
@@ -314,8 +325,9 @@ export function normalizeSpec(input) {
   spec.flash = { ...spec.flash, page: spec.flash?.page || DEFAULT_PAGES.flash };
   spec.ending = { page: DEFAULT_PAGES.ending, ...spec.ending };
 
-  // 时长
-  if (!Number.isFinite(Number(spec.format.duration)) || Number(spec.format.duration) <= 0) {
+  // 时长：旧 spec 仍只补缺失/非法值；E1 逐段时长显式 opted-in 时始终由同一结构重算，
+  // 否则只改 opening.duration/flash.durations 会被旧 format.duration 假冲突拦下。
+  if (hasDurationOverrides(spec) || !Number.isFinite(Number(spec.format.duration)) || Number(spec.format.duration) <= 0) {
     spec.format.duration = specDuration(spec);
   }
   spec.format.aspect = spec.format.aspect || aspectOf(spec.format.width, spec.format.height);
@@ -329,6 +341,7 @@ export function normalizeSpec(input) {
 
 /** 结构公式：D = opening + N×round + moreCard + flash.count×each + ending */
 export function specDuration(spec) {
+  if (hasDurationOverrides(spec)) return totalDuration(spec);
   const st = spec.structure || DEFAULT_STRUCTURE;
   const n = Array.isArray(spec.rounds) ? spec.rounds.length : Number(st.rounds || 0);
   // R2-25：flash.each 与 plan 同源（未显式指定时由拍派生），否则 duration 校验
@@ -345,6 +358,34 @@ export function validateSpec(spec) {
   const issues = [];
   const err = (code, path, message) => issues.push({ code, path, message, level: 'error' });
   const warn = (code, path, message) => issues.push({ code, path, message, level: 'warn' });
+  const validateDurationOverride = (block, path) => {
+    if (!block || !Object.prototype.hasOwnProperty.call(block, 'duration')) return;
+    const duration = Number(block.duration);
+    if (!Number.isFinite(duration) || duration <= 0 || duration > MAX_SEGMENT_SECONDS) {
+      err('E_SEGMENT_DURATION', `${path}.duration`, `duration must be finite in (0, ${MAX_SEGMENT_SECONDS}] seconds, got ${block.duration}`);
+    } else if (Math.round(duration * Number(spec.format.fps)) < 1) {
+      err('E_SEGMENT_DURATION', `${path}.duration`, `duration ${duration}s rounds to 0 frames at ${spec.format.fps}fps; use at least ${(1 / Number(spec.format.fps)).toFixed(4)}s`);
+    }
+  };
+  const validateTransitionOut = (raw, path, { ending = false } = {}) => {
+    if (raw === undefined) return;
+    if (ending) {
+      err('E_TRANSITION_OUT', `${path}.transitionOut`, 'ending.transitionOut is not allowed; the ending has no outgoing boundary');
+      return;
+    }
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      err('E_TRANSITION_OUT', `${path}.transitionOut`, 'transitionOut must be an object {name,duration}');
+      return;
+    }
+    for (const key of Object.keys(raw)) {
+      if (key !== 'name' && key !== 'duration') err('E_TRANSITION_OUT', `${path}.transitionOut.${key}`, `unknown transitionOut field "${key}"; allowed: name, duration`);
+    }
+    if (!isTransition(raw.name)) err('E_TRANSITION', `${path}.transitionOut.name`, `unknown transition "${raw.name}"; see templates/transitions.mjs TRANSITIONS`);
+    const duration = Number(raw.duration);
+    if (!Number.isFinite(duration) || duration <= 0 || duration > 2) {
+      err('E_TRANSITION_DURATION', `${path}.transitionOut.duration`, `transitionOut.duration must be in (0, 2] seconds, got ${raw.duration}`);
+    }
+  };
 
   if (spec.specVersion !== SPEC_VERSION) err('E_VERSION', 'specVersion', `expected ${SPEC_VERSION}, got ${spec.specVersion}`);
 
@@ -380,6 +421,31 @@ export function validateSpec(spec) {
   // 两者都会把巨大的 plan 写盘并交给 N 个渲染 worker，必须挡住。
   if (Number(st.flash.count) > MAX_FLASH_COUNT) {
     err('E_FLASH_MAX', 'structure.flash.count', `flash.count must be <= ${MAX_FLASH_COUNT}, got ${st.flash.count}`);
+  }
+
+  // E1：逐段渲染时长与 outgoing 转场。全部 optional；缺省走原 structure/global 路径。
+  validateDurationOverride(spec.opening, 'opening');
+  validateDurationOverride(spec.moreCard, 'moreCard');
+  validateDurationOverride(spec.ending, 'ending');
+  validateTransitionOut(spec.opening?.transitionOut, 'opening');
+  validateTransitionOut(spec.moreCard?.transitionOut, 'moreCard');
+  validateTransitionOut(spec.flash?.transitionOut, 'flash');
+  validateTransitionOut(spec.ending?.transitionOut, 'ending', { ending: true });
+  if (spec.flash?.durations !== undefined) {
+    if (!Array.isArray(spec.flash.durations)) {
+      err('E_FLASH_DURATIONS', 'flash.durations', 'durations must be an array aligned with structure.flash.count');
+    } else if (spec.flash.durations.length !== Number(st.flash.count)) {
+      err('E_FLASH_DURATIONS', 'flash.durations', `durations has ${spec.flash.durations.length} entries but structure.flash.count=${st.flash.count}`);
+    } else {
+      spec.flash.durations.forEach((duration, index) => {
+        const value = Number(duration);
+        if (!Number.isFinite(value) || value <= 0 || value > MAX_SEGMENT_SECONDS) {
+          err('E_FLASH_DURATIONS', `flash.durations[${index}]`, `duration must be finite in (0, ${MAX_SEGMENT_SECONDS}] seconds, got ${duration}`);
+        } else if (Math.round(value * Number(fps)) < 1) {
+          err('E_FLASH_DURATIONS', `flash.durations[${index}]`, `duration ${value}s rounds to 0 frames at ${fps}fps; use at least ${(1 / Number(fps)).toFixed(4)}s`);
+        }
+      });
+    }
   }
   // ── flash 块（S9 真闭环）：白名单 + words 形状 + 词↔段数对账 ──
   const flashBlock = spec.flash || {};
@@ -450,6 +516,10 @@ export function validateSpec(spec) {
   const ids = new Set();
   spec.rounds.forEach((r, i) => {
     const at = `rounds[${i}]`;
+    validateDurationOverride(r.card, `${at}.card`);
+    validateDurationOverride(r.style, `${at}.style`);
+    validateTransitionOut(r.card?.transitionOut, `${at}.card`);
+    validateTransitionOut(r.style?.transitionOut, `${at}.style`);
     if (!r.id) {
       err('E_ROUND_ID', at, 'round.id is required');
     } else if (ids.has(r.id)) {
@@ -576,7 +646,10 @@ export function validateSpec(spec) {
       err('E_ASSET', at, 'asset must be an object');
       return;
     }
-    if (a.path == null) return;
+    if (a.path == null) {
+      if (a.kind === 'video') err('E_ASSET_PATH', `${at}.path`, 'video assets require a non-empty project-relative path');
+      return;
+    }
     if (typeof a.path !== 'string' || !a.path.trim()) {
       err('E_ASSET_PATH', `${at}.path`, 'asset path must be a non-empty string');
       return;
@@ -585,21 +658,35 @@ export function validateSpec(spec) {
     const segments = bare.split(/[\\/]+/);
     if (ABS_URL_RE.test(bare)) {
       err('E_ASSET_PATH', `${at}.path`, `remote asset "${bare}" is not allowed; assets must live inside the project`);
-    } else if (ABS_PATH_RE.test(bare) || segments.includes('..')) {
+    } else if (ABS_PATH_RE.test(bare) || /^\\/.test(bare) || segments.includes('..')) {
       err('E_ASSET_PATH', `${at}.path`,
         `asset path "${bare}" escapes the project root; use a relative path without ".."`);
     }
-    // G10/S6 诚实账（S0-6「半成品不留」欠账）：kind=video 的资产能过 lint、能进
-    // plan.spec.assets，但渲染链没有任何消费者（全仓 grep kind==='video' 的消费 = 0）
-    // ——「过闸却永不进画面」是暗雷。显性拒绝，直到 S6 消费者落地（ROADMAP-GAPS-2026-11
-    // S6/G10：drawImage+frame(t) 实拍消费契约）；届时摘掉本闸即可，
-    // schema/project.spec.schema.json 的 assets.kind enum 保留 "video" 不动。
-    if (a.kind === 'video') {
-      err('E_VIDEO_UNCONSUMED', `${at}.kind`,
-        `kind "video" has no render consumer yet: it would pass lint and never reach the picture. ` +
-        `Planned in S6/G10 (docs/ROADMAP-GAPS-2026-11.md): drawImage+frame(t) footage consumption. ` +
-        `Until then use kind "image" for stills, or route footage through ingest (cvs ingest).`);
+    // v4.18：kind=video 已有真实消费者（帧序列缓存 + 画布纹理/叠层）。
+    // 路径与字节哈希仍由上面的 assets 闸门和 plan.resolveAssetHashes 负责。
+  });
+
+  const assetById = new Map(assets.filter((a) => a && typeof a.id === 'string').map((a) => [a.id, a]));
+  spec.rounds.forEach((r, i) => {
+    const v = r.style?.video;
+    if (v == null) return;
+    if (typeof v !== 'object' || Array.isArray(v)) {
+      err('E_VIDEO_CONFIG', `rounds[${i}].style.video`, 'video must be an object');
+      return;
     }
+    if (typeof v.assetId !== 'string' || !v.assetId.trim()) {
+      err('E_VIDEO_CONFIG', `rounds[${i}].style.video.assetId`, 'assetId is required');
+      return;
+    }
+    const asset = assetById.get(v.assetId);
+    if (!asset) err('E_VIDEO_ASSET', `rounds[${i}].style.video.assetId`, `unknown video asset "${v.assetId}"`);
+    else if (asset.kind !== 'video') err('E_VIDEO_ASSET', `rounds[${i}].style.video.assetId`, `asset "${v.assetId}" must have kind "video"`);
+    else if (typeof asset.path !== 'string' || !asset.path.trim()) err('E_VIDEO_ASSET', `rounds[${i}].style.video.assetId`, `video asset "${v.assetId}" must have a non-empty path`);
+    if (v.start != null && !(Number.isFinite(Number(v.start)) && Number(v.start) >= 0)) err('E_VIDEO_CONFIG', `rounds[${i}].style.video.start`, 'start must be finite >= 0');
+    if (v.speed != null && !(Number.isFinite(Number(v.speed)) && Number(v.speed) > 0)) err('E_VIDEO_CONFIG', `rounds[${i}].style.video.speed`, 'speed must be finite > 0');
+    if (v.opacity != null && !(Number.isFinite(Number(v.opacity)) && Number(v.opacity) >= 0 && Number(v.opacity) <= 1)) err('E_VIDEO_CONFIG', `rounds[${i}].style.video.opacity`, 'opacity must be in [0,1]');
+    if (v.fit != null && !['cover', 'contain', 'stretch'].includes(v.fit)) err('E_VIDEO_CONFIG', `rounds[${i}].style.video.fit`, 'fit must be cover|contain|stretch');
+    if (v.blend != null && !['normal', 'multiply', 'screen', 'overlay', 'soft-light'].includes(v.blend)) err('E_VIDEO_CONFIG', `rounds[${i}].style.video.blend`, 'blend must be normal|multiply|screen|overlay|soft-light');
   });
 
   if (!spec.look?.theme) err('E_THEME', 'look.theme', 'theme id is required');
@@ -615,6 +702,11 @@ export function validateSpec(spec) {
     const a = spec.look.accentOverride;
     const bad = typeof a === 'string' ? !isHex(a) : !['accent', 'accentInk', 'accentSoft'].some((k) => isHex(a?.[k]));
     if (bad) err('E_ACCENT', 'look.accentOverride', 'accentOverride must be #hex or {accent,accentInk,accentSoft}');
+  }
+  if (spec.look?.filters != null) {
+    const checked = validateFilterStack(spec.look.filters);
+    for (const issue of checked.issues) err(issue.code || 'E_FILTER', issue.path || 'look.filters', issue.message);
+    spec.look.filters = normalizeFilterStack(spec.look.filters);
   }
   if (!(Number(spec.audio?.bpm) > 0)) err('E_BPM', 'audio.bpm', 'bpm must be > 0');
   if (spec.audio?.mood && !MOODS.includes(spec.audio.mood)) err('E_MOOD', 'audio.mood', `mood must be one of ${MOODS.join('|')}`);
@@ -648,6 +740,80 @@ export function validateSpec(spec) {
       }
     }
   }
+  // V3 audio premium：新能力全部 optional；旧 spec 不写这些字段时走原路径。
+  const audioCfg = spec.audio || {};
+  const audioErr = (path, message) => err('E_SPEC', path, message);
+  if (audioCfg.bgm != null) {
+    const bgm = audioCfg.bgm;
+    if (!bgm || typeof bgm !== 'object' || Array.isArray(bgm)) audioErr('audio.bgm', 'must be an object');
+    else {
+      if (!bgm.assetId && !bgm.path) audioErr('audio.bgm', 'assetId or path is required');
+      if (bgm.assetId) {
+        const asset = (spec.assets || []).find((a) => a && a.id === bgm.assetId);
+        if (!asset) audioErr('audio.bgm.assetId', `unknown audio asset "${bgm.assetId}"`);
+        else if (asset.kind !== 'audio') audioErr('audio.bgm.assetId', `asset "${bgm.assetId}" must have kind "audio"`);
+      }
+      if (bgm.path && (typeof bgm.path !== 'string' || ABS_PATH_RE.test(bgm.path) || /^https?:\/\//i.test(bgm.path))) {
+        audioErr('audio.bgm.path', 'must be a project-relative path');
+      }
+      if (bgm.gain != null && !(Number.isFinite(Number(bgm.gain)) && Number(bgm.gain) >= 0 && Number(bgm.gain) <= 2)) audioErr('audio.bgm.gain', 'must be finite in [0,2]');
+      if (bgm.offset != null && !(Number.isFinite(Number(bgm.offset)) && Number(bgm.offset) >= 0)) audioErr('audio.bgm.offset', 'must be finite >= 0');
+      if (bgm.loop != null && typeof bgm.loop !== 'boolean') audioErr('audio.bgm.loop', 'must be boolean');
+    }
+  }
+  if (audioCfg.beats != null) {
+    const beats = audioCfg.beats;
+    if (!beats || typeof beats !== 'object' || Array.isArray(beats)) audioErr('audio.beats', 'must be an object');
+    else {
+      if (!(Number.isFinite(Number(beats.bpm)) && Number(beats.bpm) > 0)) audioErr('audio.beats.bpm', 'must be finite > 0');
+      if (!Number.isFinite(Number(beats.offset))) audioErr('audio.beats.offset', 'must be finite');
+      if (![1, 2, 4, 8].includes(Number(beats.subdiv))) audioErr('audio.beats.subdiv', 'must be one of 1|2|4|8');
+      if (!(Number.isFinite(Number(beats.confidence)) && Number(beats.confidence) >= 0 && Number(beats.confidence) <= 1)) audioErr('audio.beats.confidence', 'must be finite in [0,1]');
+      if (typeof beats.analyzerVersion !== 'string' || !beats.analyzerVersion.trim()) audioErr('audio.beats.analyzerVersion', 'must be a non-empty string');
+      if (beats.sourceSha256 != null && !/^[a-f0-9]{64}$/.test(String(beats.sourceSha256))) audioErr('audio.beats.sourceSha256', 'must be a lowercase sha256');
+      if (beats.beats != null && (!Array.isArray(beats.beats) || beats.beats.some((t) => !Number.isFinite(Number(t)) || Number(t) < 0))) audioErr('audio.beats.beats', 'must be an array of finite times >= 0');
+    }
+  }
+  if (audioCfg.master != null) {
+    const masterCfg = audioCfg.master;
+    if (!masterCfg || typeof masterCfg !== 'object' || Array.isArray(masterCfg)) audioErr('audio.master', 'must be an object');
+    else {
+      if (masterCfg.targetLufs != null && !(Number.isFinite(Number(masterCfg.targetLufs)) && Number(masterCfg.targetLufs) >= -24 && Number(masterCfg.targetLufs) <= -8)) audioErr('audio.master.targetLufs', 'must be finite in [-24,-8]');
+      if (masterCfg.truePeakCeiling != null && !(Number.isFinite(Number(masterCfg.truePeakCeiling)) && Number(masterCfg.truePeakCeiling) >= -6 && Number(masterCfg.truePeakCeiling) <= -0.1)) audioErr('audio.master.truePeakCeiling', 'must be finite in [-6,-0.1]');
+      if (masterCfg.lra != null && !(Number.isFinite(Number(masterCfg.lra)) && Number(masterCfg.lra) > 0 && Number(masterCfg.lra) <= 20)) audioErr('audio.master.lra', 'must be finite in (0,20]');
+      if (masterCfg.profile != null && !['cvs', 'youtube', 'douyin', 'bilibili', 'podcast', 'custom'].includes(masterCfg.profile)) audioErr('audio.master.profile', 'unknown master profile');
+    }
+  }
+  if (audioCfg.duck != null) {
+    const duck = audioCfg.duck;
+    if (!duck || typeof duck !== 'object' || Array.isArray(duck)) audioErr('audio.duck', 'must be an object');
+    else {
+      if (!(Number.isFinite(Number(duck.depth)) && Number(duck.depth) >= 0 && Number(duck.depth) <= 12)) audioErr('audio.duck.depth', 'must be finite in [0,12]');
+      if (!(Number.isFinite(Number(duck.attack)) && Number(duck.attack) >= 0.005 && Number(duck.attack) <= 0.1)) audioErr('audio.duck.attack', 'must be finite in [0.005,0.1]');
+      if (!(Number.isFinite(Number(duck.release)) && Number(duck.release) >= 0.05 && Number(duck.release) <= 1)) audioErr('audio.duck.release', 'must be finite in [0.05,1]');
+      if (!['vo', 'words'].includes(duck.source)) audioErr('audio.duck.source', 'must be vo|words');
+    }
+  }
+  /* PREMIUM_MOTION_START */
+  if (spec.render?.profile !== undefined && !RENDER_PROFILES.includes(spec.render.profile)) {
+    err('E_PROFILE', 'render.profile', `profile must be one of ${RENDER_PROFILES.join('|')}, got ${JSON.stringify(spec.render.profile)}`);
+  }
+  if (renderProfile(spec) === 'premium') {
+    const premiumBlocks = [
+      ['opening.params.premium', spec.opening?.params?.premium],
+      ['moreCard.params.premium', spec.moreCard?.params?.premium],
+      ['ending.params.premium', spec.ending?.params?.premium],
+      ['flash.params.premium', spec.flash?.params?.premium],
+    ];
+    for (const [i, round] of (spec.rounds || []).entries()) {
+      premiumBlocks.push([`rounds[${i}].card.params.premium`, round?.card?.params?.premium]);
+      premiumBlocks.push([`rounds[${i}].style.params.premium`, round?.style?.params?.premium]);
+    }
+    for (const [at, config] of premiumBlocks) {
+      if (config !== undefined) issues.push(...validatePremiumConfig(config, at));
+    }
+  }
+  /* PREMIUM_MOTION_END */
   if (spec.render?.preset && !PRESETS.includes(spec.render.preset)) err('E_PRESET', 'render.preset', `preset must be one of ${PRESETS.join('|')}`);
   if (spec.render?.concurrency !== undefined && !(Number.isInteger(Number(spec.render.concurrency)) && Number(spec.render.concurrency) >= 1 && Number(spec.render.concurrency) <= 16)) {
     // 非整数（如 2.5）会让 farm 分片 k % workers 漏掉段；NaN 会让 worker 数为 0。
@@ -779,6 +945,7 @@ export function specToTimeline(spec, { root, outDir } = {}) {
   return {
     version: 1,
     meta,
+    audio: spec.audio,
     structure: spec.structure,
     opening: spec.opening,
     rounds,

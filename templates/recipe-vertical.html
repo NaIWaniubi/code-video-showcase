@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="/shared/fonts.css">
+<title>竖屏叙事 · 原生 9:16</title>
+<style>
+  html, body { margin: 0; padding: 0; overflow: hidden; background: #0a0c0d; }
+  #c { display: block; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script type="module">
+// 原生 9:16 竖屏配方：纵向卡片、拇指热区、上推动势、平台安全区。
+// 16:9 技术抽帧时把同一套 9:16 舞台居中展示，不把横版通用页冒充竖屏。
+import { createSegment, loadFonts, vars } from './common.js';
+import { themeFromURL, getTheme, loadFontsFor, hexToRgba, mix, relativeLuminance } from './themes.js';
+import { TAU, clamp, smooth, setupStage, safePad, roundRectPath } from './recipes/util.js';
+
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d', { alpha: false });
+const { W, H, portrait } = setupStage(canvas);
+const params = new URLSearchParams(location.search);
+const seg = createSegment({ duration: 6 });
+window.DURATION = seg.duration;
+const THEME = getTheme(themeFromURL(location.search));
+const TC = THEME.colors;
+const V = vars();
+const TITLE = String(params.get('title') || V.title || '向上讲故事').slice(0, 12);
+const SUB = String(params.get('sub') || V.subtitle || '9:16 原生 · 拇指热区 · 平台安全区').slice(0, 32);
+const BRAND = String(V.brand || 'CVS').slice(0, 18);
+const isLight = THEME.mode === 'light' || relativeLuminance(TC.bg) > 0.55;
+const INK = isLight ? TC.paperInk : TC.paper;
+const MUTED = hexToRgba(INK, 0.55);
+const ACCENT = TC.accent;
+const SANS = '"Noto Sans SC", "PingFang SC", sans-serif';
+const MONO = '"JetBrains Mono", ui-monospace, monospace';
+const FAMILIES = Array.from(new Set([...(loadFontsFor(THEME) || []), 'Noto Sans SC', 'JetBrains Mono']));
+
+let L = null;
+function buildLayout() {
+  let x = 0, y = 0, w = W, h = H;
+  if (!portrait) {
+    h = Math.round(H * 0.90);
+    w = Math.round(h * 9 / 16);
+    x = Math.round((W - w) / 2); y = Math.round((H - h) / 2);
+  }
+  const safeArea = {
+    left: Math.max(14, Math.round(w * 0.07)),
+    right: Math.max(14, Math.round(w * 0.07)),
+    top: Math.max(28, Math.round(h * 0.09)),
+    bottom: Math.max(80, Math.round(h * 0.12)),
+  };
+  return {
+    x, y, w, h, safeArea,
+    cx: x + w / 2,
+    titleSize: Math.max(18, Math.round(w * 0.105)),
+    bodySize: Math.max(10, Math.round(w * 0.040)),
+    radius: Math.round(w * 0.065),
+  };
+}
+
+function stagePath(radius) {
+  roundRectPath(ctx, L.x, L.y, L.w, L.h, radius);
+}
+
+function drawOuter() {
+  const bg = ctx.createLinearGradient(0, 0, W, H);
+  bg.addColorStop(0, TC.bgDeep); bg.addColorStop(1, TC.bg);
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+  if (portrait) return;
+  ctx.save();
+  ctx.fillStyle = hexToRgba(INK, 0.56);
+  ctx.font = `600 ${Math.max(9, Math.round(H * 0.026))}px ${MONO}`;
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.fillText('NATIVE 9:16', L.x * 0.08, H * 0.20);
+  ctx.fillStyle = hexToRgba(INK, 0.30);
+  ctx.font = `400 ${Math.max(8, Math.round(H * 0.022))}px ${MONO}`;
+  ctx.fillText('纵向卡片', L.x * 0.08, H * 0.29);
+  ctx.fillText('拇指热区', L.x * 0.08, H * 0.36);
+  ctx.fillText('平台安全区', L.x * 0.08, H * 0.43);
+  const rx = L.x + L.w + Math.max(8, L.x * 0.08);
+  ctx.fillStyle = hexToRgba(ACCENT, 0.78);
+  ctx.fillText('↑', rx, H * 0.30);
+  ctx.fillStyle = hexToRgba(INK, 0.34);
+  ctx.fillText('上推', rx, H * 0.38);
+  ctx.fillText('势能', rx, H * 0.45);
+  ctx.restore();
+}
+
+function drawStageBackground(p) {
+  ctx.save(); stagePath(L.radius); ctx.clip();
+  const bg = ctx.createLinearGradient(L.x, L.y, L.x + L.w, L.y + L.h);
+  bg.addColorStop(0, mix(TC.bg, ACCENT, 0.10));
+  bg.addColorStop(0.55, TC.bg);
+  bg.addColorStop(1, mix(TC.bgDeep, ACCENT, 0.08));
+  ctx.fillStyle = bg; ctx.fillRect(L.x, L.y, L.w, L.h);
+
+  // 纵向光轨：把视线从拇指区带回内容重心。
+  ctx.strokeStyle = hexToRgba(ACCENT, 0.16); ctx.lineWidth = 1;
+  for (let i = 0; i < 5; i++) {
+    const x = L.x + L.w * (0.12 + i * 0.19);
+    ctx.beginPath(); ctx.moveTo(x, L.y + L.h * 0.70); ctx.lineTo(x, L.y + L.h * (0.18 + 0.03 * Math.sin(p * TAU + i))); ctx.stroke();
+  }
+  const glow = ctx.createRadialGradient(L.cx, L.y + L.h * 0.28, 0, L.cx, L.y + L.h * 0.28, L.w * 0.72);
+  glow.addColorStop(0, hexToRgba(ACCENT, 0.22)); glow.addColorStop(1, hexToRgba(ACCENT, 0));
+  ctx.fillStyle = glow; ctx.fillRect(L.x, L.y, L.w, L.h);
+  ctx.restore();
+}
+
+function drawSafeGuides() {
+  const s = L.safeArea;
+  ctx.save();
+  ctx.strokeStyle = hexToRgba(INK, 0.14); ctx.lineWidth = 1; ctx.setLineDash([3, 5]);
+  ctx.strokeRect(L.x + s.left, L.y + s.top, L.w - s.left - s.right, L.h - s.top - s.bottom);
+  ctx.setLineDash([]);
+  ctx.strokeStyle = hexToRgba(ACCENT, 0.52); ctx.lineWidth = 1.5;
+  const c = Math.max(6, L.w * 0.035);
+  for (const [x, y, dx, dy] of [
+    [L.x + s.left, L.y + s.top, 1, 1], [L.x + L.w - s.right, L.y + s.top, -1, 1],
+    [L.x + s.left, L.y + L.h - s.bottom, 1, -1], [L.x + L.w - s.right, L.y + L.h - s.bottom, -1, -1],
+  ]) {
+    ctx.beginPath(); ctx.moveTo(x + dx * c, y); ctx.lineTo(x, y); ctx.lineTo(x, y + dy * c); ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function textFit(text, maxW, maxSize, weight = 800) {
+  let size = maxSize;
+  ctx.font = `${weight} ${size}px ${SANS}`;
+  while (size > 10 && ctx.measureText(text).width > maxW) { size--; ctx.font = `${weight} ${size}px ${SANS}`; }
+  return size;
+}
+
+function drawCard({ x, y, w, h, index, alpha, active, title, body, metric }) {
+  if (alpha <= 0.01) return;
+  ctx.save(); ctx.globalAlpha = alpha;
+  const fill = ctx.createLinearGradient(x, y, x + w, y + h);
+  fill.addColorStop(0, hexToRgba(isLight ? '#ffffff' : '#202426', 0.94));
+  fill.addColorStop(1, hexToRgba(isLight ? '#f4f0e6' : '#121516', 0.96));
+  ctx.fillStyle = fill;
+  ctx.strokeStyle = active ? hexToRgba(ACCENT, 0.86) : hexToRgba(INK, 0.14);
+  ctx.lineWidth = active ? 1.6 : 1;
+  roundRectPath(ctx, x, y, w, h, L.radius); ctx.fill(); ctx.stroke();
+
+  ctx.fillStyle = active ? ACCENT : MUTED;
+  ctx.font = `700 ${Math.max(8, Math.round(L.bodySize * 0.78))}px ${MONO}`;
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.fillText(`0${index}`, x + w * 0.08, y + h * 0.14);
+
+  ctx.fillStyle = INK;
+  const ts = textFit(title, w * 0.84, L.titleSize * 0.62, 800);
+  ctx.font = `800 ${ts}px ${SANS}`;
+  ctx.fillText(title, x + w * 0.08, y + h * 0.36);
+
+  ctx.fillStyle = MUTED;
+  const bs = textFit(body, w * 0.84, L.bodySize, 500);
+  ctx.font = `500 ${bs}px ${SANS}`;
+  ctx.fillText(body, x + w * 0.08, y + h * 0.55);
+
+  if (metric) {
+    ctx.fillStyle = active ? ACCENT : INK;
+    ctx.font = `800 ${Math.round(L.titleSize * 0.52)}px ${MONO}`;
+    ctx.fillText(metric, x + w * 0.08, y + h * 0.79);
+    ctx.fillStyle = MUTED; ctx.font = `500 ${Math.round(L.bodySize * 0.72)}px ${SANS}`;
+    ctx.fillText('完播趋势', x + w * 0.08 + w * 0.36, y + h * 0.80);
+  }
+  ctx.restore();
+}
+
+function drawCards(t, p) {
+  const s = L.safeArea;
+  const w = L.w - s.left - s.right;
+  const x = L.x + s.left;
+  const h = Math.round(L.h * 0.235);
+  const gap = Math.round(L.h * 0.026);
+  const baseY = L.y + s.top + L.h * 0.075;
+  const travel = smooth(clamp((p - 0.04) / 0.82)) * (h + gap) * 1.35;
+  const cards = [
+    { title: TITLE, body: SUB, metric: '9:16' },
+    { title: '拇指先做决定', body: '热区落在拇指自然落点', metric: '+38%' },
+    { title: '向上，再接一屏', body: '每张卡片都给下一屏留势能', metric: '02' },
+  ];
+  for (let i = 0; i < cards.length; i++) {
+    const stagger = smooth(clamp((p - i * 0.055) / 0.72));
+    const y = baseY + i * (h + gap) - travel * (0.82 + i * 0.09);
+    const alpha = clamp(stagger * 1.4) * (1 - smooth((p - 0.88 - i * 0.02) / 0.12));
+    drawCard({ x, y, w, h, index: i + 1, alpha, active: i === Math.min(2, Math.floor(p * 3)), ...cards[i] });
+  }
+}
+
+function drawThumbZone(t, p) {
+  const s = L.safeArea;
+  const w = L.w - s.left - s.right;
+  const x = L.x + s.left, y = L.y + L.h - s.bottom - L.h * 0.095;
+  const h = Math.max(38, Math.round(L.h * 0.072));
+  const press = smooth((p - 0.70) / 0.10) * (1 - smooth((p - 0.84) / 0.08));
+  ctx.save();
+  ctx.globalAlpha = 0.18 + press * 0.18;
+  ctx.fillStyle = ACCENT; ctx.beginPath(); ctx.arc(x + w / 2, y + h / 2, Math.max(w, h) * (0.56 + press * 0.10), 0, TAU); ctx.fill();
+  ctx.globalAlpha = 1;
+  const fill = ctx.createLinearGradient(x, y, x + w, y + h);
+  fill.addColorStop(0, mix(ACCENT, '#ffffff', 0.16)); fill.addColorStop(1, ACCENT);
+  ctx.fillStyle = fill;
+  roundRectPath(ctx, x, y + press * 3, w, h - press * 3, h * 0.32); ctx.fill();
+  ctx.fillStyle = isLight ? TC.paper : TC.bgDeep;
+  ctx.font = `800 ${Math.max(12, Math.round(L.bodySize * 1.12))}px ${SANS}`;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(press > 0.4 ? '继续上滑' : '向上看下一屏', x + w / 2, y + h / 2 + press * 2);
+  ctx.restore();
+}
+
+function drawChrome(t, p) {
+  const s = L.safeArea;
+  ctx.save();
+  ctx.fillStyle = MUTED; ctx.font = `600 ${Math.max(8, Math.round(L.bodySize * 0.76))}px ${MONO}`;
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.fillText(BRAND, L.x + s.left, L.y + s.top * 0.52);
+  ctx.textAlign = 'right'; ctx.fillStyle = ACCENT;
+  ctx.fillText('9:16', L.x + L.w - s.right, L.y + s.top * 0.52);
+  // 右侧进度：竖屏阅读进度，不是横版倒计时。
+  const px = L.x + L.w - s.right * 0.42;
+  const py = L.y + s.top + L.h * 0.12;
+  const ph = L.h * 0.38;
+  ctx.strokeStyle = hexToRgba(INK, 0.16); ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px, py + ph); ctx.stroke();
+  ctx.strokeStyle = ACCENT; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(px, py + ph); ctx.lineTo(px, py + ph * (1 - p)); ctx.stroke();
+  ctx.restore();
+}
+
+window.__weakRecipe = {
+  id: 'vertical',
+  nativeAspect: '9:16',
+  features: ['native-9-16', 'vertical-cards', 'thumb-zone', 'upward-momentum', 'platform-safe-area'],
+  safeArea: L ? L.safeArea : null,
+};
+
+window.renderFrame = (u) => {
+  const { t } = seg.sample(u);
+  const p = clamp(t / seg.duration);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  drawOuter();
+  drawStageBackground(p);
+  drawSafeGuides();
+  drawChrome(t, p);
+  drawCards(t, p);
+  drawThumbZone(t, p);
+};
+
+window.__ready = false;
+window.__bootError = null;
+(async () => {
+  await loadFonts(FAMILIES);
+  L = buildLayout();
+  window.__weakRecipe.safeArea = L.safeArea;
+  window.renderFrame(0);
+  window.__ready = true;
+})().catch((err) => { window.__bootError = String((err && err.stack) || err); });
+window.__seg = seg;
+/* PREMIUM_MOTION_START */
+if (new URLSearchParams(location.search).get('profile') === 'premium') {
+  try {
+    const { installPremiumHook } = await import('./premium-hook.js');
+    installPremiumHook();
+  } catch (err) {
+    window.__ready = false;
+    window.__bootError = String((err && err.stack) || err);
+    throw err;
+  }
+}
+/* PREMIUM_MOTION_END */</script>
+</body>
+</html>

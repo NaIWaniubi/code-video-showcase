@@ -36,6 +36,10 @@ Options:
   --tune <name>         optional x264 tune (e.g. animation)
   --sprite              write qa/sprite.jpg (6×6, one tile every 2 s)
   --strict              exit 1 if final frame count != round(duration*fps)
+  --transition <name>   global xfade transition (legacy path)
+  --td <seconds>        global xfade duration
+  --offsets <list>      comma-separated global xfade offsets
+  --boundary <name> <seconds> <offset>  per-boundary transition; repeat once per join (name=cut for hard cut)
   -h, --help            this help
 EOF
 }
@@ -48,6 +52,7 @@ DURATION_OVERRIDE=""; FPS_OVERRIDE=""
 LOUDNORM="auto"; LUFS="-14"; TP="-1.0"
 TWO_PASS=0; BITRATE="8M"; TUNE=""; SPRITE=0; STRICT=0
 TRANSITION=""; TD=""; OFFSETS=""
+BOUNDARY_NAMES=(); BOUNDARY_DURATIONS=(); BOUNDARY_OFFSETS=()
 POS=()
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -71,6 +76,7 @@ while [ $# -gt 0 ]; do
     --transition) TRANSITION="$2"; shift 2 ;;
     --td) TD="$2"; shift 2 ;;
     --offsets) OFFSETS="$2"; shift 2 ;;
+    --boundary) BOUNDARY_NAMES+=("$2"); BOUNDARY_DURATIONS+=("$3"); BOUNDARY_OFFSETS+=("$4"); shift 4 ;;
     -h|--help) usage; exit 0 ;;
     --*) echo "unknown option: $1" >&2; usage; exit 2 ;;
     *) POS+=("$1"); shift ;;
@@ -180,11 +186,43 @@ BITEXACT=(-fflags +bitexact -flags +bitexact)
 # 分支（下方 [1/5]）也受 keyint 约束，旧版该分支用 x264 默认 keyint=250。
 GOP=$((FPS * 2)); KEYMIN=$((FPS / 2)); [ "$KEYMIN" -lt 1 ] && KEYMIN=1
 
-# ── v2.5: xfade transitions ─────────────────────────────────────────────────
+# ── v2.5/E1: xfade transitions ───────────────────────────────────────────────
 # Offsets come from the plan (templates/transitions.mjs is the single source of
 # truth); the shell only applies them. Each input is normalised to the target
 # size/fps/pixfmt first so xfade never sees mismatched formats.
-if [ -n "$TRANSITION" ] && [ "${#SEGS[@]}" -ge 2 ] && [ -n "$OFFSETS" ]; then
+if [ "${#BOUNDARY_NAMES[@]}" -gt 0 ]; then
+  if [ "${#BOUNDARY_NAMES[@]}" -ne $(( ${#SEGS[@]} - 1 )) ]; then
+    echo "[concat] per-boundary count ${#BOUNDARY_NAMES[@]} != segment joins $(( ${#SEGS[@]} - 1 ))" >&2; exit 12
+  fi
+  echo "[1/5] concat segments (per-boundary transitions=${#BOUNDARY_NAMES[@]})"
+  INPUTS=()
+  NORM=""
+  for i in "${!SEGS[@]}"; do
+    INPUTS+=(-i "${SEGS[$i]}")
+    NORM+="[${i}:v]fps=${FPS},scale=${W}:${H}:force_original_aspect_ratio=decrease:flags=lanczos,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,format=yuv420p[v${i}];"
+  done
+  GRAPH="$NORM"
+  PREV="[v0]"
+  for k in "${!BOUNDARY_NAMES[@]}"; do
+    nxt=$((k + 1))
+    if [ "$k" -eq $(( ${#BOUNDARY_NAMES[@]} - 1 )) ]; then OUTLBL="[vout]"; else OUTLBL="[vx${k}]"; fi
+    if [ "${BOUNDARY_NAMES[$k]}" = "cut" ]; then
+      GRAPH+="${PREV}[v${nxt}]concat=n=2:v=1:a=0${OUTLBL};"
+    else
+      GRAPH+="${PREV}[v${nxt}]xfade=transition=${BOUNDARY_NAMES[$k]}:duration=${BOUNDARY_DURATIONS[$k]}:offset=${BOUNDARY_OFFSETS[$k]}${OUTLBL};"
+    fi
+    PREV="$OUTLBL"
+  done
+  GRAPH="${GRAPH%;}"
+  if ! "$FFMPEG" -y -hide_banner -loglevel error -threads 2 -filter_complex_threads 1 "${INPUTS[@]}" \
+      -filter_complex "$GRAPH" -map "[vout]" \
+      -c:v libx264 -preset veryfast -crf 12 -pix_fmt yuv420p \
+      -x264-params "rc-lookahead=8:sync-lookahead=0:threads=2" \
+      -colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv \
+      "${BITEXACT[@]}" "$CONCAT" 2>"$TMP/concat.err"; then
+    echo "[concat] per-boundary xfade failed:" >&2; sed -n '1,5p' "$TMP/concat.err" >&2 || true; exit 12
+  fi
+elif [ -n "$TRANSITION" ] && [ "${#SEGS[@]}" -ge 2 ] && [ -n "$OFFSETS" ]; then
   echo "[1/5] concat segments (xfade=${TRANSITION}, td=${TD}s)"
   INPUTS=()
   NORM=""

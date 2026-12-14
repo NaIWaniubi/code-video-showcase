@@ -1,11 +1,11 @@
 {
   "arch": "x64",
-  "chrome": "Google Chrome 158.0.8127.36",
-  "engineVersion": 5,
+  "chrome": "Google Chrome 158.0.8127.38",
+  "engineVersion": 7,
   "fonts": "410182e5b25c22a2bdef168df3bbe281181a603b9d7e012d082ae58749d216cb",
   "format": "png",
   "generatedBy": "scripts/golden.mjs",
-  "git": "35d349d",
+  "git": "387f333",
   "manifestVersion": 1,
   "node": "v24.22.1",
   "platform": "win32",
@@ -18,9 +18,9 @@
       "specHash": "f1947e867e2ed45a569bc491e11575f669ee20ffda69417f58fb21105061b377",
       "stills": [
         {
-          "bytes": 4109335,
+          "bytes": 3989995,
           "file": "card/01-t0.300.png",
-          "hash": "7e9f082b0df138b4e8a6924d3057c1fe9fa4af6675467400c65de7d0c240494c",
+          "hash": "5a0b2d01a31e868496ee534cf03ee037709d1b1759bb006dee51d0fd44e44191",
           "kind": "opening",
           "local": 0.3,
           "page": "templates/segment.html?theme=coral-noir&mp=standard&title=golden-card&brand=Golden+Labs",
@@ -61,9 +61,9 @@
       "specHash": "b5568e99c33501720f6a2d83bac5afbf9612d9b8683ff6e52038a0e7749e5ed6",
       "stills": [
         {
-          "bytes": 1812992,
+          "bytes": 1814122,
           "file": "cyber/01-t0.450.png",
-          "hash": "a82cda7bc59a2aa8145df9c5975dd60151d1fa7db39ba4102f825c76d5c88683",
+          "hash": "cf6cd8b25dad1677f15e9836c48bb431d292b27bbb3ebbe62b3b4a5419d11dee",
           "kind": "opening",
           "local": 0.45,
           "page": "templates/cyber-pixel.html?theme=cyber-neon&mp=standard&title=golden-cyber&brand=Golden+Labs",
@@ -72,9 +72,9 @@
           "t": 0.45
         },
         {
-          "bytes": 1721073,
+          "bytes": 1720172,
           "file": "cyber/02-t1.500.png",
-          "hash": "20faa50086787869f431a3e5c360808dd2fd8bf2697a5e1cbc4e1e1481e7805e",
+          "hash": "21992ce1efb8e9759fd413b0441e547ef00ce662428131662e00a4a9a1715f2d",
           "kind": "style",
           "local": 0.7,
           "page": "templates/cyber-pixel.html?recipe=cyber-pixel&theme=cyber-neon&mp=standard&brand=Golden+Labs&bpm=120&title=%E8%B5%9B%E5%8D%9A%E5%83%8F%E7%B4%A0+%C2%B7+%E6%98%9F%E5%B0%98",
@@ -83,9 +83,9 @@
           "t": 1.5
         },
         {
-          "bytes": 1679074,
+          "bytes": 1679779,
           "file": "cyber/03-t2.550.png",
-          "hash": "22877b25739fe17a30f80bfdd03b3161009a4612b4e6e2131da17e6096e40a9b",
+          "hash": "77faf8d4b4979381ff184f39bc609bdd3ba5d3ba6a09c0792b4461fc3cb2cc87",
           "kind": "style",
           "local": 0.55,
           "page": "templates/cyber-pixel.html?recipe=cyber-pixel&theme=cyber-neon&mp=standard&brand=Golden+Labs&bpm=120&title=%E8%B5%9B%E5%8D%9A%E5%83%8F%E7%B4%A0+%C2%B7+%E9%9C%93%E8%99%B9",
@@ -104,9 +104,9 @@
       "specHash": "6ca0fc5a97529d1e46369cb277d3856532fca5e52d8d52463a161c98a8f8caf6",
       "stills": [
         {
-          "bytes": 4031241,
+          "bytes": 3918147,
           "file": "demo-skeleton/01-t0.300.png",
-          "hash": "3b45ebbf79df842bdcf9d3dfe9e783a09345c716ab79d4153d4ea869147aaaba",
+          "hash": "c1669dab217d63632412d77abb350a912ee1970297130c0dca7205454f930646",
           "kind": "opening",
           "local": 0.3,
           "page": "templates/segment.html?theme=coral-noir&mp=standard&title=golden-demo-skeleton&brand=Golden+Labs",
@@ -158,9 +158,9 @@
           "t": 0.75
         },
         {
-          "bytes": 3418385,
+          "bytes": 3414928,
           "file": "mixed/02-t2.500.png",
-          "hash": "cfe755bfea0d98fe8f0f222490f45cf29eaa1404b8df1df378b45ca442a1a58a",
+          "hash": "d0bee411b7a54374ac061c5aba60abc8b54fbf7b5202181e86729152c47aba66",
           "kind": "style",
           "local": 0.1,
           "page": "templates/segment.html?theme=aqua-morandi&mp=standard&accentInk=%23151d1f&brand=Golden+Labs&bpm=120&title=%E6%9F%94%E5%85%89%E7%8E%BB%E7%92%83",
@@ -169,9 +169,9 @@
           "t": 2.5
         },
         {
-          "bytes": 3108001,
+          "bytes": 3107798,
           "file": "mixed/03-t4.250.png",
-          "hash": "1546e36ef08025e9147475e0af46630c97a00513e51ecb44ea9df34c2df28e1c",
+          "hash": "62035fadea2b4efd82535346bd6d09b34ca02a49e72ba97df515bae7589da2d3",
           "kind": "ending",
           "local": 0.05,
           "page": "templates/segment.html?theme=aqua-morandi&mp=standard&accentInk=%23151d1f&title=golden-mixed&brand=Golden+Labs&sub=%E7%8E%B0%E5%9C%A8%E5%B0%B1%E8%AF%95%E8%AF%95",

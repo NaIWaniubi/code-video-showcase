@@ -35,6 +35,9 @@ import {
   fitTextSize, drawTracked, drawHud, drawTopMeta, roundRectPath,
 } from './recipes/util.js';
 import { typeSize, safe, probe } from './tokens.mjs';
+import { STYLE_PAGES } from './style-pages.mjs';
+
+const STYLE_TOTAL = Object.keys(STYLE_PAGES).length;
 
 const canvas = document.getElementById('c');
 const ctx = canvas.getContext('2d', { alpha: false });
@@ -324,7 +327,7 @@ window.renderFrame = (u) => {
   });
   drawHud(ctx, {
     W, H, u, duration: seg.duration, theme: THEME,
-    label: 'STYLE 19 / 23', name: 'WHITEBOARD', brand: BRAND, pad,
+    label: `STYLE 19 / ${STYLE_TOTAL}`, name: 'WHITEBOARD', brand: BRAND, pad,
     accent: MARK,
   });
   ctx.restore();
@@ -347,6 +350,17 @@ window.__bootError = null;
 });
 
 window.__seg = seg;
-</script>
+/* PREMIUM_MOTION_START */
+if (new URLSearchParams(location.search).get('profile') === 'premium') {
+  try {
+    const { installPremiumHook } = await import('./premium-hook.js');
+    installPremiumHook();
+  } catch (err) {
+    window.__ready = false;
+    window.__bootError = String((err && err.stack) || err);
+    throw err;
+  }
+}
+/* PREMIUM_MOTION_END */</script>
 </body>
 </html>

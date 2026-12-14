@@ -3,216 +3,227 @@
 <head>
 <meta charset="utf-8">
 <link rel="stylesheet" href="/shared/fonts.css">
-<title>recipe · fractal</title>
+<title>分形深渊 · Mandelbrot 指数推镜</title>
 <style>
-  html, body { margin: 0; padding: 0; overflow: hidden; background: #0e0e0d; }
+  html, body { margin: 0; padding: 0; overflow: hidden; background: #080b0c; }
   #c { display: block; }
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
-
 <script type="module">
-// recipe-fractal.html — 「分形演示」：L-system 式递归生长的树。
-// 每一条枝是 (深度, 种子哈希) 的闭式决定——分叉角、长度比、左右摆动全部
-// 由 hash01(i ^ seed) 生成，不调用任何随机源；生长进度 g=t/DURATION 决定
-// 到哪一层、当前层长到几成。同一 t 必出同一树形（确定性分形）。
-import { createSegment, applyImpact2D, drawFlash, loadFonts, vars, TAU, clamp, hash01 } from './common.js';
-import {
-  themeFromURL, getTheme, loadFontsFor, hexToRgba, mix, relativeLuminance,
-} from './themes.js';
-import { setupStage, safePad, fitTextSize, drawHud } from './recipes/util.js';
-import { typeSize, safe, probe } from './tokens.mjs';
+// 分形深渊：真实 Mandelbrot 逃逸迭代 + 对数域指数推镜。
+// 镜头唯一意图是持续推入；倍率、中心坐标与迭代层实时可读。
+import { createSegment, loadFonts, vars } from './common.js';
+import { themeFromURL, getTheme, loadFontsFor, hexToRgba, mix, relativeLuminance } from './themes.js';
+import { clamp, smooth, setupStage, safePad, fitTextSize, drawHud, drawTopMeta } from './recipes/util.js';
 
 const canvas = document.getElementById('c');
 const ctx = canvas.getContext('2d', { alpha: false });
 const { W, H, portrait } = setupStage(canvas);
 const pad = safePad(W, H);
-
 const params = new URLSearchParams(location.search);
-const seg = createSegment({ duration: 3.0 });
+const seg = createSegment({ duration: 6 });
 window.DURATION = seg.duration;
-
 const THEME = getTheme(themeFromURL(location.search));
 const TC = THEME.colors;
 const V = vars();
-
-const TITLE = String(params.get('title') || V.title || '分形演示').slice(0, 14);
-const SUB = String(params.get('sub') || V.subtitle || '递归分叉 · 种子驱动 · 生长即时间').slice(0, 40);
+const TITLE = String(params.get('title') || V.title || '分形深渊').slice(0, 12);
+const SUB = String(params.get('sub') || V.subtitle || 'Mandelbrot · 指数推镜 · 无限深入').slice(0, 44);
 const BRAND = String(V.brand || 'CVS').slice(0, 24);
-
 const isLight = THEME.mode === 'light' || relativeLuminance(TC.bg) > 0.55;
-const INK = isLight ? TC.ink : TC.paper;
-const MUTED = hexToRgba(INK, 0.45);
+const INK = isLight ? TC.paperInk : TC.paper;
+const MUTED = hexToRgba(INK, 0.54);
 const ACCENT = TC.accent;
-
 const SANS = '"Noto Sans SC", "PingFang SC", sans-serif';
-const FAMILIES = Array.from(new Set([...(loadFontsFor(THEME) || []), 'Noto Sans SC', 'Inter']));
+const MONO = '"JetBrains Mono", ui-monospace, monospace';
+const FAMILIES = Array.from(new Set([...(loadFontsFor(THEME) || []), 'Noto Sans SC', 'JetBrains Mono']));
 
-/* ───────────────────────────── 布局 ───────────────────────────── */
-
+const TARGET = [-0.743643887037151, 0.13182590420533];
+const MAX_ITER = 88;
+const FIELD = document.createElement('canvas');
+const fctx = FIELD.getContext('2d', { alpha: false });
+let IMAGE = null;
 let L = null;
+
 function buildLayout() {
-  const baseY = Math.round(H * 0.84);
-  const trunkLen = Math.min(W * 0.22, H * 0.34);
-  const cx = portrait ? Math.round(W / 2) : Math.round(W * 0.30);
-  const titleMaxW = portrait ? W - pad * 2 : W - Math.round(W * 0.60) - pad;
-  const titleSize = fitTextSize(ctx, TITLE, {
-    maxWidth: titleMaxW, family: SANS, weight: 800,
-    maxSize: typeSize('title', W, H), minSize: 40, spacing: 0.02,
-  });
-  probe('title', titleSize, safe(W, H));
-  return { cx, baseY, trunkLen, titleSize,
-    titleX: portrait ? Math.round(W / 2) : Math.round(W * 0.60),
-    titleY: Math.round(H * 0.62),
-    subX: portrait ? Math.round(W / 2) : Math.round(W * 0.60), subY: 0 };
+  const short = Math.min(W, H);
+  const fw = Math.max(280, Math.min(480, Math.round(W * 0.75)));
+  const fh = Math.max(158, Math.round(fw * H / W));
+  FIELD.width = fw; FIELD.height = fh;
+  IMAGE = fctx.createImageData(fw, fh);
+  const maxW = portrait ? W - pad * 2 : W * 0.40;
+  const titleSize = fitTextSize(ctx, TITLE, { maxWidth: maxW, family: SANS, weight: 800, maxSize: short * 0.09, minSize: 24, spacing: 0.01 });
+  return {
+    titleSize,
+    titleX: portrait ? W / 2 : W * 0.08,
+    titleY: portrait ? H * 0.14 : H * 0.31,
+    subX: portrait ? W / 2 : W * 0.08,
+    subY: portrait ? H * 0.22 : H * 0.43,
+    align: portrait ? 'center' : 'left',
+    readoutX: portrait ? W / 2 : W * 0.08,
+    readoutY: portrait ? H * 0.79 : H * 0.68,
+  };
 }
 
-/* ────────────────── L-system 递归（原语） ───────────────────── */
+function hexToRgb(hex) {
+  const s = hex.replace('#', '');
+  return [parseInt(s.slice(0, 2), 16), parseInt(s.slice(2, 4), 16), parseInt(s.slice(4, 6), 16)];
+}
+const RGB_ACCENT = hexToRgb(ACCENT);
+const RGB_DEEP = hexToRgb(isLight ? TC.bg : TC.bgDeep);
 
-const MAX_DEPTH = 7;                 // 总层数（含干）
-function lsysBranch(seed, i, depth, len) {
-  const rnd = (k) => hash01((i * 73856093) ^ (k * 19349663) ^ seed, k);
-  const branchAngle = (0.42 + 0.30 * rnd(1)) * (rnd(2) > 0.5 ? 1 : -1) * (0.6 + 0.4 * (1 - depth / MAX_DEPTH));
-  const lenRatio = 0.68 + 0.14 * rnd(3);
-  const both = rnd(4) > 0.18;        // 少数枝单叉（自然感）
-  const sway = 0.10 * rnd(5);
-  return { branchAngle, lenRatio, both, sway };
+function palette(mu) {
+  const u = clamp(mu / 34);
+  const band = 0.5 + 0.5 * Math.cos(u * Math.PI * 8 - 0.7);
+  const glow = Math.pow(band, 5);
+  const base = [
+    RGB_DEEP[0] + (RGB_ACCENT[0] - RGB_DEEP[0]) * u * 0.72,
+    RGB_DEEP[1] + (RGB_ACCENT[1] - RGB_DEEP[1]) * u * 0.72,
+    RGB_DEEP[2] + (RGB_ACCENT[2] - RGB_DEEP[2]) * u * 0.72,
+  ];
+  return [
+    Math.min(255, base[0] + glow * 44 + u * 16),
+    Math.min(255, base[1] + glow * 38 + u * 12),
+    Math.min(255, base[2] + glow * 34 + u * 10),
+  ];
 }
 
-function drawTree(g) {
-  // g：生长进度 0..1（已到第几层 + 当前层完成度）
-  const frontier = g * (MAX_DEPTH + 2);       // 连续前沿
-  const levelsDone = Math.floor(frontier);
-  const fracFrontier = clamp(frontier - levelsDone, 0, 1);
-
-  // 品牌哈希作种子 → 换 brand 即换一棵树，但每帧确定。
-  let h = 2166136261;
-  for (let i = 0; i < BRAND.length; i++) h = Math.imul(h ^ BRAND.charCodeAt(i), 16777619);
-  const TREE_SEED = (h >>> 0) % 100000;
-
-  drawBranch(L.cx, L.baseY, -Math.PI / 2, L.trunkLen, 0, TREE_SEED, levelsDone, fracFrontier, MAX_DEPTH);
-}
-
-function drawBranch(x, y, ang, len, depth, seed, levelsDone, frac, maxDepth) {
-  if (depth > maxDepth || len < 3) return;
-  // 前沿层按 frac 截短——「正在长」的那一层只画到进度那么长
-  const effFrac = depth < levelsDone ? 1 : frac;
-  if (effFrac <= 0.001) return;
-  const ex = x + Math.cos(ang) * len * effFrac;
-  const ey = y + Math.sin(ang) * len * effFrac;
-
-  ctx.strokeStyle = depth === 0 ? hexToRgba(INK, 0.9)
-    : hexToRgba(mix(INK, ACCENT, 0.28 + 0.55 * (depth / maxDepth)), 0.92);
-  ctx.lineWidth = Math.max(1.2, (maxDepth - depth + 1) * 1.15);
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(x, y);
-  ctx.lineTo(ex, ey);
-  ctx.stroke();
-
-  if (depth >= maxDepth) {
-    // 叶：前端圆点强调色
-    ctx.fillStyle = hexToRgba(ACCENT, 0.9);
-    ctx.beginPath();
-    ctx.arc(ex, ey, 3.4, 0, TAU);
-    ctx.fill();
-    return;
+function renderMandelbrot(p) {
+  const w = FIELD.width, h = FIELD.height, data = IMAGE.data;
+  const zoom = Math.exp(Math.log(0.85) + p * Math.log(8192 / 0.85));
+  const span = 3.15 / zoom;
+  const cx = TARGET[0], cy = TARGET[1];
+  const aspect = w / h;
+  let o = 0;
+  for (let y = 0; y < h; y++) {
+    const imag = cy + ((h * 0.5 - y) / h) * span / aspect;
+    for (let x = 0; x < w; x++) {
+      const real = cx + ((x - w * 0.5) / h) * span / aspect;
+      let zr = real, zi = imag, i = 0;
+      let zr2 = zr * zr, zi2 = zi * zi;
+      while (zr2 + zi2 <= 256 && i < MAX_ITER) {
+        zi = 2 * zr * zi + imag;
+        zr = zr2 - zi2 + real;
+        zr2 = zr * zr; zi2 = zi * zi; i++;
+      }
+      if (i >= MAX_ITER) {
+        data[o++] = RGB_DEEP[0]; data[o++] = RGB_DEEP[1]; data[o++] = RGB_DEEP[2];
+      } else {
+        const mu = i + 1 - Math.log2(Math.log2(Math.max(2, zr2 + zi2)));
+        const c = palette(mu);
+        data[o++] = c[0]; data[o++] = c[1]; data[o++] = c[2];
+      }
+      data[o++] = 255;
+    }
   }
-  if (effFrac < 1) return;              // 前沿层只长主枝，下一层等下一刻
-
-  const info = lsysBranch(seed, depth * 131 + 7, depth, len);
-  const baseAng = ang + info.sway * Math.sin(depth);
-  drawBranch(ex, ey, baseAng + info.branchAngle, len * info.lenRatio, depth + 1, seed,
-    levelsDone, frac, maxDepth);
-  if (info.both) {
-    drawBranch(ex, ey, baseAng - info.branchAngle, len * info.lenRatio, depth + 1, seed,
-      levelsDone, frac, maxDepth);
-  }
+  fctx.putImageData(IMAGE, 0, 0);
+  return zoom;
 }
 
-/* ────────────────────────── 场景 ────────────────────────────── */
-
-function drawScene(u, t) {
-  ctx.fillStyle = TC.bg;
-  ctx.fillRect(0, 0, W, H);
-
-  // 地平线（根系参考线）
+function drawField(p, zoom) {
   ctx.save();
-  ctx.globalAlpha = 0.35;
-  ctx.strokeStyle = MUTED;
-  ctx.setLineDash([5, 9]);
-  ctx.lineWidth = 1.2;
-  ctx.beginPath();
-  ctx.moveTo(W * 0.06, L.baseY + 1);
-  ctx.lineTo(W * 0.94, L.baseY + 1);
-  ctx.stroke();
+  ctx.fillStyle = TC.bgDeep; ctx.fillRect(0, 0, W, H);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(FIELD, 0, 0, W, H);
+  // 中心准星与边缘暗角，保持“望远镜推入”的空间感。
+  const cx = W * (portrait ? 0.5 : 0.62), cy = H * 0.50;
+  ctx.strokeStyle = hexToRgba(INK, 0.34); ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(cx - 10, cy); ctx.lineTo(cx + 10, cy); ctx.moveTo(cx, cy - 10); ctx.lineTo(cx, cy + 10); ctx.stroke();
+  const vig = ctx.createRadialGradient(cx, cy, Math.min(W, H) * 0.12, cx, cy, Math.max(W, H) * 0.70);
+  vig.addColorStop(0, 'rgba(0,0,0,0)'); vig.addColorStop(1, isLight ? 'rgba(0,0,0,0.20)' : 'rgba(0,0,0,0.58)');
+  ctx.fillStyle = vig; ctx.fillRect(0, 0, W, H);
   ctx.restore();
-
-  // 缓动生长 + 结束时轻微回缩呼吸（纯 t 函数，无状态）
-  const raw = clamp(t / seg.duration);
-  const breathe = 1 + 0.02 * Math.sin(raw * TAU * 2 + Math.PI);
-  drawTree(clamp(raw * breathe));
-
-  // 标题色带
-  const fade = smoothstepX(clamp(t / 0.55));
-  if (fade > 0.001) {
-    ctx.save();
-    ctx.globalAlpha = fade;
-    const bandH = Math.round(L.titleSize * 1.7);
-    const bandW = Math.min(portrait ? W - pad * 2 : W * 0.36, L.titleSize * 9);
-    const bandX = portrait ? Math.round((W - bandW) / 2) : Math.round(W * 0.60 - bandW / 2);
-    ctx.fillStyle = ACCENT;
-    ctx.fillRect(bandX, L.titleY - bandH / 2, bandW, bandH);
-    ctx.fillStyle = isLight ? TC.paper : TC.bg;
-    ctx.font = `800 ${L.titleSize}px ${SANS}`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(TITLE, bandX + bandW / 2, L.titleY + 1);
-    ctx.restore();
-  }
-  const subFade = smoothstepX(clamp((t - 0.4) / 0.5));
-  if (subFade > 0.001 && SUB) {
-    ctx.save();
-    ctx.globalAlpha = subFade * 0.9;
-    ctx.font = `${Math.max(13, L.titleSize * 0.26)}px ${SANS}`;
-    ctx.fillStyle = MUTED;
-    ctx.textAlign = portrait ? 'center' : 'left';
-    ctx.textBaseline = 'top';
-    ctx.fillText(SUB, L.subX, L.titleY + Math.round(L.titleSize * 1.7));
-    ctx.restore();
-  }
-
-  try {
-    drawHud(ctx, { W, H, u, duration: seg.duration, theme: THEME,
-      label: 'DEMO FRACTAL', name: 'LSYSTEM', brand: BRAND, pad });
-  } catch { /* HUD 不参与核心画面 */ }
 }
 
-function smoothstepX(a) { const x = Math.min(1, Math.max(0, a)); return x * x * (3 - 2 * x); }
+function drawReadout(p, zoom) {
+  const x = L.readoutX, y = L.readoutY;
+  ctx.save();
+  ctx.textAlign = L.align; ctx.textBaseline = 'middle';
+  ctx.fillStyle = ACCENT;
+  ctx.font = `800 ${Math.max(18, Math.round(Math.min(W, H) * 0.052))}px ${MONO}`;
+  const mag = zoom < 1000 ? `×${zoom.toFixed(1)}` : `×${(zoom / 1000).toFixed(2)}k`;
+  ctx.fillText(mag, x, y);
+  ctx.fillStyle = MUTED;
+  ctx.font = `500 ${Math.max(9, Math.round(Math.min(W, H) * 0.021))}px ${MONO}`;
+  ctx.fillText(`ITER ${MAX_ITER}  C ${TARGET[0].toFixed(6)}`, x, y + Math.min(W, H) * 0.047);
+  ctx.fillText(`TARGET ${TARGET[1].toFixed(6)}  LOG-ZOOM ${(Math.log10(zoom)).toFixed(2)}`, x, y + Math.min(W, H) * 0.076);
+  // 倍率标尺：每格数量级，当前游标连续推进。
+  const barW = Math.min(W, H) * 0.34;
+  const bx = L.align === 'center' ? x - barW / 2 : x;
+  const by = y + Math.min(W, H) * 0.112;
+  ctx.strokeStyle = hexToRgba(INK, 0.22); ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx + barW, by); ctx.stroke();
+  for (let i = 0; i <= 4; i++) {
+    const tx = bx + barW * i / 4;
+    ctx.beginPath(); ctx.moveTo(tx, by - 4); ctx.lineTo(tx, by + 4); ctx.stroke();
+  }
+  ctx.fillStyle = ACCENT; ctx.beginPath(); ctx.arc(bx + barW * p, by, 3, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+
+function drawCopy(t) {
+  const a = smooth(t / 0.55);
+  ctx.save();
+  ctx.globalAlpha = a;
+  ctx.textAlign = L.align; ctx.textBaseline = 'middle'; ctx.fillStyle = INK;
+  ctx.font = `800 ${L.titleSize}px ${SANS}`;
+  ctx.fillText(TITLE, L.titleX, L.titleY + (1 - a) * 10);
+  ctx.globalAlpha = smooth((t - 0.25) / 0.6);
+  ctx.fillStyle = MUTED;
+  ctx.font = `500 ${Math.max(10, Math.round(Math.min(W, H) * 0.025))}px ${SANS}`;
+  ctx.fillText(SUB, L.subX, L.subY);
+  ctx.restore();
+}
+
+window.__weakRecipe = {
+  id: 'fractal',
+  features: ['mandelbrot-iteration', 'exponential-zoom', 'magnification-readout', 'infinite-push'],
+  formula: 'z[n+1] = z[n]^2 + c',
+  maxIterations: MAX_ITER,
+};
 
 window.renderFrame = (u) => {
-  const { t, fx } = seg.sample(u);
-  ctx.save();
-  ctx.scale(1 + (fx.scale - 1), 1 + (fx.scale - 1));
-  drawScene(u, t);
-  ctx.restore();
-  applyImpact2D(ctx, fx, W, H);
-  drawFlash(ctx, fx.flash, W, H, TC.paper);
+  const { t } = seg.sample(u);
+  const p = clamp(t / seg.duration);
+  const zoom = renderMandelbrot(p);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  drawField(p, zoom);
+  // 左侧信息面板柔和压暗，保证 640×360 也可读。
+  if (!portrait) {
+    const g = ctx.createLinearGradient(0, 0, W * 0.52, 0);
+    g.addColorStop(0, isLight ? 'rgba(244,239,230,0.90)' : 'rgba(6,6,5,0.92)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W * 0.55, H);
+  }
+  drawCopy(t);
+  drawReadout(p, zoom);
+  drawTopMeta(ctx, { W, H, pad, text: `${BRAND} · ${String(THEME.nameEn || THEME.id).toUpperCase()}`, sub: 'MANDELBROT · LOG-ZOOM', color: MUTED, accent: ACCENT });
+  drawHud(ctx, { W, H, u, duration: seg.duration, theme: THEME, label: 'FRACTAL / ITERATIVE FIELD', name: 'MANDELBROT', brand: BRAND, pad });
 };
 
 window.__ready = false;
 window.__bootError = null;
 (async () => {
+  await loadFonts(FAMILIES);
+  L = buildLayout();
+  window.renderFrame(0);
+  window.__ready = true;
+})().catch((err) => { window.__bootError = String((err && err.stack) || err); });
+window.__seg = seg;
+/* PREMIUM_MOTION_START */
+if (new URLSearchParams(location.search).get('profile') === 'premium') {
   try {
-    await loadFonts(FAMILIES);
-    L = buildLayout();
-    window.renderFrame(0);
-    window.__ready = true;
-  } catch (e) {
-    window.__bootError = String((e && e.stack) || e);
+    const { installPremiumHook } = await import('./premium-hook.js');
+    installPremiumHook();
+  } catch (err) {
+    window.__ready = false;
+    window.__bootError = String((err && err.stack) || err);
+    throw err;
   }
-})();
-</script>
+}
+/* PREMIUM_MOTION_END */</script>
 </body>
 </html>

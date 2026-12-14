@@ -1,0 +1,16 @@
+{
+  "name": "cvs-verifiable-video",
+  "version": "4.19.0",
+  "description": "CVS deterministic video compiler, Studio, Browser/Bot automation and verifiable delivery as a ZCode plugin.",
+  "description_i18n": {
+    "zh-CN": "把 CVS 可验证视频编译器、Studio 工作台、Browser/Bot 自动化与 QA/attest 硬闸接入 ZCode。"
+  },
+  "author": {
+    "name": "Yongrun Chen"
+  },
+  "license": "MIT",
+  "commands": "./commands",
+  "skills": "./plugin-skills",
+  "hooks": "./hooks/hooks.json",
+  "mcpServers": "./.mcp.json"
+}

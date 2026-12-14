@@ -28,6 +28,7 @@ import { fileURLToPath } from 'node:url';
 import { createStaticServer } from '../canvas/serve.mjs';
 import { openSource, defaultCacheRoot, timecodeOf } from './source.mjs';
 import { staticCacheControl } from '../shared/static-cache.mjs';
+import { createHttpGuard } from '../shared/http-guard.mjs';
 import { suggestedCuts } from '../../scripts/lib/spec-edit.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -153,11 +154,13 @@ export function createFrameServer(root = DEFAULT_ROOT, opts = {}) {
   // 与 live iframe 同进程光栅化（位级一致证据）。
   const rendererEndpoint = opts.rendererEndpoint ? String(opts.rendererEndpoint) : null;
   const log = typeof opts.log === 'function' ? opts.log : () => {};
+  const guard = createHttpGuard({ allowedHosts: opts.allowedHosts });
   const sources = new Map();
   let nextId = 1;
 
   const staticServer = createStaticServer(ROOT, {
     cacheControl: staticCacheControl,
+    allowedHosts: opts.allowedHosts,
   });
   const staticHandler = staticServer.listeners('request')[0];
 
@@ -340,6 +343,9 @@ export function createFrameServer(root = DEFAULT_ROOT, opts = {}) {
   }
 
   const server = http.createServer((req, res) => {
+    // app/ui/serve.mjs borrows this listener without listening on this server;
+    // its outer guard owns that configuration. Standalone frames is guarded here.
+    if (server.listening && !guard(req, res)) return;
     let url;
     try { url = new URL(req.url || '/', 'http://localhost'); } catch { res.writeHead(400).end('bad request'); return; }
     if (url.pathname === '/frames/api' || url.pathname.startsWith('/frames/api/')) {
@@ -367,9 +373,10 @@ export function createFrameServer(root = DEFAULT_ROOT, opts = {}) {
   return server;
 }
 
-export function startFrameServer({ root = DEFAULT_ROOT, port = DEFAULT_PORT, host = '127.0.0.1', cacheRoot = null, rendererEndpoint = null, log = null } = {}) {
+export function startFrameServer({ root = DEFAULT_ROOT, port = DEFAULT_PORT, host = '127.0.0.1', cacheRoot = null, rendererEndpoint = null, log = null, allowedHosts = undefined } = {}) {
   const server = createFrameServer(root, {
     cacheRoot,
+    allowedHosts,
     ...(rendererEndpoint ? { rendererEndpoint } : {}),
     ...(typeof log === 'function' ? { log } : {}),
   });

@@ -15,11 +15,18 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
-import { buildPlan as buildLegacyPlan, concatList, formatPlan } from './timeline.mjs';
+import { buildPlan as buildLegacyPlan, concatList, formatPlan, resolveFlashEach } from './timeline.mjs';
 import { normalizeSpec, validateSpec, specToTimeline, specDuration, SPEC_VERSION, ENGINE_VERSION, CONTRACT_VERSION } from './spec.mjs';
 import { browserCandidates, resolveOnPath } from './cdp.mjs';
 import { renderIdentity } from './render-segment.mjs';
 import { fontSetIdentity } from '../scripts/lib/font-identity.mjs';
+import { filterStackIdentity } from '../lib/filters/index.mjs';
+import { voToCaptionDoc } from '../scripts/caption.mjs';
+/* PREMIUM_MOTION_START */
+import { renderProfile } from './spec.mjs';
+import { buildSeamLedger, seamContinuityIssues } from './transitions.mjs';
+import { premiumFrameBudget } from './effects.mjs';
+/* PREMIUM_MOTION_END */
 
 const require = createRequire(import.meta.url);
 // G10/S3-3 seam gate 的数据面：入场向量语义是仓内既有定义，不新造账本——
@@ -31,6 +38,72 @@ import { motionParams, isMotionLevel } from './motion-profile.mjs';
 import { transitionParams } from './motion.js';
 
 export const PLAN_VERSION = 2;
+/* PREMIUM_MOTION_START */
+/** Legacy identity strips opt-in premium blocks, so adding them cannot invalidate old caches. */
+function stripPremiumMarkers(bytes) {
+  const lines = bytes.toString('utf8').split('\n');
+  const out = [];
+  for (let i = 0; i < lines.length; i++) {
+    const marker = lines[i].trim();
+    if (marker === '/* PREMIUM_MOTION_REPLACE') {
+      const original = [];
+      i++;
+      while (i < lines.length && lines[i].trim() !== '*/') original.push(lines[i++]);
+      i++;
+      while (i < lines.length && lines[i].trim() !== '/* PREMIUM_MOTION_REPLACE_END */') i++;
+      out.push(...original);
+      continue;
+    }
+    if (marker === '/* PREMIUM_MOTION_START */') {
+      while (i < lines.length && lines[i].trim() !== '/* PREMIUM_MOTION_END */') i++;
+      continue;
+    }
+    out.push(lines[i]);
+  }
+  return Buffer.from(out.join('\n'), 'utf8');
+}
+function isTextSource(abs) { return /\.(?:js|mjs|html|css|json)$/i.test(abs); }
+function legacyRendererIdentity(root = process.cwd()) {
+  const h = crypto.createHash('sha256');
+  for (const rel of RENDER_IDENTITY_FILES) {
+    try {
+      const bytes = fs.readFileSync(path.join(root, rel));
+      h.update(rel); h.update(isTextSource(rel) ? stripPremiumMarkers(bytes) : bytes);
+    } catch { h.update(rel); h.update('missing'); }
+  }
+  return h.digest('hex').slice(0, 16);
+}
+function appendPremiumPage(page, config) {
+  const raw = String(page || '');
+  const q = raw.indexOf('?');
+  const pathname = q >= 0 ? raw.slice(0, q) : raw;
+  const params = new URLSearchParams(q >= 0 ? raw.slice(q + 1) : '');
+  params.delete('profile'); params.delete('pm');
+  params.set('profile', 'premium');
+  if (config && typeof config === 'object' && Object.keys(config).length) params.set('pm', JSON.stringify(config));
+  return `${pathname}?${params.toString()}`;
+}
+function stripLegacyProfileParams(page) {
+  const raw = String(page || '');
+  const q = raw.indexOf('?');
+  if (q < 0) return raw;
+  const pathname = raw.slice(0, q), params = new URLSearchParams(raw.slice(q + 1));
+  params.delete('profile'); params.delete('pm');
+  const query = params.toString();
+  return query ? `${pathname}?${query}` : pathname;
+}
+function premiumPageSupported(root, page) {
+  const bare = String(page || '').split('?')[0].split('#')[0];
+  if (!bare || isAbsoluteUrl(bare)) return false;
+  const abs = path.resolve(root, bare);
+  if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) return false;
+  const src = fs.readFileSync(abs, 'utf8');
+  if (/(?:^|\/)big-card\.html$/.test(bare) || /(?:^|\/)segment\.html$/.test(bare)) {
+    return src.includes('isPremiumProfile') && src.includes('applyPremiumPost');
+  }
+  return src.includes('installPremiumHook') && src.includes('PREMIUM_MOTION_START');
+}
+/* PREMIUM_MOTION_END */
 
 // S5a 运动模糊档位 → tmix 权重（词数=子帧采样倍率 N）。
 export const BLUR_WEIGHTS = { weak: '1 1', normal: '1 2 1', strong: '1 2 3 2 1' };
@@ -100,7 +173,13 @@ export function pageContentHash(root, pagePath, seen = new Set(), depth = 0, bar
   // Hash raw bytes.  Decoding binary resources as UTF-8 collapses distinct
   // invalid byte sequences to U+FFFD and used to let changed assets keep the
   // same page hash.
+  /* PREMIUM_MOTION_REPLACE
   const bytes = fs.readFileSync(abs);
+  */
+  const rawBytes = fs.readFileSync(abs);
+  const requestedProfile = arguments[6] || new URLSearchParams(String(pagePath).split('?')[1] || '').get('profile');
+  const bytes = requestedProfile === 'premium' || !isTextSource(abs) ? rawBytes : stripPremiumMarkers(rawBytes);
+  /* PREMIUM_MOTION_REPLACE_END */
   const own = crypto.createHash('sha256').update(bytes).digest('hex');
   const text = bytes.toString('utf8');
 
@@ -136,7 +215,11 @@ export function pageContentHash(root, pagePath, seen = new Set(), depth = 0, bar
     if (ref.startsWith('/')) rel = ref.slice(1);
     else if (ROOT_PREFIXES.some((p) => ref.startsWith(p))) rel = ref;
     else rel = path.relative(root, path.resolve(path.dirname(abs), ref));
+    /* PREMIUM_MOTION_REPLACE
     const h = pageContentHash(root, rel, seen, depth + 1, bare, cache);
+    */
+    const h = pageContentHash(root, rel, seen, depth + 1, bare, cache, arguments[6] || requestedProfile);
+    /* PREMIUM_MOTION_REPLACE_END */
     if (h && !h.startsWith('cycle')) deps.push(`${rel.replace(/\\/g, '/')}:${h}`);
   }
   deps.sort();
@@ -216,11 +299,25 @@ function rendererIdentity(root = process.cwd()) {
  *  subfields are semicolon-separated inside the ffmpeg/browser slots. */
 let buildFpCache = null;
 export function toolchainFingerprint() {
+  /* PREMIUM_MOTION_START */
+  const profile = arguments[0] === 'premium' ? 'premium' : 'legacy';
+  /* PREMIUM_MOTION_END */
+  /* PREMIUM_MOTION_REPLACE
   const renderer = rendererIdentity();
+  */
+  const renderer = profile === 'premium' ? rendererIdentity() : legacyRendererIdentity();
+  /* PREMIUM_MOTION_REPLACE_END */
+  /* PREMIUM_MOTION_REPLACE
   const envKey = JSON.stringify([
     process.env.FFMPEG_EXE || '', process.env.FFMPEG || '', process.env.FFPROBE || '',
     process.env.CHROME_EXE || '', process.env.PYTHON || '', browserCandidates().join('|'), renderer,
   ]);
+  */
+  const envKey = JSON.stringify([
+    process.env.FFMPEG_EXE || '', process.env.FFMPEG || '', process.env.FFPROBE || '',
+    process.env.CHROME_EXE || '', process.env.PYTHON || '', browserCandidates().join('|'), renderer, profile,
+  ]);
+  /* PREMIUM_MOTION_REPLACE_END */
   if (buildFpCache && buildFpCache.key === envKey) return buildFpCache.value;
 
   const versionCache = new Map();
@@ -263,8 +360,17 @@ export function resolveAssetHashes(spec, root) {
     let stat = null;
     try { stat = fs.statSync(abs); } catch { /* missing 已由 assertPages/E_ASSET_MISSING 报 */ }
     if (!stat || !stat.isFile()) continue;
+    try {
+      const rootReal = fs.realpathSync(root);
+      const fileReal = fs.realpathSync(abs);
+      if (fileReal !== rootReal && !fileReal.startsWith(rootReal + path.sep)) {
+        issues.push({ code: 'E_ASSET_PATH', path: `assets[${i}].path`, level: 'error', message: `asset resolves outside project root: ${bare}` });
+        continue;
+      }
+    } catch { /* missing/unreadable handled by existence gates */ }
     const h = crypto.createHash('sha256').update(fs.readFileSync(abs)).digest('hex').slice(0, 16);
     hashes.set(String(a.path), h);
+    /* PREMIUM_MOTION_REPLACE
     const declared = a.hash || a.sha256;
     if (declared && String(declared).toLowerCase() !== h) {
       issues.push({
@@ -272,6 +378,19 @@ export function resolveAssetHashes(spec, root) {
         message: `asset bytes changed since the recorded hash (${bare}): declared ${String(declared).toLowerCase().slice(0, 16)}, actual ${h}`,
       });
     }
+    */
+    const declared = a.hash || a.sha256;
+    const declaredHex = declared ? String(declared).toLowerCase() : '';
+    // Segment identity intentionally stores a 16-hex prefix. Studio imports may
+    // carry the full 64-hex SHA-256 (or a 20-hex prefix), so compare after
+    // normalising to that same prefix contract; a different prefix still fails.
+    if (declaredHex && declaredHex !== h && !declaredHex.startsWith(h)) {
+      issues.push({
+        code: 'E_ASSET_HASH', path: `assets[${i}].path`, level: 'error',
+        message: `asset bytes changed since the recorded hash (${bare}): declared ${declaredHex.slice(0, 16)}, actual ${h}`,
+      });
+    }
+    /* PREMIUM_MOTION_REPLACE_END */
   }
   return { issues, hashes };
 }
@@ -310,24 +429,79 @@ export function segmentHash(segment, meta, spec, opts = {}) {
   }
   const assetHashes = hashes.filter(Boolean).sort();
   const scopedPatches = (spec.patches || []).filter((p) => !p.scope || p.scope === segment.id);
+  const globalTransition = meta.transition ? JSON.stringify(meta.transition) : '';
+  const outgoingTransition = segment.transitionOut ? JSON.stringify(segment.transitionOut) : '';
+  const incomingTransition = segment.transitionIn ? JSON.stringify(segment.transitionIn) : '';
+  // Only authored duration overrides need an extra hash field: frames/startFrame
+  // already carry the effective quantised timing for every segment. This keeps
+  // pre-edit legacy hashes byte-identical when the first E1 field is introduced.
+  let durationOverride;
+  let defaultDuration;
+  const structure = spec.structure || {};
+  if (segment.kind === 'opening') {
+    durationOverride = spec.opening?.duration;
+    defaultDuration = structure.opening;
+  } else if (segment.kind === 'more') {
+    durationOverride = spec.moreCard?.duration;
+    defaultDuration = structure.moreCard;
+  } else if (segment.kind === 'ending') {
+    durationOverride = spec.ending?.duration;
+    defaultDuration = structure.ending;
+  } else if (segment.kind === 'flash') {
+    durationOverride = spec.flash?.durations?.[Number(segment.index) || 0];
+    defaultDuration = resolveFlashEach(spec);
+  } else if (segment.kind === 'card' || segment.kind === 'style') {
+    const round = Array.isArray(spec.rounds) ? spec.rounds[Number(segment.index) - 1] : null;
+    durationOverride = round?.[segment.kind]?.duration;
+    defaultDuration = segment.kind === 'card' ? structure.card : Number(structure.round) - Number(structure.card);
+  }
+  const changedDurationOverride = durationOverride !== undefined &&
+    Math.abs(Number(durationOverride) - Number(defaultDuration)) > 1e-9;
+  const effectiveDuration = segment.effectiveDuration ?? (segment.frames / Number(meta.fps || 30));
+  const explicitEffectiveTiming = Math.abs(Number(effectiveDuration) - (segment.frames / Number(meta.fps || 30))) > 1e-9 ||
+    (segment.effectiveStartFrame !== undefined && segment.effectiveStartFrame !== segment.startFrame) ||
+    (segment.effectiveEndFrame !== undefined && segment.effectiveEndFrame !== segment.endFrame);
   const payload = JSON.stringify({
     plan: PLAN_VERSION,
     engine: ENGINE_VERSION,
+    /* PREMIUM_MOTION_START */
+    ...(meta.profile === 'premium' ? { profile: 'premium' } : {}),
+    /* PREMIUM_MOTION_END */
     // v4.15/G14-F：页面契约字段面版本。QA 的可读性结论依赖它——契约变了，
     // 缓存里的旧片就不再是「同一份可判读输入」。
     contract: CONTRACT_VERSION,
     // R3（RT-04 #4）：Node/ffmpeg 版本进 payload，换工具链后缓存自然全量失效。
+    /* PREMIUM_MOTION_REPLACE
     toolchain: opts.root ? toolchainFingerprint() : '',
+    */
+    toolchain: opts.root ? toolchainFingerprint(meta.profile === 'premium' ? 'premium' : 'legacy') : '',
+    /* PREMIUM_MOTION_REPLACE_END */
     id: segment.id,
     kind: segment.kind,
     page: segment.page,
     // v2.3.5：页面及其依赖的内容哈希。没有 root（例如单测只调 hash）时留空。
+    /* PREMIUM_MOTION_REPLACE
     pageHash: opts.root ? pageContentHash(opts.root, segment.page, new Set(), 0, null, opts.pageCache || null) : '',
+    */
+    pageHash: opts.root ? pageContentHash(opts.root, segment.page, new Set(), 0, null, opts.pageCache || null, meta.profile === 'premium' ? 'premium' : 'legacy') : '',
+    /* PREMIUM_MOTION_REPLACE_END */
     // renderArgs are executable render options (--vars/--tune/--capture/...).
     // They used to be passed to the renderer but omitted from the cache key.
-    render: renderIdentity(segment.renderArgs || [], opts.root ? { root: opts.root } : {}),
-    startFrame: segment.startFrame,
+    render: renderIdentity(segment.renderArgs || [], {
+      ...(opts.root ? { root: opts.root } : {}),
+      premium: meta.profile === 'premium',
+    }),
+    ...(opts.renderHash ? {} : { startFrame: segment.startFrame }),
     frames: segment.frames,
+    // E1：frames/startFrame 已是有效量化时序；仅显式 duration override 额外留痕。
+    // outgoing 改动能脏到本段，incoming 改动能脏到下一段；与 global 相同的继承值不重复入哈希。
+    ...((changedDurationOverride || explicitEffectiveTiming) ? {
+      effectiveDuration,
+      ...(segment.effectiveStartFrame !== undefined && segment.effectiveStartFrame !== segment.startFrame ? { effectiveStartFrame: segment.effectiveStartFrame } : {}),
+      ...(segment.effectiveEndFrame !== undefined && segment.effectiveEndFrame !== segment.endFrame ? { effectiveEndFrame: segment.effectiveEndFrame } : {}),
+    } : {}),
+    ...(!opts.renderHash && outgoingTransition && outgoingTransition !== globalTransition ? { transitionOut: outgoingTransition } : {}),
+    ...(!opts.renderHash && incomingTransition && incomingTransition !== globalTransition ? { transitionIn: incomingTransition } : {}),
     // 分辨率/帧率直接决定像素（竖屏重排、t=i/fps 采样）。缺了它们，换画幅/帧率
     // 而帧数不变时缓存命中 → 横屏帧被拷进「竖屏」成片，build 还报成功（假绿）。
     fps: meta.fps,
@@ -341,13 +515,16 @@ export function segmentHash(segment, meta, spec, opts = {}) {
     t0: segment.t0 ?? null,
     speed: segment.speed ?? null,
     motion: segment.motion || meta.motion || '',
-    // 转场（v2.5）：换转场/时长必须让段缓存失效（它改变成片拼接结果）。
-    transition: meta.transition ? JSON.stringify(meta.transition) : '',
+    // 转场（v2.5）：换转场/时长必须让完整段身份失效（它改变成片拼接结果）。
+    // renderHash 是纯像素身份，故意排除转场与母版起点，供增量渲染复用段文件。
+    ...(opts.renderHash ? {} : { transition: meta.transition ? JSON.stringify(meta.transition) : '' }),
     theme: meta.theme || '',
     accent: meta.accent ? JSON.stringify(meta.accent) : '',
     brand: meta.brand || '',
     // S5a 运动模糊进哈希：换档位必须让全部段缓存失效（它改变每个像素的时间采样）。
     blur: meta.blur || '',
+    filters: filterStackIdentity(spec?.look?.filters || []),
+    video: segment.video ? JSON.stringify(segment.video) : '',
     assets: assetHashes,
     patches: scopedPatches,
   });
@@ -473,13 +650,43 @@ export function buildPlanFromSpec(input, opts = {}) {
   }
 
   const timeline = specToTimeline(spec, { root, outDir: opts.outDir });
+  // V3: bind frozen beat analysis to the actual BGM bytes when a BGM is declared.
+  const beatBgm = spec.audio?.beats ? spec.audio?.bgm : null;
+  const beatBgmAsset = beatBgm?.assetId
+    ? (spec.assets || []).find((asset) => asset && asset.id === beatBgm.assetId)
+    : null;
+  const beatSourcePath = beatBgmAsset?.path || beatBgm?.path;
+  const expectedBeatSourceSha256 = beatSourcePath
+    ? (assetRes.hashes.get(String(beatSourcePath)) || null)
+    : null;
+  if (expectedBeatSourceSha256) timeline.meta.expectedBeatSourceSha256 = expectedBeatSourceSha256;
   const plan = buildLegacyPlan(timeline, { root, outDir: opts.outDir });
+  /* PREMIUM_MOTION_START */
+  const profile = renderProfile(spec);
+  if (profile === 'legacy') {
+    for (const s of plan.segments) s.page = stripLegacyProfileParams(s.page);
+  } else {
+    const unsupported = plan.segments.filter((s) => !premiumPageSupported(root, s.page));
+    if (unsupported.length) {
+      const issues = unsupported.map((s) => ({
+        code: 'E_PREMIUM_PAGE', path: `segment ${s.id}`, level: 'error',
+        message: `premium profile cannot render unsupported page "${s.page}"; add the shared premium hook or use legacy`,
+      }));
+      const e = new Error('invalid spec:\n  - ' + issues.map((x) => `[${x.code}] ${x.path}: ${x.message}`).join('\n  - '));
+      e.code = 'SPEC_INVALID'; e.issues = issues; throw e;
+    }
+  }
+  /* PREMIUM_MOTION_END */
 
   plan.version = PLAN_VERSION;
   plan.generatedBy = 'templates/plan.mjs';
   // S0-2：把工具链指纹写进 plan 文档本体——segmentHash payload 里一直有它，
   // 但外不可见；golden/跨机对账与「这台机器与产片机指纹是否一致」现在一眼可读。
+  /* PREMIUM_MOTION_REPLACE
   plan.meta.toolchain = toolchainFingerprint();
+  */
+  plan.meta.toolchain = toolchainFingerprint(profile);
+  /* PREMIUM_MOTION_REPLACE_END */
   plan.spec = {
     version: SPEC_VERSION,
     engine: ENGINE_VERSION,
@@ -497,10 +704,40 @@ export function buildPlanFromSpec(input, opts = {}) {
     },
     assets: (spec.assets || []).map((a) => {
       const actual = assetRes.hashes.get(String(a.path)) || null;
-      return { id: a.id, hash: actual || a.hash || a.sha256 || null, kind: a.kind || null, path: a.path || null };
+      return a.kind === 'audio'
+        ? { ...a, hash: actual || a.hash || a.sha256 || null }
+        : { id: a.id, hash: actual || a.hash || a.sha256 || null, kind: a.kind || null, path: a.path || null };
     }),
     patches: spec.patches || [],
   };
+  /* PREMIUM_MOTION_START */
+  let premiumPageCache = null;
+  if (profile === 'premium') {
+    plan.meta.profile = 'premium';
+    plan.spec.profile = 'premium';
+    premiumPageCache = new Map();
+    const premiumById = new Map();
+    premiumById.set('00-opening', spec.opening?.params?.premium || {});
+    premiumById.set('99-more', spec.moreCard?.params?.premium || {});
+    premiumById.set('99-ending', spec.ending?.params?.premium || {});
+    for (let i = 0; i < spec.rounds.length; i++) {
+      const r = spec.rounds[i];
+      premiumById.set(`${r.id}-card`, r.card?.params?.premium || {});
+      premiumById.set(`${r.id}-style`, r.style?.params?.premium || {});
+    }
+    for (let i = 0; i < Number(spec.structure.flash.count); i++) {
+      premiumById.set(`f${String(i + 1).padStart(2, '0')}`, spec.flash?.params?.premium || {});
+    }
+    for (const s of plan.segments) {
+      const config = premiumById.get(s.id) || {};
+      s.page = appendPremiumPage(s.page, config);
+      const pageArg = s.renderArgs.indexOf('--page');
+      if (pageArg >= 0) s.renderArgs[pageArg + 1] = s.page;
+      s.premium = config;
+      if (config.seam) s.seam = config.seam;
+    }
+  }
+  /* PREMIUM_MOTION_END */
   plan.warnings = warnings.map((w) => ({ code: w.code, path: w.path, message: w.message }));
   // G10/S3-3：seam gate —— 段表成形后才能查相邻段入场向量；结果同时进
   // issues（返回值）与 plan.warnings（交付物），下游 compile/qa 只读不改。
@@ -509,29 +746,109 @@ export function buildPlanFromSpec(input, opts = {}) {
     issues.push(s);
     plan.warnings.push({ code: s.code, path: s.path, message: s.message });
   }
+  /* PREMIUM_MOTION_START */
+  if (profile === 'premium') {
+    plan.seamLedger = buildSeamLedger(plan.segments);
+    const premiumSeam = seamContinuityIssues(plan.seamLedger);
+    plan.seamIssues = premiumSeam;
+    for (const s of premiumSeam) {
+      issues.push(s);
+      plan.warnings.push({ code: s.code, path: s.path, message: s.message, level: s.level });
+    }
+    const budgets = plan.segments.map((s) => premiumFrameBudget({
+      width: spec.format.width, height: spec.format.height, ...(s.premium?.post || {}),
+    }));
+    plan.premiumBudget = budgets.reduce((max, b) => b.ratio > max.ratio ? b : max, budgets[0]);
+    if (plan.premiumBudget.warn) {
+      const w = { code: 'W_PREMIUM_BUDGET', path: 'render.profile', level: 'warn',
+        message: `premium frame budget ratio ${plan.premiumBudget.ratio.toFixed(3)} exceeds 1.25; reduce post intensity` };
+      issues.push(w); plan.warnings.push({ code: w.code, path: w.path, message: w.message });
+    }
+  }
+  /* PREMIUM_MOTION_END */
   // S5a 运动模糊：档位 → tmix 权重（进 meta.blur → segmentHash）；渲染参数下发走
   // renderArgs（farm/batch 纯透传），qa/probe/concat 看到的输出帧率帧数与关时同构。
   plan.meta.blur = BLUR_WEIGHTS[spec.render?.motionBlur] || '';
+  plan.meta.filters = spec.look?.filters || [];
 
   // FINDING-9：logo 哈希一次性算好，进全部段 payload（同路径换字节 = 全缓存失效）。
   const logoHash = brandLogoHash(spec, root);
+  const assetById = new Map((spec.assets || []).map((a) => [a.id, a]));
+  const roundByStyleId = new Map((spec.rounds || []).map((r) => [`${r.id}-style`, r]));
+  const captionDoc = spec.render?.captions?.enabled === true && Array.isArray(spec.audio?.vo) && spec.audio.vo.length
+    ? voToCaptionDoc(spec)
+    : null;
 
   for (const s of plan.segments) {
     // 页面哈希同时写进段对象，便于排查「hash 为什么变了」。
     if (plan.meta.blur) s.renderArgs = [...(s.renderArgs || []), '--motion-blur', plan.meta.blur];
+    if (plan.meta.filters.length) s.renderArgs = [...(s.renderArgs || []), '--filters', JSON.stringify(plan.meta.filters)];
+    const round = roundByStyleId.get(s.id);
+    const video = round?.style?.video;
+    if (video) {
+      const asset = assetById.get(video.assetId);
+      const assetPath = asset?.path ? String(asset.path).split('?')[0].split('#')[0] : '';
+      const assetHash = assetRes.hashes.get(assetPath) || asset?.hash || asset?.sha256 || null;
+      s.video = {
+        assetId: video.assetId,
+        assetPath,
+        assetHash,
+        start: Number(video.start) || 0,
+        speed: Number(video.speed) || 1,
+        fit: video.fit || 'cover',
+        opacity: Number.isFinite(Number(video.opacity)) ? Number(video.opacity) : 1,
+        blend: video.blend || 'normal',
+      };
+      s.renderArgs = [...(s.renderArgs || []), '--video-asset', assetPath, '--video-config', JSON.stringify(s.video)];
+    }
+    if (captionDoc) {
+      // Canvas 字幕吃的是母版时间轴；style.t0 是场景内偏移，不是段起点。
+      // 与 plan.audio.cues / concat 一样读取 shift 后的有效 start。
+      const start = Number(s.start) || 0;
+      const duration = Number(s.duration) || (Number(s.frames) / (plan.meta.fps || 30));
+      const end = start + duration;
+      const cues = captionDoc.segments.filter((cue) => Number(cue.end) > start && Number(cue.start) < end);
+      if (cues.length) {
+        s.renderArgs = [...(s.renderArgs || []), '--caption-config', JSON.stringify({
+          enabled: true,
+          offset: start,
+          cues,
+          options: { ...(spec.render.captions || {}), enabled: true },
+        })];
+      }
+    }
+    /* PREMIUM_MOTION_REPLACE
     s.pageHash = pageContentHash(root, s.page, new Set(), 0, null, pageCache);
-    s.hash = segmentHash(s, plan.meta, spec, {
+    */
+    const hashCache = profile === 'premium' ? premiumPageCache : pageCache;
+    s.pageHash = pageContentHash(root, s.page, new Set(), 0, null, hashCache, profile);
+    /* PREMIUM_MOTION_REPLACE_END */
+    const hashOptions = {
       root,
       logoHash,
+      /* PREMIUM_MOTION_REPLACE
       pageCache,
+      */
+      pageCache: hashCache,
+      /* PREMIUM_MOTION_REPLACE_END */
       assetHashes: (spec.assets || []).map((a) => assetRes.hashes.get(String(a.path)) || a.hash || a.sha256 || null),
-    });
+    };
+    s.hash = segmentHash(s, plan.meta, spec, hashOptions);
+    if (s.effectiveDuration !== undefined) {
+      s.renderHash = segmentHash(s, plan.meta, spec, { ...hashOptions, renderHash: true });
+    }
   }
   plan.stats.hashed = plan.segments.length;
 
   return { plan, spec, issues };
 }
 
+/* PREMIUM_MOTION_START */
+/** --check uses the exact normal-build annotation path (premium URL/pm/seam/hash). */
+export function checkPlanFromSpec(input, opts = {}) {
+  return buildPlanFromSpec(input, { ...opts, checkPages: opts.checkPages !== false });
+}
+/* PREMIUM_MOTION_END */
 // ── CLI ─────────────────────────────────────────────────────────────────────
 // 注意：本模块同时被 compile.mjs 当库 import——CLI 解析必须收在 main() 里，
 // 模块顶层解析会在库进程里拿 compile 的 argv 去查 plan 白名单（--dry-run 等
@@ -584,9 +901,24 @@ function main() {
         issues.push(...seamDirectionIssues(buildLegacyPlan(tl, { root })));
       } catch { /* timeline 构造异常不是 seam 的锅，交给正常 build 路径报 */ }
     }
+    /* PREMIUM_MOTION_START */
+    if (renderProfile(spec) === 'premium') {
+      try {
+        const checked = checkPlanFromSpec(raw, { root });
+        issues.splice(0, issues.length, ...checked.issues);
+      } catch (e) {
+        console.error(String(e.message || e));
+        process.exit(e && e.code ? 10 : 1);
+      }
+    }
+    /* PREMIUM_MOTION_END */
     for (const i of issues) console.error(`[${i.level}] [${i.code}] ${i.path}: ${i.message}`);
     // --strict：W_SEAM_DIRECTION 升级为拦截（与 compile/lint 的 strict 语义一致）。
+    /* PREMIUM_MOTION_REPLACE
     const blocking = issues.filter((i) => i.level === 'error' || (args.strict && i.code === 'W_SEAM_DIRECTION'));
+    */
+    const blocking = issues.filter((i) => i.level === 'error' || (args.strict && i.code.startsWith('W_SEAM_')));
+    /* PREMIUM_MOTION_REPLACE_END */
     if (blocking.length) {
       if (args.strict && !issues.some((i) => i.level === 'error') && issues.some((i) => i.code === 'W_SEAM_DIRECTION')) {
         console.error('[strict] W_SEAM_DIRECTION 视为失败：统一 look.motion 或去掉 --strict 接受该接缝');
@@ -610,10 +942,17 @@ function main() {
   const { plan, spec } = built;
   for (const w of plan.warnings) console.error(`[warn] [${w.code}] ${w.path}: ${w.message}`);
   // --strict：seam 不一致拦在写盘之前（plan.json 不落半成品账）。
+  /* PREMIUM_MOTION_REPLACE
   if (args.strict && plan.warnings.some((w) => w.code === 'W_SEAM_DIRECTION')) {
     console.error('[strict] W_SEAM_DIRECTION 视为失败：统一 look.motion 或去掉 --strict 接受这些接缝');
     process.exit(10);
   }
+  */
+  if (args.strict && plan.warnings.some((w) => w.code.startsWith('W_SEAM_'))) {
+    console.error('[strict] W_SEAM_* 视为失败：统一主方向/速度/载体或去掉 --strict 接受这些接缝');
+    process.exit(10);
+  }
+  /* PREMIUM_MOTION_REPLACE_END */
 
   const outDir = plan.meta.outDir;
   const planPath = path.resolve(String(args.out || path.join(root, outDir, 'plan.json')));

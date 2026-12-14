@@ -28,6 +28,7 @@ import { readCacheEntry, writeCacheEntry, copyFileAtomic, probeVideo, sha256File
 import { pageContentHash } from './plan.mjs';
 import { parseStrict, rejectUnknown } from '../scripts/lib/strict-flags.mjs';
 import { writeJsonAtomic } from '../scripts/lib/atomic.mjs';
+import { mergeWorkerManifest } from '../scripts/lib/render-manifest.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const RENDERER = path.join(HERE, 'render-segment.mjs');
@@ -72,7 +73,7 @@ if (args.help || !args.plan) {
   --manifest <file>     default <outDir>/render-manifest.json
   --cache <dir>         content-addressed segment cache, default <outDir>/.cache
   --no-cache            disable the segment cache
-  --stagger <ms>        delay each batch worker's start (default 600; 0 disables)`);
+  --stagger <ms>        delay each batch worker's start (default 2500; 0 disables)`);
   process.exit(args.help ? 0 : 1);
 }
 
@@ -86,7 +87,7 @@ if (rootMismatch) {
 }
 for (const s of plan.segments || []) {
   if (s.pageHash && !/^https?:\/\//i.test(String(s.page))) {
-    const now = pageContentHash(root, s.page);
+    const now = pageContentHash(root, s.page, new Set(), 0, null, null, plan.meta?.profile === 'premium' ? 'premium' : 'legacy');
     if (now !== s.pageHash) {
       console.error(`[E_PLAN_STALE] ${s.id}: page content changed since plan generation (${s.pageHash} -> ${now}); regenerate plan.json before rendering`);
       process.exit(10);
@@ -388,31 +389,25 @@ function mergePartManifests(jobs, codes) {
   const merged = fs.existsSync(manifestPath)
     ? JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
     : { version: 1, segments: {} };
-  merged.version = 1;
-  merged.updated = new Date().toISOString();
 
   for (const job of jobs) {
+    let part = null;
     if (fs.existsSync(job.partManifest)) {
       try {
-        const part = JSON.parse(fs.readFileSync(job.partManifest, 'utf8'));
-        Object.assign(merged.segments, part.segments || {});
+        part = JSON.parse(fs.readFileSync(job.partManifest, 'utf8'));
       } catch (e) {
         console.error(`[farm] worker ${job.index}: unreadable manifest: ${e.message}`);
       }
     }
-    if (codes[job.index] !== 0) {
-      for (const s of job.segments) {
-        const entry = merged.segments[s.id];
-        if (!entry || !['done', 'cached', 'skipped'].includes(entry.status)) {
-          merged.segments[s.id] = {
-            status: 'failed',
-            ...(s.hash ? { hash: s.hash } : {}),
-            out: s.out,
-            error: (entry && entry.error) || `render-batch worker exited ${codes[job.index]}`,
-          };
-        }
-      }
-    }
+    const next = mergeWorkerManifest(merged, {
+      segments: job.segments,
+      manifest: part,
+      code: codes[job.index],
+      now: new Date().toISOString(),
+    });
+    merged.segments = next.segments;
+    merged.version = next.version;
+    merged.updated = next.updated;
   }
 
   writeJsonAtomic(manifestPath, merged);
@@ -451,7 +446,7 @@ async function runBatch() {
   }
 
   // 错峰启动：N 个 Chrome 同时冷启动会互相抢资源，造成 CDP navigate 超时。
-  const staggerMs = Math.max(0, num('stagger', 600));
+  const staggerMs = Math.max(0, num('stagger', 2500));
   const codes = {};
   try {
     const results = await Promise.all(jobs.map(async (job) => {

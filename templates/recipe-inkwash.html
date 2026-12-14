@@ -3,446 +3,345 @@
 <head>
 <meta charset="utf-8">
 <link rel="stylesheet" href="/shared/fonts.css">
-<title>recipe 15 · ink wash</title>
+<title>水墨山水 · 湿笔与手卷</title>
 <style>
-  html, body { margin: 0; padding: 0; overflow: hidden; background: #f7f9f8; }
+  html, body { margin: 0; padding: 0; overflow: hidden; background: #f3efe4; }
   #c { display: block; }
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
-
 <script type="module">
-// recipe-inkwash.html — 风格段 15「水墨 / 留白 / 笔触扩散」。
-//
-// 渲染契约：
-//   window.DURATION / window.renderFrame(t)（纯函数）/ window.__ready / window.__bootError
-//
-// 画幅（D7）：画布尺寸由 util.setupStage() 从 window.innerWidth / window.innerHeight
-// 取（偶数，缺省 1920×1080）；竖屏把竖排标题列收进右侧安全区。
-//
-// 性能：纸纹 + 3 层墨迹 + 墨点 + 光晕全部在启动时预渲染成离屏画布；
-// 逐帧只做 drawImage / 少量文字，单帧不新建渐变。
-import { createSegment, applyImpact2D, drawFlash, loadFonts, vars } from './common.js';
-import {
-  themeFromURL, getTheme, loadFontsFor, hexToRgba, mix, relativeLuminance,
-} from './themes.js';
-import {
-  TAU, clamp, ease, smooth, hash01, mulberry32, setupStage, safePad,
-  drawTracked, drawHud, drawTopMeta, roundRectPath,
-} from './recipes/util.js';
-import { typeSize, safe, probe } from './tokens.mjs';
+// 水墨山水：确定性湿扩散、墨分五色、飞白、手卷横移与朱砂印章。
+// 太阳/印章使用固定朱砂，与主题 accent 解耦；竖排文案始终来自中文 title/sub。
+// 画布尺寸由 setupStage() 读取 window.innerWidth / window.innerHeight，兼容任意画幅。
+import { createSegment, loadFonts, vars } from './common.js';
+import { themeFromURL, getTheme, loadFontsFor, hexToRgba, mix, relativeLuminance } from './themes.js';
+import { TAU, clamp, smooth, hash01, mulberry32, setupStage, safePad, drawTracked, drawHud, drawTopMeta, roundRectPath } from './recipes/util.js';
+import { STYLE_PAGES } from './style-pages.mjs';
 
+const STYLE_TOTAL = Object.keys(STYLE_PAGES).length;
 const canvas = document.getElementById('c');
 const ctx = canvas.getContext('2d', { alpha: false });
 const { W, H, portrait } = setupStage(canvas);
 const pad = safePad(W, H);
-
 const params = new URLSearchParams(location.search);
-const seg = createSegment({ duration: 3.0 });
+const PREMIUM = params.get('profile') === 'premium';
+const seg = createSegment({ duration: 6 });
 window.DURATION = seg.duration;
-
 const THEME = getTheme(themeFromURL(location.search));
 const TC = THEME.colors;
 const V = vars();
 const TITLE = String(params.get('title') || V.title || '山水之间').slice(0, 6);
-// FINDING-v4.10.1 补漏：副题变量名是 POEM——生产链路只走 URL 参数（vars 注入
-// 仅在显式 --vars 路径），旧矩阵按 `const SUB = String(` 正则漏掉了本页。
-const POEM = String(params.get('sub') || V.subtitle || '行到水穷处').slice(0, 8);
+const POEM = String(params.get('sub') || V.subtitle || '行到水穷处').slice(0, 10);
 const BRAND = String(V.brand || 'CVS').slice(0, 24);
-
 const isLight = THEME.mode === 'light' || relativeLuminance(TC.bg) > 0.55;
-const PAPER_BG = isLight ? mix(TC.paper, TC.bg, 0.22) : TC.bgDeep;
-const INK = isLight ? TC.paperInk : TC.ink;
-const INK_MID = mix(INK, PAPER_BG, 0.45);
-const INK_FAINT = mix(INK, PAPER_BG, 0.7);
-const MUTED = hexToRgba(INK, 0.5);
-const ACCENT = TC.accent;
-const SEAL_INK = isLight ? TC.paper : TC.bgDeep;
-
+const PAPER = isLight ? mix(TC.paper, '#f3ecd9', 0.42) : mix(TC.bg, '#e8dfca', 0.82);
+const INK = isLight ? mix(TC.paperInk, '#18211d', 0.72) : mix(TC.ink, '#d8d4c6', 0.55);
+const MUTED = hexToRgba(INK, 0.48);
+const CINNABAR = '#b43b2e'; // 固定朱砂：不随主题 accent 改变。
 const SERIF = '"Noto Serif SC", "Songti SC", serif';
+const SANS = '"Noto Sans SC", sans-serif';
 const MONO = '"JetBrains Mono", ui-monospace, monospace';
-const FAMILIES = Array.from(new Set([
-  ...(loadFontsFor(THEME) || []),
-  'Noto Serif SC', 'Noto Sans SC', 'JetBrains Mono',
-]));
+const FAMILIES = Array.from(new Set([...(loadFontsFor(THEME) || []), 'Noto Serif SC', 'Noto Sans SC', 'JetBrains Mono']));
+const INK_TONES = [0.96, 0.76, 0.55, 0.34, 0.18].map((a) => hexToRgba(INK, a));
 
-/* ───────────────────────────── 预渲染图层 ───────────────────────────── */
-
-let LAYERS = null;
+let L = null;
+let PAPER_LAYER = null;
+let SCROLL = null;
+let WET = null;
+let MASK = null;
+let SUN_LAYER = null;
 
 function makeCanvas(w, h) {
   const c = document.createElement('canvas');
-  c.width = Math.max(1, Math.round(w));
-  c.height = Math.max(1, Math.round(h));
+  c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h));
   return c;
 }
 
-function buildPaper() {
-  const cv = makeCanvas(W, H);
-  const g = cv.getContext('2d');
-  g.fillStyle = PAPER_BG;
-  g.fillRect(0, 0, W, H);
-
-  const rnd = mulberry32(0x5eed01);
-  const short = Math.min(W, H);
-
-  // 大块冷暖不匀：纸浆的云斑
-  for (let i = 0; i < 14; i++) {
-    const x = rnd() * W;
-    const y = rnd() * H;
-    const r = short * (0.09 + rnd() * 0.24);
-    const tint = i % 2 === 0 ? TC.accentSoft : INK_FAINT;
-    const grad = g.createRadialGradient(x, y, 0, x, y, r);
-    grad.addColorStop(0, hexToRgba(tint, 0.05 + rnd() * 0.04));
-    grad.addColorStop(1, hexToRgba(tint, 0));
-    g.fillStyle = grad;
-    g.fillRect(x - r, y - r, r * 2, r * 2);
-  }
-
-  // 纸纤维
-  g.strokeStyle = hexToRgba(INK, 0.055);
-  g.lineWidth = 1;
-  for (let i = 0; i < 850; i++) {
-    const x = rnd() * W;
-    const y = rnd() * H;
-    const len = 8 + rnd() * 64;
-    g.beginPath();
-    g.moveTo(x, y);
-    g.quadraticCurveTo(x + len * 0.5, y + (rnd() - 0.5) * 3, x + len, y + (rnd() - 0.5) * 1.6);
-    g.stroke();
-  }
-
-  // 四边压色
-  const edge = g.createRadialGradient(W / 2, H / 2, short * 0.34, W / 2, H / 2, Math.max(W, H) * 0.72);
-  edge.addColorStop(0, 'rgba(0,0,0,0)');
-  edge.addColorStop(1, hexToRgba(INK, 0.1));
-  g.fillStyle = edge;
-  g.fillRect(0, 0, W, H);
-  return cv;
-}
-
-function paintWashLayer(g, lw, lh, k) {
-  const rnd = mulberry32(0x9e37 + k * 977);
-  const short = Math.min(lw, lh);
-
-  // 墨团：中心浓、边缘用碎点制造晕开的毛边
-  const blots = 5 + k * 2;
-  for (let i = 0; i < blots; i++) {
-    const cx = lw * (0.08 + rnd() * 0.84);
-    const cy = lh * (0.1 + rnd() * 0.52);
-    const r = short * (0.1 + rnd() * 0.2);
-    const a = 0.09 + rnd() * 0.09;
-    const grad = g.createRadialGradient(cx, cy, 0, cx, cy, r);
-    grad.addColorStop(0, hexToRgba(INK, a));
-    grad.addColorStop(0.55, hexToRgba(INK, a * 0.45));
-    grad.addColorStop(1, hexToRgba(INK, 0));
-    g.fillStyle = grad;
-    g.fillRect(cx - r, cy - r, r * 2, r * 2);
-
-    for (let j = 0; j < 18; j++) {
-      const ang = (j / 18) * TAU + rnd() * 0.22;
-      const rr = r * (0.55 + rnd() * 0.5);
-      g.globalAlpha = 0.045 + rnd() * 0.055;
-      g.fillStyle = INK;
-      g.beginPath();
-      g.arc(cx + Math.cos(ang) * rr, cy + Math.sin(ang) * rr, r * (0.08 + rnd() * 0.16), 0, TAU);
-      g.fill();
-    }
-    g.globalAlpha = 1;
-  }
-
-  // 山脊：远层更高更淡，近层更低更浓
-  const horizon = lh * (0.6 + k * 0.085);
-  g.beginPath();
-  g.moveTo(0, lh);
-  for (let x = 0; x <= lw; x += 3) {
-    const ridge =
-      Math.sin(x * 0.0062 + k * 2.1) * lh * 0.05 +
-      Math.sin(x * 0.0131 + k * 0.9) * lh * 0.028 +
-      (hash01(x | 0, k + 1) - 0.5) * lh * 0.024;
-    g.lineTo(x, horizon - ridge);
-  }
-  g.lineTo(lw, lh);
-  g.closePath();
-  const mg = g.createLinearGradient(0, horizon - lh * 0.12, 0, lh);
-  mg.addColorStop(0, hexToRgba(INK, 0.15 + k * 0.05));
-  mg.addColorStop(0.5, hexToRgba(INK, 0.06 + k * 0.03));
-  mg.addColorStop(1, hexToRgba(INK, 0));
-  g.fillStyle = mg;
-  g.fill();
-
-  // 山脚的皴擦短线
-  g.strokeStyle = hexToRgba(INK, 0.1 + k * 0.03);
-  g.lineWidth = 1;
-  for (let i = 0; i < 60; i++) {
-    const x = rnd() * lw;
-    const y = horizon + rnd() * lh * 0.1;
-    g.beginPath();
-    g.moveTo(x, y);
-    g.lineTo(x + 2 + rnd() * 8, y + 1 + rnd() * 3);
-    g.stroke();
-  }
-}
-
-function buildDot() {
-  const cv = makeCanvas(256, 256);
-  const g = cv.getContext('2d');
-  const grad = g.createRadialGradient(128, 128, 4, 128, 128, 126);
-  grad.addColorStop(0, hexToRgba(INK, 0.55));
-  grad.addColorStop(0.45, hexToRgba(INK, 0.26));
-  grad.addColorStop(0.8, hexToRgba(INK, 0.08));
-  grad.addColorStop(1, hexToRgba(INK, 0));
-  g.fillStyle = grad;
-  g.fillRect(0, 0, 256, 256);
-  // 边缘碎点，避免完美圆形
-  const rnd = mulberry32(0x77aa11);
-  for (let i = 0; i < 40; i++) {
-    const ang = rnd() * TAU;
-    const rr = 96 + rnd() * 26;
-    g.globalAlpha = 0.05 + rnd() * 0.08;
-    g.fillStyle = INK;
-    g.beginPath();
-    g.arc(128 + Math.cos(ang) * rr, 128 + Math.sin(ang) * rr, 2 + rnd() * 7, 0, TAU);
-    g.fill();
-  }
-  return cv;
-}
-
-function buildHalo() {
-  const cv = makeCanvas(256, 256);
-  const g = cv.getContext('2d');
-  const grad = g.createRadialGradient(128, 128, 8, 128, 128, 126);
-  grad.addColorStop(0, hexToRgba(ACCENT, 0.22));
-  grad.addColorStop(0.5, hexToRgba(ACCENT, 0.08));
-  grad.addColorStop(1, hexToRgba(ACCENT, 0));
-  g.fillStyle = grad;
-  g.fillRect(0, 0, 256, 256);
-  return cv;
-}
-
-function buildLayers() {
-  const wash = [];
-  for (let k = 0; k < 3; k++) {
-    const cv = makeCanvas(W * 0.5, H * 0.5);
-    paintWashLayer(cv.getContext('2d'), cv.width, cv.height, k);
-    wash.push(cv);
-  }
-  return { paper: buildPaper(), wash, dot: buildDot(), halo: buildHalo() };
-}
-
-/* ───────────────────────────── 场景 ───────────────────────────── */
-
-function drawWash(t) {
-  const grow = 1 + 0.035 * clamp(t / 3);
-  const fades = [
-    1 - smooth((t - 0.15) / 1.25),
-    smooth((t - 0.4) / 0.9) * (1 - smooth((t - 2.35) / 0.7)),
-    smooth((t - 1.1) / 1.0),
-  ];
-  for (let k = 0; k < 3; k++) {
-    const alpha = clamp(fades[k]);
-    if (alpha <= 0.004) continue;
-    // 取整：半透明大图的非整数缩放会让浏览器抗锯齿结果在帧间抖动（位级不确定）。
-    const dw = Math.round(W * grow);
-    const dh = Math.round(H * grow);
-    ctx.globalAlpha = alpha;
-    ctx.drawImage(LAYERS.wash[k], Math.round((W - dw) / 2), Math.round((H - dh) / 2 - H * 0.01 * k), dw, dh);
-  }
-  ctx.globalAlpha = 1;
-}
-
-function drawSun() {
-  const sr = Math.round(Math.min(W, H) * 0.072);
-  const sx = Math.round(W * (portrait ? 0.24 : 0.2));
-  const sy = Math.round(H * (portrait ? 0.2 : 0.225));
-  ctx.globalAlpha = 0.85;
-  ctx.drawImage(LAYERS.halo, Math.round(sx - sr * 3), Math.round(sy - sr * 3), sr * 6, sr * 6);
-  ctx.globalAlpha = 0.55;
-  ctx.fillStyle = ACCENT;
-  ctx.beginPath();
-  ctx.arc(sx, sy, sr, 0, TAU);
-  ctx.fill();
-  ctx.globalAlpha = 1;
-}
-
-function drawDrop(t) {
-  const p = clamp((t - 0.35) / 1.15);
-  if (p <= 0) return;
-  const r = Math.round(Math.min(W, H) * (0.06 + ease.outCubic(p) * 0.3));
-  const cx = Math.round(W * (portrait ? 0.34 : 0.35));
-  const cy = Math.round(H * 0.46);
-  ctx.globalAlpha = (1 - p * 0.5) * 0.5;
-  ctx.drawImage(LAYERS.dot, Math.round(cx - r), Math.round(cy - r), r * 2, r * 2);
-  ctx.globalAlpha = 1;
-  ctx.strokeStyle = hexToRgba(INK, (1 - p) * 0.16);
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.arc(cx, cy, r * 0.96, 0, TAU);
-  ctx.stroke();
-}
-
-function drawBirds(t) {
-  ctx.save();
-  ctx.strokeStyle = hexToRgba(INK, 0.5);
-  ctx.lineWidth = Math.max(1, Math.min(W, H) * 0.0016);
-  for (let i = 0; i < 3; i++) {
-    const p = smooth((t - 1.0 - i * 0.18) / 0.5);
-    if (p <= 0.01) continue;
-    const bx = W * (0.15 + i * 0.065) + t * W * 0.012;
-    const by = H * (0.15 + i * 0.036) + Math.sin(t * 0.9 + i * 1.7) * H * 0.008;
-    const wing = Math.min(W, H) * 0.012;
-    ctx.globalAlpha = p * 0.72;
-    ctx.beginPath();
-    ctx.moveTo(bx - wing, by);
-    ctx.quadraticCurveTo(bx - wing * 0.4, by - wing * 0.62, bx, by);
-    ctx.quadraticCurveTo(bx + wing * 0.4, by - wing * 0.62, bx + wing, by);
-    ctx.stroke();
-  }
-  ctx.globalAlpha = 1;
-  ctx.restore();
-}
-
-let TITLE_COL = null;
-
-function buildTitleColumn() {
+function buildLayout() {
   const chars = Array.from(TITLE);
-  const colH = H * (portrait ? 0.55 : 0.62);
-  const size = Math.max(34, Math.round(Math.min(typeSize('title', W, H), (colH / chars.length) * 0.9)));
-  probe('title', size, safe(W, H));
-  const spacing = Math.min(size * 1.18, (colH - size) / Math.max(1, chars.length - 1));
+  const size = Math.max(20, Math.round(Math.min(W, H) * (portrait ? 0.075 : 0.082)));
+  const colH = H * (portrait ? 0.50 : 0.58);
+  const spacing = Math.min(size * 1.16, (colH - size) / Math.max(1, chars.length - 1));
   return {
-    chars,
-    size,
+    wideW: Math.round(W * 1.72),
+    titleSize: size,
+    titleX: W - pad - size * 0.62,
+    titleY: H * (portrait ? 0.14 : 0.15),
     spacing,
-    x: W - pad - size * 0.55,
-    y0: H * (portrait ? 0.13 : 0.145),
+    sealSize: Math.round(size * 0.76),
   };
 }
 
-function drawVerticalTitle(t) {
-  const C = TITLE_COL;
-  const n = C.chars.length;
+function buildPaper() {
+  const cv = makeCanvas(W, H), g = cv.getContext('2d');
+  g.fillStyle = PAPER; g.fillRect(0, 0, W, H);
+  const rnd = mulberry32(0x51a7c0de);
+  for (let i = 0; i < 16; i++) {
+    const x = rnd() * W, y = rnd() * H, r = Math.min(W, H) * (0.08 + rnd() * 0.20);
+    const grad = g.createRadialGradient(x, y, 0, x, y, r);
+    grad.addColorStop(0, hexToRgba(i % 2 ? '#b9aa86' : '#ffffff', 0.035 + rnd() * 0.035));
+    grad.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = grad; g.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  g.lineWidth = 0.7;
+  for (let i = 0; i < 720; i++) {
+    const x = rnd() * W, y = rnd() * H, len = 5 + rnd() * 42;
+    g.strokeStyle = hexToRgba(INK, 0.025 + rnd() * 0.035);
+    g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + len * 0.5, y + (rnd() - 0.5) * 2, x + len, y + (rnd() - 0.5) * 1.2); g.stroke();
+  }
+  return cv;
+}
+
+function ridge(x, w, h, k) {
+  const u = x / w;
+  return h * (0.56 + k * 0.075)
+    - Math.sin(u * 8.2 + k * 1.7) * h * (0.085 - k * 0.008)
+    - Math.sin(u * 19.5 + k * 0.8) * h * 0.030
+    - Math.abs(Math.sin(u * 4.1 + k)) * h * 0.055
+    + (hash01(Math.floor(x / 7), k + 9) - 0.5) * h * 0.012;
+}
+
+function paintMountain(g, w, h, k) {
+  const y0 = ridge(0, w, h, k);
+  const grad = g.createLinearGradient(0, y0 - h * 0.12, 0, h);
+  grad.addColorStop(0, INK_TONES[k]);
+  grad.addColorStop(0.55, hexToRgba(INK, [0.30, 0.24, 0.17, 0.11, 0.065][k]));
+  grad.addColorStop(1, hexToRgba(INK, 0));
+  g.beginPath(); g.moveTo(0, h);
+  for (let x = 0; x <= w; x += 3) g.lineTo(x, ridge(x, w, h, k));
+  g.lineTo(w, h); g.closePath(); g.fillStyle = grad; g.fill();
+
+  // 湿边：沿山脊叠低透明度细线和不规则墨点，形成洇染毛边。
+  g.strokeStyle = hexToRgba(INK, 0.10 + k * 0.025);
+  g.lineWidth = 1.2 + k * 0.5;
+  g.beginPath();
+  for (let x = 0; x <= w; x += 3) { const y = ridge(x, w, h, k); if (x === 0) g.moveTo(x, y); else g.lineTo(x, y); }
+  g.stroke();
+  const rnd = mulberry32(0x8a00 + k * 313);
+  for (let i = 0; i < 150; i++) {
+    const x = rnd() * w, y = ridge(x, w, h, k) + rnd() * h * 0.08;
+    g.globalAlpha = 0.025 + rnd() * 0.07;
+    g.fillStyle = INK; g.beginPath(); g.arc(x, y, 0.7 + rnd() * (2.5 + k), 0, TAU); g.fill();
+  }
+  g.globalAlpha = 1;
+}
+
+function paintDryBrush(g, w, h) {
+  const rnd = mulberry32(0xd127b205);
+  g.lineCap = 'round';
+  for (let i = 0; i < 170; i++) {
+    const y = h * (0.68 + rnd() * 0.22);
+    const x = rnd() * w;
+    const len = 18 + rnd() * w * 0.16;
+    g.strokeStyle = hexToRgba(INK, 0.08 + rnd() * 0.20);
+    g.lineWidth = 0.7 + rnd() * 2.4;
+    // 飞白：把一笔拆成若干断续段。
+    let cursor = x;
+    while (cursor < x + len) {
+      const seg = 3 + rnd() * 15;
+      g.beginPath(); g.moveTo(cursor, y + Math.sin(cursor * 0.02) * 1.2); g.lineTo(Math.min(x + len, cursor + seg), y + Math.sin((cursor + seg) * 0.02) * 1.2); g.stroke();
+      cursor += seg + 2 + rnd() * 9;
+    }
+  }
+}
+
+function buildScroll() {
+  const w = L.wideW;
+  const cv = makeCanvas(w, H), g = cv.getContext('2d');
+  // 五层墨色由远及近；留白占据画面上半部。
+  for (let k = 0; k < 5; k++) paintMountain(g, w, H, k);
+  paintDryBrush(g, w, H);
+
+  // 近岸斜皴与一枝墨竹，给手卷一个可阅读的视觉锚点。
+  g.strokeStyle = hexToRgba(INK, 0.72); g.lineWidth = Math.max(1.2, H * 0.003);
+  g.beginPath(); g.moveTo(w * 0.70, H * 0.94); g.bezierCurveTo(w * 0.72, H * 0.80, w * 0.68, H * 0.67, w * 0.75, H * 0.48); g.stroke();
+  for (let i = 0; i < 9; i++) {
+    const y = H * (0.52 + i * 0.042), x = w * (0.72 + i * 0.003);
+    const dir = i % 2 ? 1 : -1;
+    g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + dir * H * 0.05, y - H * 0.02, x + dir * H * (0.07 + (i % 3) * 0.012), y - H * 0.055); g.stroke();
+  }
+  return cv;
+}
+
+function buildWet() {
+  const cv = makeCanvas(W, H), g = cv.getContext('2d');
+  const rnd = mulberry32(0x7e7a9e11);
+  for (let i = 0; i < 34; i++) {
+    const x = W * (0.12 + rnd() * 0.62), y = H * (0.42 + rnd() * 0.34), r = Math.min(W, H) * (0.018 + rnd() * 0.07);
+    const grad = g.createRadialGradient(x, y, 0, x, y, r);
+    grad.addColorStop(0, hexToRgba(INK, 0.10 + rnd() * 0.12));
+    grad.addColorStop(0.62, hexToRgba(INK, 0.045));
+    grad.addColorStop(1, hexToRgba(INK, 0));
+    g.fillStyle = grad; g.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  return cv;
+}
+
+function buildSunLayer() {
+  const r = Math.round(Math.min(W, H) * 0.058);
+  const haloR = Math.ceil(r * 2.5);
+  const size = haloR * 2 + 2;
+  const cv = makeCanvas(size, size), g = cv.getContext('2d');
+  const c = size / 2;
+  const halo = g.createRadialGradient(c, c, Math.round(r * 0.4), c, c, haloR);
+  halo.addColorStop(0, hexToRgba(CINNABAR, 0.16)); halo.addColorStop(1, hexToRgba(CINNABAR, 0));
+  g.fillStyle = halo; g.fillRect(0, 0, size, size);
+  g.fillStyle = CINNABAR; g.globalAlpha = 0.88;
+  g.beginPath(); g.arc(c, c, r, 0, TAU); g.fill();
+  return { cv, c, r };
+}
+
+function drawSun(scrollX) {
+  const x = Math.round(W * 0.20 - scrollX * 0.08), y = Math.round(H * 0.23);
+  ctx.drawImage(SUN_LAYER.cv, x - SUN_LAYER.c, y - SUN_LAYER.c);
+}
+
+function drawWetBloom(t, index) {
+  const start = index === 0 ? 0.18 : 1.05;
+  const p = clamp((t - start) / 1.45);
+  if (p <= 0) return;
+  const cx = W * (index === 0 ? 0.34 : 0.58), cy = H * (index === 0 ? 0.55 : 0.43);
+  const radius = Math.min(W, H) * (0.04 + smooth(p) * 0.38);
+  MASK.width = W; MASK.height = H;
+  const m = MASK.getContext('2d');
+  m.clearRect(0, 0, W, H);
+  m.drawImage(WET, 0, 0);
+  m.globalCompositeOperation = 'destination-in';
+  const g = m.createRadialGradient(cx, cy, radius * 0.18, cx, cy, radius);
+  g.addColorStop(0, 'rgba(0,0,0,0.92)'); g.addColorStop(0.72, 'rgba(0,0,0,0.55)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+  m.fillStyle = g; m.fillRect(0, 0, W, H);
+  m.globalCompositeOperation = 'source-over';
+  ctx.drawImage(MASK, 0, 0);
+}
+
+function drawBirds(t, scrollX) {
   ctx.save();
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.font = `900 ${C.size}px ${SERIF}`;
-
-  for (let i = 0; i < n; i++) {
-    const p = clamp((t - 0.5 - i * 0.16) / 0.5);
-    const e = ease.outCubic(p);
-    if (e <= 0.004) continue;
-    const cy = C.y0 + i * C.spacing;
-    // 晕开的淡墨副本 + 主字
-    ctx.globalAlpha = e * 0.3;
-    ctx.fillStyle = INK_MID;
-    ctx.fillText(C.chars[i], C.x + C.size * 0.035, cy + C.size * 0.045);
-    ctx.globalAlpha = e * 0.95;
-    ctx.fillStyle = INK;
-    ctx.fillText(C.chars[i], C.x, cy);
-  }
-  ctx.globalAlpha = 1;
-
-  // 竖排小字
-  const ps = Math.max(11, Math.round(C.size * 0.24));
-  const poemChars = Array.from(POEM);
-  ctx.font = `400 ${ps}px ${SERIF}`;
-  ctx.fillStyle = hexToRgba(INK, 0.55);
-  for (let i = 0; i < poemChars.length; i++) {
-    const p = smooth((t - 1.15 - i * 0.07) / 0.4);
+  ctx.strokeStyle = hexToRgba(INK, 0.55);
+  ctx.lineWidth = Math.max(0.8, Math.min(W, H) * 0.002);
+  for (let i = 0; i < 3; i++) {
+    const p = smooth((t - 0.8 - i * 0.22) / 0.6);
     if (p <= 0.01) continue;
-    ctx.globalAlpha = p * 0.82;
-    ctx.fillText(poemChars[i], C.x - C.size * 0.92, C.y0 + C.size * 0.5 + i * ps * 1.28);
+    const x = W * (0.12 + i * 0.055) + t * W * 0.008 - scrollX * 0.03;
+    const y = H * (0.17 + i * 0.035) + Math.sin(t * 0.7 + i) * H * 0.005;
+    const s = Math.min(W, H) * 0.010;
+    ctx.globalAlpha = p * 0.72;
+    ctx.beginPath(); ctx.moveTo(x - s, y); ctx.quadraticCurveTo(x - s * 0.35, y - s * 0.55, x, y); ctx.quadraticCurveTo(x + s * 0.35, y - s * 0.55, x + s, y); ctx.stroke();
   }
-  ctx.globalAlpha = 1;
+  ctx.restore();
+}
+
+function drawTitle(t) {
+  const chars = Array.from(TITLE);
+  ctx.save();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = `900 ${L.titleSize}px ${SERIF}`;
+  for (let i = 0; i < chars.length; i++) {
+    const p = smooth((t - 0.35 - i * 0.12) / 0.55);
+    if (p <= 0.01) continue;
+    const x = L.titleX, y = L.titleY + i * L.spacing;
+    ctx.globalAlpha = p * 0.18; ctx.fillStyle = INK; ctx.fillText(chars[i], x + L.titleSize * 0.035, y + L.titleSize * 0.04);
+    ctx.globalAlpha = p * 0.94; ctx.fillText(chars[i], x, y);
+  }
+  const ps = Math.max(9, Math.round(L.titleSize * 0.25));
+  ctx.font = `400 ${ps}px ${SERIF}`; ctx.fillStyle = MUTED;
+  const poem = Array.from(POEM);
+  for (let i = 0; i < poem.length; i++) {
+    const p = smooth((t - 1.0 - i * 0.06) / 0.45);
+    ctx.globalAlpha = p * 0.86;
+    ctx.fillText(poem[i], L.titleX - L.titleSize * 0.92, L.titleY + L.titleSize * 0.55 + i * ps * 1.28);
+  }
+  ctx.restore();
+}
+
+function drawCopyLabel(t) {
+  const p = smooth((t - 0.25) / 0.45);
+  if (p <= 0.01) return;
+  const size = Math.max(12, Math.round(Math.min(W, H) * 0.022));
+  ctx.save();
+  ctx.globalAlpha = p;
+  drawTracked(ctx, TITLE, pad, pad * 0.72, { size, family: SANS, weight: 700, color: INK, tracking: size * 0.08, baseline: 'middle' });
+  drawTracked(ctx, POEM, pad, pad * 0.72 + size * 1.55, { size: Math.max(10, Math.round(size * 0.78)), family: SANS, weight: 500, color: MUTED, tracking: size * 0.04, baseline: 'middle' });
   ctx.restore();
 }
 
 function drawSeal(t) {
-  const C = TITLE_COL;
-  const size = C.size * 0.8;
-  const cx = C.x;
-  const cy = C.y0 + (C.chars.length - 1) * C.spacing + C.size * 1.02;
-  const p = clamp((t - 1.95) / 0.32);
-  if (p <= 0.004) return;
-
-  const s = 1 + (1 - ease.outBack(p)) * 0.7;
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.rotate(-0.055);
-  ctx.scale(s, s);
-  ctx.globalAlpha = clamp(p * 1.6);
-  roundRectPath(ctx, -size / 2, -size / 2, size, size, size * 0.1);
-  ctx.fillStyle = ACCENT;
-  ctx.fill();
-  roundRectPath(ctx, -size / 2 + size * 0.085, -size / 2 + size * 0.085, size * 0.83, size * 0.83, size * 0.06);
-  ctx.strokeStyle = hexToRgba(SEAL_INK, 0.8);
-  ctx.lineWidth = Math.max(1, size * 0.045);
-  ctx.stroke();
-  ctx.fillStyle = SEAL_INK;
-  ctx.font = `700 ${Math.round(size * 0.54)}px ${SERIF}`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('墨', 0, size * 0.015);
-  ctx.globalAlpha = 1;
+  const p = clamp((t - 1.75) / 0.32);
+  if (p <= 0.01) return;
+  const s = L.sealSize;
+  const x = L.titleX, y = L.titleY + (Array.from(TITLE).length - 1) * L.spacing + L.titleSize * 1.05;
+  const k = 1 + (1 - smooth(p)) * 0.55;
+  ctx.save(); ctx.translate(x, y); ctx.rotate(-0.045); ctx.scale(k, k); ctx.globalAlpha = p;
+  roundRectPath(ctx, -s / 2, -s / 2, s, s, s * 0.08); ctx.fillStyle = CINNABAR; ctx.fill();
+  roundRectPath(ctx, -s * 0.39, -s * 0.39, s * 0.78, s * 0.78, s * 0.04); ctx.strokeStyle = hexToRgba(PAPER, 0.88); ctx.lineWidth = Math.max(1, s * 0.045); ctx.stroke();
+  ctx.fillStyle = PAPER; ctx.font = `700 ${Math.round(s * 0.50)}px ${SERIF}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('墨', 0, s * 0.02);
   ctx.restore();
 }
 
-/* ───────────────────────────── 渲染入口 ───────────────────────────── */
-
-window.renderFrame = (u) => {
-  const { t, fx } = seg.sample(u);
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.globalAlpha = 1;
-  ctx.globalCompositeOperation = 'source-over';
-
-  ctx.save();
-  applyImpact2D(ctx, fx, W, H);
-  ctx.drawImage(LAYERS.paper, 0, 0, W, H);
-  drawSun();
-  drawWash(t);
-  drawDrop(t);
-  drawBirds(t);
-  drawVerticalTitle(t);
-  drawSeal(t);
-
-  ctx.globalAlpha = 1;
-  drawTracked(ctx, '15 · INK WASH', pad, pad * 0.8, {
-    size: Math.max(11, Math.round(Math.min(W, H) * 0.016)), family: MONO, weight: 600,
-    color: ACCENT, tracking: Math.min(W, H) * 0.0052, baseline: 'middle',
-  });
-  drawTopMeta(ctx, {
-    W, H, pad,
-    text: `${BRAND} · ${String(THEME.nameEn || THEME.id).toUpperCase()}`,
-    sub: 'RECIPE 15 · INK WASH',
-    color: MUTED,
-    accent: ACCENT,
-  });
-  drawHud(ctx, {
-    W, H, u, duration: seg.duration, theme: THEME,
-    label: 'STYLE 15 / 16', name: 'INK WASH', brand: BRAND, pad,
-  });
-  ctx.restore();
-
-  drawFlash(ctx, fx.flash, W, H, TC.flash || '#ffffff');
+window.__weakRecipe = {
+  id: 'ink-wash',
+  features: ['wet-diffusion', 'five-ink-tones', 'dry-brush', 'handscroll', 'cinnabar-seal', 'fixed-sun'],
+  palette: { sun: CINNABAR, inkTones: 5 },
 };
 
-/* ───────────────────────────── 启动 ───────────────────────────── */
+window.renderFrame = (u) => {
+  const { t } = seg.sample(u);
+  const p = clamp(t / seg.duration);
+  const scrollX = Math.round((L.wideW - W) * smooth(p));
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  ctx.drawImage(PAPER_LAYER, 0, 0);
+  drawSun(scrollX);
+  ctx.save();
+  ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.clip();
+  ctx.drawImage(SCROLL, -scrollX, 0);
+  ctx.restore();
+  drawWetBloom(t, 0); drawWetBloom(t, 1);
+  drawBirds(t, scrollX);
+  drawTitle(t); drawSeal(t);
+
+  // 手卷两端细轴与横向位移读数，横移是唯一主运镜。
+  ctx.save();
+  ctx.strokeStyle = hexToRgba(INK, 0.20); ctx.lineWidth = 1;
+  const axisY = H - pad * 0.55;
+  ctx.beginPath(); ctx.moveTo(pad, axisY); ctx.lineTo(W - pad, axisY); ctx.stroke();
+  const travel = pad + (W - pad * 2) * p;
+  ctx.strokeStyle = hexToRgba(CINNABAR, 0.72); ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(pad, axisY); ctx.lineTo(travel, axisY); ctx.stroke();
+  ctx.restore();
+
+  if (PREMIUM) drawCopyLabel(t);
+  else drawTracked(ctx, '水墨 · 湿笔 · 手卷', pad, pad * 0.72, { size: Math.max(9, Math.round(Math.min(W, H) * 0.018)), family: MONO, weight: 600, color: CINNABAR, tracking: Math.min(W, H) * 0.004, baseline: 'middle' });
+  drawTopMeta(ctx, { W, H, pad, text: `${BRAND} · ${String(THEME.nameEn || THEME.id).toUpperCase()}`, sub: 'INK WASH · HANDSCROLL', color: MUTED, accent: CINNABAR });
+  drawHud(ctx, { W, H, u, duration: seg.duration, theme: THEME, label: `STYLE 4 / ${STYLE_TOTAL}`, name: 'INK WASH', brand: BRAND, pad, accent: CINNABAR });
+};
 
 window.__ready = false;
 window.__bootError = null;
-
 (async () => {
   await loadFonts(FAMILIES);
-  TITLE_COL = buildTitleColumn();
-  LAYERS = buildLayers();
+  L = buildLayout();
+  PAPER_LAYER = buildPaper();
+  SCROLL = buildScroll();
+  WET = buildWet();
+  MASK = makeCanvas(W, H);
+  SUN_LAYER = buildSunLayer();
   window.renderFrame(0);
   window.__ready = true;
-})().catch((err) => {
-  window.__bootError = String((err && err.stack) || err);
-});
-
+})().catch((err) => { window.__bootError = String((err && err.stack) || err); });
 window.__seg = seg;
-</script>
+/* PREMIUM_MOTION_START */
+if (new URLSearchParams(location.search).get('profile') === 'premium') {
+  try {
+    const { installPremiumHook } = await import('./premium-hook.js');
+    installPremiumHook();
+  } catch (err) {
+    window.__ready = false;
+    window.__bootError = String((err && err.stack) || err);
+    throw err;
+  }
+}
+/* PREMIUM_MOTION_END */</script>
 </body>
 </html>

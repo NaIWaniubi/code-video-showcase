@@ -18,11 +18,14 @@
  *  11. CORS 默认关闭：带 Origin 的请求不回 Access-Control-Allow-Origin
  *  12. CORS 显式放行（--cors/opts.cors）：白名单 origin 回显 + Vary: Origin，非白名单不回
  *  13. 越界 Range → 416 + Content-Range: bytes *​/size
+ *  14. 所有请求先校验 Host；CVS_ALLOWED_HOSTS 可扩展默认回环白名单
  *
  * 退出码 0/1。只连本机 127.0.0.1，随机端口，不联网。
+ * `node server/test-api.mjs --host-only` 只跑 Host/Origin 安全回归，不启动 Chrome。
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -52,6 +55,32 @@ async function jsonFetch(url, init = {}) {
   let body = null;
   try { body = text ? JSON.parse(text) : null; } catch { /* keep null */ }
   return { res, body, text };
+}
+
+/** Node fetch 会忽略自定义 Host；安全回归必须用 node:http 原样发送 Host 头。 */
+function requestWithHost(url, { method = 'GET', headers = {}, body = null } = {}) {
+  return new Promise((resolve, reject) => {
+    const target = new URL(url);
+    const req = http.request({
+      hostname: target.hostname,
+      port: target.port,
+      path: `${target.pathname}${target.search}`,
+      method,
+      headers,
+    }, (res) => {
+      const chunks = [];
+      res.on('data', (chunk) => chunks.push(chunk));
+      res.on('end', () => {
+        const text = Buffer.concat(chunks).toString('utf8');
+        let parsed = null;
+        try { parsed = text ? JSON.parse(text) : null; } catch { /* keep null */ }
+        resolve({ res, body: parsed, text });
+      });
+    });
+    req.on('error', reject);
+    if (body != null) req.write(body);
+    req.end();
+  });
 }
 
 /** 4 秒 / 1 轮 / 无 flash 的合法 spec：5 段 = 30+12+18+30+30 = 120 帧 @30fps */
@@ -116,6 +145,98 @@ async function pollJob(base, id, timeoutMs) {
     await sleep(500);
   }
   throw new Error(`job ${id} timed out after ${timeoutMs}ms (last status: ${last && last.status})`);
+}
+
+function finish() {
+  const total = passed + failed;
+  console.log(`\nRan ${total} tests`);
+  console.log(`${passed} passed, ${failed} failed`);
+  if (failed) {
+    console.error('RESULT: FAIL');
+    process.exit(1);
+  }
+  console.log('RESULT: PASS');
+  process.exit(0);
+}
+
+async function runHostOnly() {
+  console.log(`[test-api] root: ${ROOT}`);
+  const previousAllowedHosts = process.env.CVS_ALLOWED_HOSTS;
+  delete process.env.CVS_ALLOWED_HOSTS;
+  const boot = await startServer({ port: 0, host: '127.0.0.1', root: ROOT, concurrency: 1 });
+  const base = boot.url;
+  const loopbackHost = `localhost:${boot.port}`;
+  console.log(`[test-api] server: ${base}`);
+
+  try {
+    await test('GET /jobs rejects a non-allowlisted Host with 403 E_HOST', async () => {
+      const { res, body } = await requestWithHost(`${base}/jobs`, { headers: { Host: 'evil.example' } });
+      assert.equal(res.statusCode, 403);
+      assert.equal(body.code, 'E_HOST');
+    });
+
+    await test('GET /jobs accepts the default loopback Host', async () => {
+      const { res, body } = await requestWithHost(`${base}/jobs`, { headers: { Host: loopbackHost } });
+      assert.equal(res.statusCode, 200);
+      assert.equal(body.ok, true);
+    });
+
+    await test('HEAD /jobs rejects a non-allowlisted Host before routing', async () => {
+      const { res } = await requestWithHost(`${base}/jobs`, { method: 'HEAD', headers: { Host: 'evil.example' } });
+      assert.equal(res.statusCode, 403);
+    });
+
+    await test('OPTIONS /jobs rejects a non-allowlisted Host before CORS handling', async () => {
+      const { res, body } = await requestWithHost(`${base}/jobs`, {
+        method: 'OPTIONS',
+        headers: { Host: 'evil.example', Origin: 'http://evil.example' },
+      });
+      assert.equal(res.statusCode, 403);
+      assert.equal(body.code, 'E_HOST');
+    });
+
+    await test('GET /jobs does not apply write-only Origin enforcement', async () => {
+      const { res } = await requestWithHost(`${base}/jobs`, {
+        headers: { Host: loopbackHost, Origin: 'http://evil.example' },
+      });
+      assert.equal(res.statusCode, 200);
+      assert.equal(res.headers['access-control-allow-origin'], undefined);
+    });
+
+    await test('POST /jobs still rejects a cross-origin write with 403 E_ORIGIN', async () => {
+      const { res, body } = await requestWithHost(`${base}/jobs`, {
+        method: 'POST',
+        headers: { Host: loopbackHost, Origin: 'http://evil.example', 'Content-Type': 'application/json' },
+        body: JSON.stringify(buildSpec()),
+      });
+      assert.equal(res.statusCode, 403);
+      assert.equal(body.code, 'E_ORIGIN');
+    });
+  } finally {
+    await boot.server.shutdown();
+  }
+
+  process.env.CVS_ALLOWED_HOSTS = 'allowed.example';
+  const boot2 = await startServer({ port: 0, host: '127.0.0.1', root: ROOT, concurrency: 1 });
+  try {
+    await test('CVS_ALLOWED_HOSTS extends the default Host allowlist', async () => {
+      const { res, body } = await requestWithHost(`${boot2.url}/jobs`, { headers: { Host: 'allowed.example' } });
+      assert.equal(res.statusCode, 200);
+      assert.equal(body.ok, true);
+    });
+
+    await test('CVS_ALLOWED_HOSTS does not allow unrelated Hosts', async () => {
+      const { res, body } = await requestWithHost(`${boot2.url}/jobs`, { headers: { Host: 'evil.example' } });
+      assert.equal(res.statusCode, 403);
+      assert.equal(body.code, 'E_HOST');
+    });
+  } finally {
+    await boot2.server.shutdown();
+    if (previousAllowedHosts === undefined) delete process.env.CVS_ALLOWED_HOSTS;
+    else process.env.CVS_ALLOWED_HOSTS = previousAllowedHosts;
+  }
+
+  finish();
 }
 
 async function main() {
@@ -384,18 +505,11 @@ window.__ready = true;
     }
   }
 
-  const total = passed + failed;
-  console.log(`\nRan ${total} tests`);
-  console.log(`${passed} passed, ${failed} failed`);
-  if (failed) {
-    console.error('RESULT: FAIL');
-    process.exit(1);
-  }
-  console.log('RESULT: PASS');
-  process.exit(0);
+  finish();
 }
 
-main().catch((e) => {
+const entry = process.argv.includes('--host-only') ? runHostOnly() : main();
+entry.catch((e) => {
   console.error('[test-api] fatal:', e && e.stack || e);
   process.exit(1);
 });

@@ -122,32 +122,58 @@ await ok('A7 clean fixture stays silent (no seam warnings)', () => {
   assert.doesNotMatch(r.stderr, /W_SEAM_DIRECTION/);
 });
 
-// ── B. E_VIDEO_UNCONSUMED ───────────────────────────────────────────────────
-console.log('[B] E_VIDEO_UNCONSUMED (spec.mjs validateSpec)');
+// ── B. 视频资产消费契约 ───────────────────────────────────────────────────
+console.log('[B] video asset consumption (spec.mjs validateSpec)');
 
-await ok('B1 kind=video asset is a hard error citing S6/G10', () => {
+await ok('B1 kind=video asset is accepted now that a render consumer exists', () => {
   const spec = normalizeSpec(loadFixtureSpec());
   spec.assets = [{ id: 'bg', path: 'assets/loop.mp4', kind: 'video' }];
-  const issues = validateSpec(spec);
-  const hit = issues.find((i) => i.code === 'E_VIDEO_UNCONSUMED');
-  assert.ok(hit, `expected E_VIDEO_UNCONSUMED, got ${JSON.stringify(issues.map((i) => i.code))}`);
-  assert.equal(hit.level, 'error');
-  assert.match(hit.path, /assets\[0\]/);
-  assert.match(hit.message, /S6|G10/);
-});
-
-await ok('B2 kind=image/audio/logo assets untouched by the gate', () => {
-  const spec = normalizeSpec(loadFixtureSpec());
-  spec.assets = [{ id: 'k', path: 'assets/a.png', kind: 'image' }, { id: 'b', path: 'assets/b.wav', kind: 'audio' }];
   const issues = validateSpec(spec);
   assert.ok(!issues.some((i) => i.code === 'E_VIDEO_UNCONSUMED'));
 });
 
-await ok('B3 missing kind is NOT misread as video (only explicit kind rejected)', () => {
+await ok('B2 kind=image/audio/logo assets remain valid', () => {
   const spec = normalizeSpec(loadFixtureSpec());
-  spec.assets = [{ id: 'x', path: 'assets/clip.mp4' }];
+  spec.assets = [{ id: 'k', path: 'assets/a.png', kind: 'image' }, { id: 'b', path: 'assets/b.wav', kind: 'audio' }];
   const issues = validateSpec(spec);
-  assert.ok(!issues.some((i) => i.code === 'E_VIDEO_UNCONSUMED'), 'kind omitted → gate silent (path-only assets are metadata)');
+  assert.ok(!issues.some((i) => String(i.code).startsWith('E_VIDEO_')));
+});
+
+await ok('B3 style.video must reference a known asset', () => {
+  const spec = normalizeSpec(loadFixtureSpec());
+  spec.rounds[0].style.video = { assetId: 'missing' };
+  const issues = validateSpec(spec);
+  assert.ok(issues.some((i) => i.code === 'E_VIDEO_ASSET'));
+});
+
+await ok('B4 style.video cannot reference a non-video asset', () => {
+  const spec = normalizeSpec(loadFixtureSpec());
+  spec.assets = [{ id: 'still', path: 'assets/a.png', kind: 'image' }];
+  spec.rounds[0].style.video = { assetId: 'still' };
+  const issues = validateSpec(spec);
+  assert.ok(issues.some((i) => i.code === 'E_VIDEO_ASSET'));
+});
+
+await ok('B5 Windows single-backslash asset paths are rejected', () => {
+  const spec = normalizeSpec(loadFixtureSpec());
+  spec.assets = [{ id: 'v', path: '\\outside.mp4', kind: 'video' }];
+  const issues = validateSpec(spec);
+  assert.ok(issues.some((i) => i.code === 'E_ASSET_PATH'));
+});
+
+await ok('B6 video assets require a path', () => {
+  const spec = normalizeSpec(loadFixtureSpec());
+  spec.assets = [{ id: 'v', kind: 'video' }];
+  const issues = validateSpec(spec);
+  assert.ok(issues.some((i) => i.code === 'E_ASSET_PATH'));
+});
+
+await ok('B7 referenced video assets must have a path', () => {
+  const spec = normalizeSpec(loadFixtureSpec());
+  spec.assets = [{ id: 'v', kind: 'video' }];
+  spec.rounds[0].style.video = { assetId: 'v' };
+  const issues = validateSpec(spec);
+  assert.ok(issues.some((i) => i.code === 'E_VIDEO_ASSET'));
 });
 
 // ── C. ship --emit-motion ───────────────────────────────────────────────────

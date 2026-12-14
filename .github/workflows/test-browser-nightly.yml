@@ -59,12 +59,18 @@ jobs:
           mkdir -p out
           node scripts/test-all.mjs --browser --json | tee out/test-browser.json
 
-      # v4.10.0 立案探针：整段视频冷重跑像素幂等（canvas 光栅跨进程稳定性调查）。
-      # continue-on-error：先可见化不拦门——定位结论出来那天翻成硬闸（ROADMAP S8）。
-      # TODO(GAPS G1-5)：S8 由主线程修复中；修复经验证后，由 verifier 摘除本
-      # continue-on-error 变硬闸（摘除前提：G2 修好探针配置面）。
-      - name: Video-level cold re-run determinism (INVESTIGATING)
-        continue-on-error: true
+      - name: Full 41s strict build + attestation
+        env:
+          CHROME_EXE: google-chrome
+        run: |
+          set -o pipefail
+          npm run fixture:e2e
+          node bin/cvs.mjs attest out/mini-41s/master.mp4
+          node bin/cvs.mjs attest out/mini-41s/master.mp4 --verify out/mini-41s/master.attestation.json
+
+      # v4.17：impact 相位量化 + ink-wash 静态层预烘焙后，本机 3 连跑 framemd5 全同。
+      # 视频级冷重跑恢复为硬门禁，不再用 continue-on-error 把回归藏成绿灯。
+      - name: Video-level cold re-run determinism
         env:
           CHROME_EXE: google-chrome
         run: |

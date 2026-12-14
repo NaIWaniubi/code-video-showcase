@@ -32,6 +32,9 @@ import {
   clamp, hash01, setupStage, safePad, drawHud,
 } from './recipes/util.js';
 import { typeSize, safe, probe } from './tokens.mjs';
+import { STYLE_PAGES } from './style-pages.mjs';
+
+const STYLE_TOTAL = Object.keys(STYLE_PAGES).length;
 
 const canvas = document.getElementById('c');
 const ctx = canvas.getContext('2d', { alpha: false });
@@ -373,7 +376,7 @@ window.renderFrame = (u) => {
 
   drawHud(ctx, {
     W, H, u, duration: seg.duration, theme: THEME,
-    label: 'STYLE 16 / 16', name: '8-BIT', brand: BRAND, pad,
+    label: `STYLE 16 / ${STYLE_TOTAL}`, name: '8-BIT', brand: BRAND, pad,
   });
   ctx.restore();
 
@@ -396,6 +399,17 @@ window.__bootError = null;
 
 window.__seg = seg;
 window.__8bit = { LW, LH, SCALE, OX, OY, portrait };
-</script>
+/* PREMIUM_MOTION_START */
+if (new URLSearchParams(location.search).get('profile') === 'premium') {
+  try {
+    const { installPremiumHook } = await import('./premium-hook.js');
+    installPremiumHook();
+  } catch (err) {
+    window.__ready = false;
+    window.__bootError = String((err && err.stack) || err);
+    throw err;
+  }
+}
+/* PREMIUM_MOTION_END */</script>
 </body>
 </html>

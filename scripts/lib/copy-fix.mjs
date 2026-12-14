@@ -77,7 +77,15 @@ export function analyzeCopy(spec) {
   });
   const moreDur = Number(st.moreCard || 0);
   pushCombined(out, ['moreCard', 'keyword'], spec.moreCard?.first, spec.moreCard?.keyword, moreDur, '99-more', 'card-combined', 4);
-  return out;
+  // 同一字段可能同时被“单词可读”和“整行可读”命中；只保留要求更严的一条，
+  // 否则 --write 会把两个竞争建议依次写进同一字段，结果不可预测。
+  const byPath = new Map();
+  for (const item of out) {
+    const key = JSON.stringify(item.path);
+    const prev = byPath.get(key);
+    if (!prev || item.requiredSeconds > prev.requiredSeconds) byPath.set(key, item);
+  }
+  return [...byPath.values()];
 }
 
 export function applySuggestions(raw, suggestions, mode = 'shorten') {

@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>证书复核 · CVS</title>
+<link rel="stylesheet" href="/app/shared/tokens.css">
+<link rel="stylesheet" href="/app/shared/base.css">
+<link rel="stylesheet" href="/app/shared/ui.css">
+<link rel="stylesheet" href="/app/style.css">
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="dot" aria-hidden="true"></span><span>CVS</span><span class="slash">/</span><span class="muted">证书复核</span></div>
+  <nav class="topnav"><a class="app-home" href="/app/">← 工作台</a><a href="/docs/WHY-VERIFIABLE.md">设计说明</a></nav>
+</header>
+<main class="verify-shell">
+  <section class="hero">
+    <h1>离线复核一份视频证书</h1>
+    <p class="lede">文件只在本机浏览器读取，不会上传。浏览器独立校验容器 SHA-256、证书自摘要与帧层结构；逐帧 framemd5 仍需 CLI 重算。</p>
+  </section>
+
+  <section class="verify-grid" aria-label="选择待复核文件">
+    <label class="file-card">
+      <span class="file-kind">01</span>
+      <strong>选择成片 MP4</strong>
+      <span class="muted">用于计算容器 SHA-256 与字节数</span>
+      <input id="video" type="file" accept="video/mp4,.mp4">
+    </label>
+    <label class="file-card">
+      <span class="file-kind">02</span>
+      <strong>选择 attestation.json</strong>
+      <span class="muted">证书包含容器/帧/工具链/plan 四层记录</span>
+      <input id="cert" type="file" accept="application/json,.json">
+    </label>
+  </section>
+
+  <div class="actions">
+    <button id="verify" class="cta" disabled>开始复核</button>
+    <span id="status" class="muted" role="status" aria-live="polite">等待选择两个文件</span>
+  </div>
+
+  <section id="result" class="result" hidden aria-live="polite">
+    <div class="verdict" id="verdict"></div>
+    <div class="layer-grid">
+      <article class="layer"><h2>Container</h2><p id="container"></p></article>
+      <article class="layer"><h2>Certificate</h2><p id="certificate"></p></article>
+      <article class="layer"><h2>Frames</h2><p id="frames"></p></article>
+      <article class="layer"><h2>Toolchain</h2><p id="toolchain"></p></article>
+      <article class="layer"><h2>Plan</h2><p id="plan"></p></article>
+    </div>
+    <div class="cli-note">
+      <strong>完整分层复核</strong>
+      <code>node bin/cvs.mjs attest out/master.mp4 --verify out/master.attestation.json</code>
+      <p class="muted">CLI 会用 FFmpeg 重算 framemd5，并可比对 plan/manifest 段哈希。浏览器结果不会把“未检”写成“通过”。</p>
+    </div>
+  </section>
+</main>
+<script type="module" src="./app.js"></script>
+</body>
+</html>

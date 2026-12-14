@@ -6,6 +6,7 @@
   <title>剧本表格 · code-video-showcase</title>
   <link rel="stylesheet" href="/app/shared/home.css">
   <link rel="stylesheet" href="./style.css">
+  <script src="/app/shared/ui.js"></script>
 </head>
 <body>
   <header class="topbar">
@@ -19,19 +20,43 @@
   </header>
 
   <section class="toolbar">
-    <button id="btn-load-spec" type="button" class="ghost">载入仓库根的 project.spec.json</button>
+    <button id="btn-load-spec" type="button" class="ghost">重新载入项目</button>
+    <button id="btn-save" type="button" class="primary">保存到项目</button>
     <button id="btn-download" type="button">下载 project.spec.json</button>
     <button id="btn-copy" type="button">复制 JSON</button>
     <button id="btn-reset" type="button" class="ghost">恢复原始</button>
+    <button id="btn-undo" type="button" class="ghost" disabled>撤销</button>
+    <button id="btn-redo" type="button" class="ghost" disabled>重做</button>
+    <button id="btn-details" type="button" class="ghost" aria-pressed="false">技术字段</button>
+    <a class="app-home" href="/app/frames/?master=1">有声预览</a>
     <span class="formula" id="formula"></span>
     <span class="status" id="status" aria-live="polite" role="status"></span>
   </section>
   <p class="toolbar-hint">
-    默认载入 <code>fixtures/mini-41s/spec.json</code> 示例；改完点「下载」覆盖仓库根的
-    <code>project.spec.json</code> 即生效（下载前会二次确认，避免把示例当自己的片存盘）。
-    已有设计稿时点「载入仓库根的 project.spec.json」直接接着改。第一次用可先去
-    <a href="/app/wizard/">向导</a> 生成。
+    默认载入统一项目 <code>project.spec.json</code>；还没有项目时载入示例片。
+    改完点「保存到项目」，向导、画布、帧预览和编译都会读取同一份设计稿。
   </p>
+
+  <section class="timeline-panel" aria-label="单轨时间轴">
+    <div class="timeline-heading">
+      <div><strong>单轨时间轴</strong><span id="timeline-summary">按段落顺序排列</span></div>
+      <span id="dirty-summary" class="dirty-summary" aria-live="polite">尚未编辑</span>
+    </div>
+    <div id="timeline" class="timeline" role="list" aria-label="段落"></div>
+    <div class="timeline-controls">
+      <label>调整整类时长
+        <select id="duration-target"><option value="opening">开场</option><option value="round">每轮总时长</option><option value="card">卡片</option><option value="more">更多</option><option value="flash">每个闪卡</option><option value="ending">结尾</option></select>
+      </label>
+      <label>秒 <input id="duration-value" type="number" min="0.034" step="0.033" inputmode="decimal"></label>
+      <button id="apply-duration" type="button">应用</button>
+      <label>全局转场 <select id="transition"></select></label>
+      <label>轮次 <select id="round-select"></select></label>
+      <button id="move-round" type="button">移到最前</button>
+      <button id="delete-round" type="button" class="danger">删除轮次</button>
+    </div>
+    <p class="timeline-note">当前编译契约只支持整类时长与全局转场；逐段时长/转场不会偷偷变成全片修改，已禁用。段块可点选，轮次可调整顺序或删除。</p>
+    <p id="timeline-error" class="timeline-error" role="alert" hidden></p>
+  </section>
 
   <main class="layout">
     <section class="table-wrap" aria-label="剧本表格">
@@ -40,16 +65,16 @@
         <thead>
           <tr>
             <th class="col-idx">#</th>
-            <th class="col-id">ID</th>
+            <th class="col-id tech">ID</th>
             <th>角色</th>
             <th>名称</th>
             <th class="col-num">起始秒</th>
             <th class="col-num">时长</th>
-            <th>first</th>
-            <th>keyword</th>
-            <th>recipe</th>
-            <th class="col-num">t0</th>
-            <th class="col-num">speed</th>
+            <th>主文案</th>
+            <th>关键词</th>
+            <th class="tech">画面配方</th>
+            <th class="col-num tech">起点</th>
+            <th class="col-num tech">速度</th>
           </tr>
         </thead>
         <tbody id="tbody"></tbody>

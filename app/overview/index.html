@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<base href="/app/">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>产品概览 · CVS Studio</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2316161a'/%3E%3Cpath d='M8 10h5v12H8zm6 0h10v3h-7v3h6v3h-6v3h7v3H14z' fill='%23d97757'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="./shared/tokens.css">
+<link rel="stylesheet" href="./shared/base.css">
+<link rel="stylesheet" href="./shared/ui.css">
+<link rel="stylesheet" href="./style.css">
+<script src="./shared/ui.js" defer></script>
+</head>
+<body>
+<header class="topbar">
+  <a class="brand app-home" href="/app/" aria-label="code-video-showcase 工作台首页">
+    <span class="brand-mark" aria-hidden="true">C</span>
+    <span class="brand-name">code-video-showcase</span>
+    <span class="brand-divider" aria-hidden="true"></span>
+    <span class="brand-sub" data-i18n="app.workbench">创作工作台</span>
+  </a>
+  <nav class="topnav" aria-label="工作台导航">
+    <a href="./studio/">Studio</a>
+    <a href="./browser/">Agent 浏览器 / Bot 驾驶舱</a>
+    <a href="/app/overview/#surfaces">创作界面</a>
+    <a href="/app/overview/#cases">画风案例</a>
+    <a href="/app/overview/#evidence">示例与证据</a>
+    <a href="/docs/COVERAGE.md">覆盖矩阵</a>
+  </nav>
+  <div class="top-actions">
+    <button class="command-button" type="button" data-command-open aria-haspopup="dialog" aria-label="打开命令面板">
+      <svg class="icon icon--sm" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-search"></use></svg>
+      <span>命令</span><kbd>⌘K</kbd>
+    </button>
+    <button class="icon-button" type="button" data-theme-toggle aria-label="切换主题">
+      <svg class="icon" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-sun"></use></svg>
+    </button>
+  </div>
+</header>
+
+<main>
+  <section class="hero" aria-labelledby="hero-title">
+    <div class="hero-copy">
+      <p class="eyebrow">LOCAL-FIRST VIDEO WORKBENCH</p>
+      <h1 id="hero-title">从一句话，<br>到一支可验证的成片。</h1>
+      <p class="lede">CVS 把设计稿、画面、声音与验收放进同一个本机工作台。编辑与编译在本机完成；只有主动使用云端 Provider 时，提示词或所选素材才会发送到该服务。</p>
+      <div class="hero-actions">
+        <a class="cv-btn cv-btn--primary cv-btn--lg" href="./studio/">打开 Studio <svg class="icon" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-arrow-right"></use></svg></a>
+        <a class="cv-btn cv-btn--ghost cv-btn--lg" href="./browser/">Agent 浏览器 / Bot 驾驶舱</a>
+        <a class="cv-btn cv-btn--ghost cv-btn--lg" href="./wizard/">从预设开始</a>
+      </div>
+      <form class="brief-composer" action="./studio/" method="get" role="search" aria-label="一句话创建">
+        <svg class="icon" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-sparkles"></use></svg>
+        <label class="cv-sr-only" for="homeBrief">用一句话描述你想做的视频</label>
+        <input id="homeBrief" name="brief" type="search" maxlength="200" placeholder="做一支 20 秒国风品牌片，面向年轻人，CTA 是立即体验" required>
+        <input type="hidden" name="panel" value="flow">
+        <button class="cv-btn cv-btn--primary" type="submit">一句话创建</button>
+      </form>
+      <p class="hero-note">无需终端 · 同一份 spec · 编译与验收可追溯</p>
+    </div>
+    <aside class="hero-proof cv-panel" aria-label="产品能力摘要">
+      <div class="proof-head"><span class="cv-tag cv-tag--success">本机优先</span><span class="cv-mono">v4.18.1</span></div>
+      <div class="proof-stage">
+        <div class="proof-frame">
+          <span class="proof-safe"></span>
+          <div class="proof-title">让想法<br><strong>成为画面</strong></div>
+          <div class="proof-meta"><span>20.0s</span><span>1080p</span><span>30fps</span></div>
+        </div>
+      </div>
+      <dl class="proof-stats">
+        <div><dt>8</dt><dd>创作界面</dd></div>
+        <div><dt>本机</dt><dd>编辑与编译</dd></div>
+        <div><dt>1</dt><dd>份设计稿</dd></div>
+      </dl>
+    </aside>
+  </section>
+
+  <section id="surfaces" class="section" aria-labelledby="surfaces-title">
+    <div class="section-head">
+      <div><p class="eyebrow">CREATION SURFACES</p><h2 id="surfaces-title">一个工作台，完成整条创作链</h2></div>
+      <p>从灵感、素材到成片与证书，每一步都能停下来检查，再继续往前。</p>
+    </div>
+    <div class="surface-grid">
+      <a class="card" href="./studio/">
+        <div class="card-top"><span class="card-icon"><svg class="icon" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-studio"></use></svg></span><span class="num">00</span><h3>Studio</h3><span class="cv-tag cv-tag--success">全能创作</span></div>
+        <p>素材库、生图、调色、静帧转视频与流程规划，一处完成从灵感到可编译 spec 的全栈创作。</p>
+        <span class="card-link">打开 Studio <svg class="icon icon--sm" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-arrow-right"></use></svg></span>
+      </a>
+      <a class="card" href="./wizard/">
+        <div class="card-top"><span class="card-icon"><svg class="icon" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-wizard"></use></svg></span><span class="num">01</span><h3>向导</h3><span class="cv-tag">从这里开始</span></div>
+        <p>选择风格、时长与画幅，实时生成设计稿。第一次做片，也能先看到完整结构再微调。</p>
+        <span class="card-link">生成设计稿 <svg class="icon icon--sm" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-arrow-right"></use></svg></span>
+      </a>
+      <a class="card" href="./script/">
+        <div class="card-top"><span class="card-icon"><svg class="icon" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-script"></use></svg></span><span class="num">02</span><h3>剧本表格</h3><span class="cv-tag">改内容</span></div>
+        <p>每行一段，双击就地改文案与时间。保存后，所有创作界面共用同一份设计稿。</p>
+        <span class="card-link">编辑剧本 <svg class="icon icon--sm" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-arrow-right"></use></svg></span>
+      </a>
+      <a class="card" href="./canvas/">
+        <div class="card-top"><span class="card-icon"><svg class="icon" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-canvas"></use></svg></span><span class="num">03</span><h3>画布</h3><span class="cv-tag">调画面</span></div>
+        <p>点选画面元素，改文字、颜色与字号。时间轴同步预览，修改直接进入真实编译链。</p>
+        <span class="card-link">微调画面 <svg class="icon icon--sm" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-arrow-right"></use></svg></span>
+      </a>
+      <a class="card" href="./versions/">
+        <div class="card-top"><span class="card-icon"><svg class="icon" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-versions"></use></svg></span><span class="num">04</span><h3>版本树</h3><span class="cv-tag">可回滚</span></div>
+        <p>保存设计稿快照，勾选两个版本并排比较。大改之前留底，改坏了随时回到上一版。</p>
+        <span class="card-link">比较版本 <svg class="icon icon--sm" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-arrow-right"></use></svg></span>
+      </a>
+      <a class="card" href="./review/">
+        <div class="card-top"><span class="card-icon"><svg class="icon" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-review"></use></svg></span><span class="num">05</span><h3>评审</h3><span class="cv-tag cv-tag--success">直接审片</span></div>
+        <p>播放最近一次成片，按时间码留下帧级评论，让反馈准确落在出问题的那一帧。</p>
+        <span class="card-link">打开评审 <svg class="icon icon--sm" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-arrow-right"></use></svg></span>
+      </a>
+      <a class="card" href="./frames/">
+        <div class="card-top"><span class="card-icon"><svg class="icon" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-frames"></use></svg></span><span class="num">06</span><h3>帧预览</h3><span class="cv-tag cv-tag--success">逐帧</span></div>
+        <p>按帧号实时预览，支持方向键步进、空格播放与静帧导出。还没编译过也能检查设计稿。</p>
+        <span class="card-link">逐帧检查 <svg class="icon icon--sm" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-arrow-right"></use></svg></span>
+      </a>
+      <a class="card" href="./verify/">
+        <div class="card-top"><span class="card-icon"><svg class="icon" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-verify"></use></svg></span><span class="num">07</span><h3>证书复核</h3><span class="cv-tag cv-tag--success">离线</span></div>
+        <p>拖入成片与证书，在本机核对容器哈希、证书自摘要与帧层结构，诚实区分已检与未检。</p>
+        <span class="card-link">复核证据 <svg class="icon icon--sm" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-arrow-right"></use></svg></span>
+      </a>
+    </div>
+  </section>
+
+  <section class="section workflow" aria-labelledby="workflow-title">
+    <div class="section-head">
+      <div><p class="eyebrow">ONE CONTINUOUS FLOW</p><h2 id="workflow-title">创作顺序清楚，随时可以回去改</h2></div>
+      <a class="text-link" href="./studio/?panel=flow">从一句话规划整支片 <svg class="icon icon--sm" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-arrow-right"></use></svg></a>
+    </div>
+    <ol class="flow-grid">
+      <li><span>01</span><div><h3>生成设计稿</h3><p>用向导预设，或在 Studio 用一句话生成分镜与工作流。</p></div></li>
+      <li><span>02</span><div><h3>改内容与画面</h3><p>剧本改文案，画布调元素；所有修改写回同一份 spec。</p></div></li>
+      <li><span>03</span><div><h3>编译与检查</h3><p>从 Studio 进入构建中心，逐帧预览并运行音视频质检。</p></div></li>
+      <li><span>04</span><div><h3>评审与交付</h3><p>按时间码留反馈，导出成片、字幕、封面与可验证清单。</p></div></li>
+    </ol>
+  </section>
+
+  <section id="cases" class="section cases" aria-labelledby="cases-title">
+    <div class="section-head">
+      <div><p class="eyebrow">STARTER CASES</p><h2 id="cases-title">从成熟画风开始，换成你的内容</h2></div>
+      <p>12 个可直接进入 Studio 的创作起点。保留画面语言，替换品牌、文案与素材。</p>
+    </div>
+    <div class="case-grid">
+      <a class="case-card" href="./studio/?panel=flow&style=flat&brief=做一支扁平动效产品发布片"><img src="/assets/catalog/flat.png" alt="" loading="lazy"><div><strong>扁平动效</strong><span>清晰层级 · 几何叙事</span></div></a>
+      <a class="case-card" href="./studio/?panel=flow&style=ink-wash&brief=做一支水墨山水品牌故事片"><img src="/assets/catalog/ink-wash.png" alt="" loading="lazy"><div><strong>水墨山水</strong><span>湿笔晕染 · 手卷横移</span></div></a>
+      <a class="case-card" href="./studio/?panel=flow&style=three-d&brief=做一支等距产品动画"><img src="/assets/catalog/three-d.png" alt="" loading="lazy"><div><strong>等距产品</strong><span>材质光影 · 轨道机位</span></div></a>
+      <a class="case-card" href="./studio/?panel=flow&style=fractal&brief=做一支分形深渊视觉片"><img src="/assets/catalog/fractal.png" alt="" loading="lazy"><div><strong>分形深渊</strong><span>迭代推镜 · 无限细节</span></div></a>
+      <a class="case-card" href="./studio/?panel=flow&style=terrain&brief=做一支高程地貌数据片"><img src="/assets/catalog/terrain.png" alt="" loading="lazy"><div><strong>高程地貌</strong><span>层染山体 · 剖面鸟瞰</span></div></a>
+      <a class="case-card" href="./studio/?panel=flow&style=skeleton&brief=做一支骨骼绑定动作演示片"><img src="/assets/catalog/skeleton.png" alt="" loading="lazy"><div><strong>骨骼绑定</strong><span>解剖标注 · 双骨 IK</span></div></a>
+      <a class="case-card" href="./studio/?panel=flow&style=vertical&brief=做一支竖屏平台叙事短片"><img src="/assets/catalog/vertical.png" alt="" loading="lazy"><div><strong>竖屏叙事</strong><span>原生构图 · 平台安全区</span></div></a>
+      <a class="case-card" href="./studio/?panel=flow&style=vaporwave&brief=做一支蒸汽波品牌视觉片"><img src="/assets/catalog/vaporwave.png" alt="" loading="lazy"><div><strong>蒸汽波</strong><span>霓虹网格 · 复古未来</span></div></a>
+      <a class="case-card" href="./studio/?panel=flow&style=risograph&brief=做一支孔版印刷风格短片"><img src="/assets/catalog/risograph.png" alt="" loading="lazy"><div><strong>孔版印刷</strong><span>双色套印 · 纸张颗粒</span></div></a>
+      <a class="case-card" href="./studio/?panel=flow&style=cyber-pixel&brief=做一支赛博像素产品片"><img src="/assets/catalog/cyber-pixel.png" alt="" loading="lazy"><div><strong>赛博像素</strong><span>像素故障 · 霓虹 HUD</span></div></a>
+      <a class="case-card" href="./studio/?panel=flow&style=editorial&brief=做一支编辑排版品牌片"><img src="/assets/catalog/editorial.png" alt="" loading="lazy"><div><strong>编辑排版</strong><span>杂志网格 · 字体节奏</span></div></a>
+      <a class="case-card" href="./studio/?panel=flow&style=generative&brief=做一支生成式视觉品牌片"><img src="/assets/catalog/generative.png" alt="" loading="lazy"><div><strong>生成式画面</strong><span>种子流场 · 规则涌现</span></div></a>
+    </div>
+  </section>
+
+  <section id="evidence" class="section evidence" aria-labelledby="evidence-title">
+    <div class="section-head">
+      <div><p class="eyebrow">SEE THE PROOF</p><h2 id="evidence-title">先看示例，再看证据</h2></div>
+      <p>不是只看宣传语。打开逐帧预览检查画面，或用证书复核验证交付物。</p>
+    </div>
+    <div class="evidence-grid">
+      <a class="evidence-card" href="./frames/">
+        <span class="evidence-icon"><svg class="icon icon--lg" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-play"></use></svg></span>
+        <div><span class="cv-tag cv-tag--info">示例</span><h3>逐帧查看画面</h3><p>打开帧预览，检查任意时刻的构图、文字与安全区。</p></div>
+        <svg class="icon" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-arrow-right"></use></svg>
+      </a>
+      <a class="evidence-card" href="./verify/">
+        <span class="evidence-icon"><svg class="icon icon--lg" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-verify"></use></svg></span>
+        <div><span class="cv-tag cv-tag--success">证据</span><h3>复核成片证书</h3><p>核对容器与证书记录，明确哪些层已经独立验证。</p></div>
+        <svg class="icon" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-arrow-right"></use></svg>
+      </a>
+    </div>
+  </section>
+
+  <section class="section glossary" aria-labelledby="glossary-title">
+    <div class="section-head"><div><p class="eyebrow">SHARED LANGUAGE</p><h2 id="glossary-title">几个常用词</h2></div></div>
+    <dl class="glossary-grid">
+      <div><dt>spec</dt><dd>片子的设计稿，也是唯一真相。文案、风格、时长与结构都在里面。</dd></div>
+      <div><dt>plan</dt><dd>由 spec 派生的分段时间表，决定每一段用哪个页面、持续多少帧。</dd></div>
+      <div><dt>段 / segment</dt><dd>一支片子由若干段拼成，每段是一个页面在一个时间区间内的渲染。</dd></div>
+      <div><dt>帧号</dt><dd>第 n 帧的时刻是 n / fps 秒。预览、导出与质检都以帧号对齐。</dd></div>
+      <div><dt>成片</dt><dd>编译出的 master.mp4。平台衍生版本与字幕、封面作为附加交付物。</dd></div>
+      <div><dt>证书</dt><dd>记录容器哈希、工具链与帧层结果的证据文件，可在本地复核。</dd></div>
+    </dl>
+  </section>
+</main>
+
+<footer class="foot">
+  <span>本地编辑与编译 · 云端生成仅发送到所选 Provider · 依赖 Node 22+ / Chrome / FFmpeg</span>
+  <span class="cv-mono">v4.18.1</span>
+</footer>
+</body>
+</html>

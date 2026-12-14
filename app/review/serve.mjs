@@ -13,6 +13,8 @@ import path from 'node:path';
 import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { createStaticServer } from '../canvas/serve.mjs';
+import { createProjectHandler } from '../shared/project-store.mjs';
+import { createHttpGuard } from '../shared/http-guard.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_ROOT = path.resolve(HERE, '..', '..');
@@ -20,26 +22,67 @@ export const DEFAULT_PORT = 5185;
 // 评审页与 API 不同源（5185 vs 5190），API 默认关 CORS → 跨源 fetch 被拦。
 // 同源反代 /jobs/* 与 /health 到 API，评审页默认即可用（无需开 CORS）。
 const DEFAULT_API_TARGET = process.env.REVIEW_API || 'http://127.0.0.1:5190';
+// R4-修红：普通请求单跳 8s；取消（DELETE /jobs/<id>）必须等服务端确认子进程树已死，
+// 8s 在机器负载高时会先于 taskkill + waitForChildExit(5s) 超时，把「其实已取消」
+// 报成 502 E_API_UNREACHABLE。两个预算都可环境覆盖。
+const DEFAULT_PROXY_TIMEOUT_MS = 8000;
+const CANCEL_PROXY_TIMEOUT_MS = 30000;
+
+function envInt(name, fallback) {
+  const raw = Number(process.env[name]);
+  return Number.isInteger(raw) && raw > 0 ? raw : fallback;
+}
+
+function proxyTimeoutMs(method, pathname) {
+  const base = envInt('CVS_API_PROXY_TIMEOUT_MS', DEFAULT_PROXY_TIMEOUT_MS);
+  if (String(method || 'GET').toUpperCase() !== 'DELETE') return base;
+  if (!/^\/jobs\//.test(pathname)) return base;
+  return envInt('CVS_API_PROXY_CANCEL_TIMEOUT_MS', CANCEL_PROXY_TIMEOUT_MS);
+}
 
 export function createReviewServer(root = DEFAULT_ROOT, opts = {}) {
   const API_TARGET = opts.apiTarget || DEFAULT_API_TARGET;
-  const server = createStaticServer(root);
+  const readOnly = opts.readOnly !== false;
+  const guard = createHttpGuard({ allowedHosts: opts.allowedHosts });
+  const server = createStaticServer(root, { allowedHosts: opts.allowedHosts });
   const staticHandler = server.listeners('request')[0];
+  const projectHandler = createProjectHandler(root);
   server.removeAllListeners('request');
   server.on('request', (req, res) => {
+    // The unified UI borrows this handler and applies its own configurable guard.
+    // Enforce here only when review is running as a standalone listening server.
+    if (server.listening && !guard(req, res)) return;
+    // This listener is deliberately read-only. In particular, do not mount the
+    // full project handler here: it also implements project creation/selection
+    // and spec writes, which must stay on the unified workbench/API listener.
+    if (readOnly && req.method !== 'GET' && req.method !== 'HEAD') {
+      res.writeHead(405, { Allow: 'GET, HEAD', 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ error: 'method not allowed', code: 'E_METHOD' }));
+      return;
+    }
     let pathname = req.url || '/';
     try { pathname = new URL(req.url, 'http://localhost').pathname; } catch { /* keep raw */ }
+    const projectReadRoute = pathname === '/api/project'
+      || pathname === '/api/project/status'
+      || pathname === '/api/projects'
+      || /^\/api\/projects\/[^/]+$/.test(pathname);
+    if (projectReadRoute) {
+      Promise.resolve(projectHandler(req, res)).catch((e) => {
+        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, code: e.code || 'E_PROJECT', error: String(e.message || e) }));
+      });
+      return;
+    }
+    if (pathname.startsWith('/api/')) {
+      res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ error: 'unknown read-only project route', code: 'E_ROUTE' }));
+      return;
+    }
     if (pathname === '/health' || pathname === '/jobs' || pathname.startsWith('/jobs/')) {
-      // R3-审计（RT-03 #3/#4）：反代以前无超时、无客户端断连清理、方法/请求体无上限，
-      // API 可连不响应时浏览器的轮询 fetch 无限挂死，Node 侧句柄一直驻留。
-      // 现在：单跳 8s 超时；浏览器断开即销毁上游；方法收窄为 GET/HEAD/POST；
-      // 请求体 1MB 上限（上游 api.mjs 自己的 MAX_BODY_BYTES 同值）。
-      if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'POST') {
-        res.writeHead(405, { 'Content-Type': 'application/json; charset=utf-8' });
-        res.end(JSON.stringify({ error: 'method not allowed', code: 'E_METHOD' }));
-        return;
-      }
+      // R3-审计（RT-03 #3/#4）：单跳 8s 超时；浏览器断开即销毁上游。
+      // 独立评审口只允许 GET/HEAD，写操作必须走统一 API。
       const target = new URL(API_TARGET);
+      const upstreamTimeoutMs = proxyTimeoutMs(req.method, pathname);
       let responded = false;
       const fail = (status, message, code) => {
         if (responded || res.headersSent) return;
@@ -55,27 +98,13 @@ export function createReviewServer(root = DEFAULT_ROOT, opts = {}) {
         hostname: target.hostname, port: target.port || 80,
         path: req.url, method: req.method,
         headers: { ...req.headers, host: target.host },
-        timeout: 8000,
+        timeout: upstreamTimeoutMs,
       }, presponds);
       preq.on('timeout', () => preq.destroy(new Error('upstream timeout')));
       preq.on('error', (e) => {
-        fail(502, /timeout/i.test(String(e && e.message)) ? `API 超时（${API_TARGET} 8s 无响应）` : `API unreachable at ${API_TARGET}`, 'E_API_UNREACHABLE');
+        fail(502, /timeout/i.test(String(e && e.message)) ? `API 超时（${API_TARGET} ${Math.round(upstreamTimeoutMs / 1000)}s 无响应）` : `API unreachable at ${API_TARGET}`, 'E_API_UNREACHABLE');
       });
-      // 手动转发请求体并计字节：超限在源头掐断，不再向不可信上游灌数据。
-      let received = 0;
-      let capped = false;
-      req.on('data', (chunk) => {
-        if (capped) return;
-        received += chunk.length;
-        if (received > 1024 * 1024) {
-          capped = true;
-          preq.destroy();
-          fail(413, 'proxy request body exceeds 1MB limit', 'E_PAYLOAD_TOO_LARGE');
-          return;
-        }
-        preq.write(chunk);
-      });
-      req.on('end', () => { if (!capped) preq.end(); });
+      req.pipe(preq);
       req.on('close', () => { if (!req.complete) preq.destroy(); });   // 浏览器断开即收工
       return;
     }
@@ -84,8 +113,8 @@ export function createReviewServer(root = DEFAULT_ROOT, opts = {}) {
   return server;
 }
 
-export function startReviewServer({ root = DEFAULT_ROOT, port = DEFAULT_PORT, host = '127.0.0.1', apiTarget = null } = {}) {
-  const server = createReviewServer(root, { apiTarget });
+export function startReviewServer({ root = DEFAULT_ROOT, port = DEFAULT_PORT, host = '127.0.0.1', apiTarget = null, allowedHosts = undefined } = {}) {
+  const server = createReviewServer(root, { apiTarget, allowedHosts });
   return new Promise((resolve, reject) => {
     const onError = (e) => reject(e);
     server.once('error', onError);

@@ -73,7 +73,7 @@ test('行字段齐全：id/name/start/duration/role/first/keyword/recipe/t0/spee
   for (const k of ['id', 'name', 'start', 'duration', 'role']) assert.ok(k in row, `缺 ${k}`);
   assert.equal(row.role, 'card');
   assert.equal(row.first, '想做');
-  assert.equal(row.keyword, '科普视频？');
+  assert.equal(row.keyword, '科普');
   assert.equal(typeof row.start, 'number');
   assert.equal(typeof row.duration, 'number');
   const scene = model.specToRows(makeSpec())[2];

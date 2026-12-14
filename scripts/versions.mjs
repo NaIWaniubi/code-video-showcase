@@ -18,6 +18,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { parseStrict, rejectUnknown } from './lib/strict-flags.mjs';
+import { stableSpecHash } from './lib/voice-assets.mjs';
 
 const PROG = 'node scripts/versions.mjs';
 // R3-审计（RT-04 #1）：宽容解析曾让 `--labell 初版` 静默照跑。
@@ -94,7 +95,7 @@ function slug(label) {
 /** 快照要收的文件：交付与追责所需，不含平台大文件（需要时另行拷贝）。 */
 const SNAPSHOT_FILES = [
   'master.mp4', 'delivery.json', 'plan.json', 'render-manifest.json',
-  'master.srt', 'master.vtt', 'qa/qa-video.json', 'qa/qa-audio.json', 'review.json',
+  'master.srt', 'master.vtt', 'master.ass', 'qa/qa-video.json', 'qa/qa-audio.json', 'review.json',
 ];
 
 function snapshot() {
@@ -141,7 +142,7 @@ function snapshot() {
     version: dirName,
     label: String(args.label || ''),
     createdAt: nowIso(),
-    specHash: crypto.createHash('sha256').update(JSON.stringify(spec)).digest('hex').slice(0, 12),
+    specHash: stableSpecHash(spec).slice(0, 12),
     masterSha256: files['master.mp4'] ? files['master.mp4'].sha256 : null,
     sourceOutDir: toPosix(path.relative(ROOT, outDir)),
     files,
@@ -156,7 +157,7 @@ function snapshot() {
 
 /** 快照文件清单的回滚白名单（R3-审计 RT-07 P2-6）：防止被改写的索引条目
  *  把 verify/rollback 引到项目外路径。只收 SNAPSHOT_FILES 里的名与 spec。 */
-const ROLLBACK_FILES = ['master.mp4', 'delivery.json', 'plan.json', 'master.srt', 'master.vtt'];
+const ROLLBACK_FILES = ['master.mp4', 'delivery.json', 'plan.json', 'master.srt', 'master.vtt', 'master.ass'];
 /** 条目名必须是根内相对路径（无绝对、无反斜杠、无 `..`/`.` 段）；
  * 嵌套目录（qa/qa-video.json）是合法快照内容，放行。 */
 const isSafeRel = (rel) => {

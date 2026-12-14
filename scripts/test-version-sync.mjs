@@ -2,7 +2,7 @@
 /**
  * test-version-sync.mjs — 版本一致性回归（R11-W4）。
  *
- * 四方必须同值：package.json / SKILL.md frontmatter / cvs --version /
+ * 五方必须同值：package.json / package-lock.json / SKILL.md frontmatter / cvs --version /
  * CHANGELOG 最新条目头。任何一处漂移都算交付事故（用户看到的版本号打架）。
  */
 import assert from 'node:assert/strict';
@@ -19,7 +19,15 @@ function test(name, fn) {
   catch (e) { console.error(`✗ ${name}\n  ${e.message}`); process.exitCode = 1; }
 }
 
-const pkgVersion = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
+const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+const pkgVersion = pkg.version;
+
+test('package-lock 根包版本和 Node 要求与 package.json 一致', () => {
+  const lock = JSON.parse(fs.readFileSync(path.join(ROOT, 'package-lock.json'), 'utf8'));
+  assert.equal(lock.version, pkgVersion, 'package-lock 顶层版本漂移');
+  assert.equal(lock.packages?.['']?.version, pkgVersion, 'package-lock 根包版本漂移');
+  assert.equal(lock.packages?.['']?.engines?.node, pkg.engines?.node, 'package-lock Node 要求漂移');
+});
 
 test('cvs --version 与 package.json 一致', () => {
   const r = spawnSync(process.execPath, ['bin/cvs.mjs', '--version'], { cwd: ROOT, encoding: 'utf8' });

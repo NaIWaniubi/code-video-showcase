@@ -25,6 +25,9 @@ const ok = (n, c, note = '') => { if (c) console.log(`  ok  ${n}${note ? ` — $
 
 const { buildPlanFromSpec } = await import('../templates/plan.mjs');
 const { normalizeSpec, validateSpec } = await import('../templates/spec.mjs');
+const renderSource = fs.readFileSync(path.join(ROOT, 'templates', 'render-segment.mjs'), 'utf8');
+ok('M5 single-pass blur has no preblur intermediate', !renderSource.includes('.preblur.mp4'));
+ok('M5b tmix runs before the first encode', /tmix=frames=/.test(renderSource) && /outputFps/.test(renderSource));
 const planOf = (mut) => { const s = structuredClone(base); mut(s); return buildPlanFromSpec(s, { root: ROOT }).plan; };
 
 const plain = planOf(() => {});
@@ -56,7 +59,8 @@ if (process.argv.includes('--render')) {
   ok('R1 render exit 0 ×2', ra.status === 0 && rb.status === 0, `${ra.status}/${rb.status} ${(String(ra.stderr || '').slice(-160))}`);
   if (fs.existsSync(a) && fs.existsSync(b)) {
     const sha = (f) => crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex');
-    ok('R1b two runs byte-identical (tmix deterministic)', sha(a) === sha(b), sha(a).slice(0, 16));
+    ok('R1b two runs byte-identical (single-pass tmix deterministic)', sha(a) === sha(b), sha(a).slice(0, 16));
+    ok('R1c no preblur intermediate left behind', !fs.existsSync(a + '.preblur.mp4') && !fs.existsSync(b + '.preblur.mp4'));
     const pr = spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-count_frames',
       '-show_entries', 'stream=nb_read_frames,r_frame_rate', '-of', 'csv=p=0', a], { encoding: 'utf8', timeout: 60000 });
     const txt = String(pr.stdout || '');

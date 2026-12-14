@@ -62,7 +62,7 @@
             </div>
             <input id="ref-input" type="file" accept="image/*" hidden />
             <!-- R9-W3：双通道分流专用选择器（图 → 配色；片 → 反推） -->
-            <input id="ref-all-input" type="file" accept="video/mp4,video/webm,video/quicktime,video/x-matroska,.mp4,.webm,.mov,.mkv" hidden />
+            <input id="ref-all-input" type="file" accept="image/*,video/mp4,video/webm,video/quicktime,video/x-matroska,.mp4,.webm,.mov,.mkv" hidden />
           </div>
         </section>
 
@@ -104,7 +104,7 @@
           <section class="card" data-card="style">
             <header class="card-head">
               <span class="num">02</span>
-              <div><h3>什么画风</h3><p id="style-count-copy">20 种配方；灰色虚线 = 与当前主题冲突（avoid），不可选</p></div>
+              <div><h3>什么画风</h3><p id="style-count-copy">27 种配方；灰色虚线 = 与当前主题冲突（avoid），不可选</p></div>
             </header>
             <div class="chips" id="chips-style" role="group" aria-label="什么画风"></div>
           </section>
@@ -195,15 +195,15 @@
           <div class="status" id="validation" role="status" aria-live="polite">正在加载校验器…</div>
           <pre class="json" id="spec-json" tabindex="0" aria-label="生成的 spec JSON">…</pre>
           <div class="actions">
-            <button id="download" class="primary" type="button" disabled>下载 project.spec.json</button>
+            <button id="save" class="primary" type="button" disabled>保存到项目</button>
+            <button id="download" type="button" disabled>下载 project.spec.json</button>
             <button id="copy" type="button" disabled>复制</button>
           </div>
           <p class="blocked-hint" id="blocked-hint" hidden></p>
           <p class="next-step" id="next-step" hidden>
-            下载后把文件放到<strong>仓库根目录</strong>（与 package.json 同级、同名
-            <code>project.spec.json</code>），然后在仓库根执行：<br>
-            <code>node bin/cvs.mjs lint project.spec.json --root .</code> 通过后
-            <code>node bin/cvs.mjs build project.spec.json</code> 即出片
+            点「保存到项目」后，向导、剧本、画布和编译会共用 <code>project.spec.json</code>。
+            在仓库根执行 <code>node bin/cvs.mjs lint project.spec.json --root .</code>，
+            再执行 <code>node bin/cvs.mjs build project.spec.json</code> 即出片
             （<a href="/app/">完整流程</a>）。
           </p>
           <ul class="issues" id="issues" aria-label="校验信息"></ul>

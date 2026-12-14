@@ -21,10 +21,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
-// G5-4（2026-11 安全审计）：analyze-ref 的 Origin/Host 防线与 server/api.mjs
-// 同一把尺子——直接复用其 isLoopbackHost 判定，不再各写各的。
-// api.mjs 顶层有 isMain 闸，import 不会起服务。
-import { isLoopbackHost } from '../../server/api.mjs';
+import { createHttpGuard } from '../shared/http-guard.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..', '..');
@@ -221,32 +218,13 @@ const MAX_REF_UPLOAD_BYTES = 400 * 1024 * 1024;
 const MAX_REF_INFLIGHT = 2;
 let refInFlight = 0;
 
-/** G5-4：写端点的同源闸，判定口径与 server/api.mjs 的 assertRequestOrigin 一致：
- *  有 Origin 必须是回环（向导无 --cors 概念，不放行任何具名跨源）；Host 必须回环。 */
-function assertWizardWriteOrigin(req) {
-  const origin = req.headers && req.headers.origin;
-  if (origin) {
-    let ok = false;
-    try { ok = isLoopbackHost(new URL(origin).host); } catch { ok = false; }
-    if (!ok) return `origin not allowed: ${origin}`;
-  }
-  if (!isLoopbackHost(req.headers && req.headers.host)) {
-    return `host not allowed: ${req.headers && req.headers.host}`;
-  }
-  return null;
-}
+const guard = createHttpGuard();
 
 const server = http.createServer((req, res) => {
+  if (!guard(req, res)) return;
   // R8-W2：POST /api/analyze-ref —— 参考片反推（multipart 上传）。
   if (req.method === 'POST' && new URL(req.url, 'http://localhost').pathname === '/api/analyze-ref') {
-    // G5-4：Origin/Host 校验必须先于读 body——静态页/任意网页此前可白嫖这条
-    // 重管道（CSRF 型资源滥用）。宁可拒服务不可静默放行。
-    const originErr = assertWizardWriteOrigin(req);
-    if (originErr) {
-      req.resume();
-      send(res, 403, JSON.stringify({ ok: false, error: originErr.startsWith('origin') ? 'E_ORIGIN' : 'E_HOST', message: originErr }), { 'Content-Type': 'application/json; charset=utf-8' });
-      return;
-    }
+    // Host/Origin 闸已在所有路由之前统一执行；这里不再读取请求体。
     // G5-4：Content-Length 预检——旧版只在流式累加中超 400MB 才断，声明天文
     // 数字的攻击已让服务器建好监听器陪跑。超限直接拒，一个字节不收。
     const declared = Number(req.headers['content-length']);

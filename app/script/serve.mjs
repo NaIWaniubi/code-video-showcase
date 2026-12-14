@@ -14,6 +14,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { staticCacheControl } from '../shared/static-cache.mjs';
 import { parseByteRange } from '../shared/range.mjs';
+import { createHttpGuard } from '../shared/http-guard.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = path.resolve(HERE, '..', '..');
@@ -72,10 +73,14 @@ export function resolveInside(root, pathname) {
  *   字体与 1MB 的 fonts.css 每次开页重下）。
  * @returns {http.Server}
  */
-export function createStaticServer({ root = REPO_ROOT, redirect = '/app/script/', cacheFor = staticCacheControl } = {}) {
+export function createStaticServer({ root = REPO_ROOT, redirect = '/app/script/', cacheFor = staticCacheControl, allowedHosts = undefined } = {}) {
   const base = path.resolve(root);
+  const guard = createHttpGuard({ allowedHosts });
 
-  return http.createServer((req, res) => {
+  const server = http.createServer((req, res) => {
+    // Shared with versions and borrowed by the unified UI. Standalone listeners
+    // enforce the guard here; the UI's outer listener owns its own allowlist.
+    if (server.listening && !guard(req, res)) return;
     const method = req.method || 'GET';
     if (method !== 'GET' && method !== 'HEAD') {
       res.writeHead(405, { Allow: 'GET, HEAD', 'Content-Type': 'text/plain; charset=utf-8' });
@@ -158,14 +163,15 @@ export function createStaticServer({ root = REPO_ROOT, redirect = '/app/script/'
       });
     });
   });
+  return server;
 }
 
 /**
  * 启动并打印地址。返回 server（测试里可直接 close）。
  * @param {{root?:string, port?:number, host?:string, redirect?:string, quiet?:boolean}} opts
  */
-export function startStaticServer({ root = REPO_ROOT, port = DEFAULT_PORT, host = '127.0.0.1', redirect = '/app/script/', quiet = false } = {}) {
-  const server = createStaticServer({ root, redirect });
+export function startStaticServer({ root = REPO_ROOT, port = DEFAULT_PORT, host = '127.0.0.1', redirect = '/app/script/', quiet = false, allowedHosts = undefined } = {}) {
+  const server = createStaticServer({ root, redirect, allowedHosts });
   server.on('error', (err) => {
     if (err.code === 'EADDRINUSE') {
       console.error(`[serve] 端口 ${port} 已被占用；用 --port 换一个。`);

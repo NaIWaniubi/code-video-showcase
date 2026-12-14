@@ -18,6 +18,9 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { parseStrict, rejectUnknown } from './lib/strict-flags.mjs';
+import { voToCaptionDoc } from './caption.mjs';
+import { renderSrt as renderVoSubtitleSrt, renderVtt as renderVoSubtitleVtt, renderAss as renderVoSubtitleAss } from './subtitle-style.mjs';
+import { stableSpecHash } from './lib/voice-assets.mjs';
 
 const PROG = 'node scripts/deliver.mjs';
 // R3-审计（RT-04 #1）：以前宽容解析静默吞未知 flag；`--coer`/`--specx` 一律照跑 exit 0。
@@ -169,6 +172,14 @@ function vttTime(t) {
 }
 
 function captionRows() {
+  if (Array.isArray(spec.audio?.vo) && spec.audio.vo.length) {
+    return voToCaptionDoc(spec).segments.map((segment) => ({
+      start: Number(segment.start),
+      end: Number(segment.end),
+      text: String(segment.text || '').replace(/[\r\n]+/g, ' ').trim(),
+      words: Array.isArray(segment.words) ? segment.words : [],
+    })).filter((row) => row.text);
+  }
   if (!plan || !Array.isArray(plan.segments)) return [];
   const out = [];
   const copy = plan.spec?.copy || {};
@@ -203,12 +214,20 @@ if (!args['no-subs']) {
   const rowsS = captionRows();
   if (rowsS.length) {
     const lang = String(spec.meta?.locale || 'zh-CN').split(/[-_]/)[0].toLowerCase();
-    const srt = rowsS.map((r, i) => `${i + 1}\n${srtTime(r.start)} --> ${srtTime(r.end)}\n${r.text}\n`).join('\n');
-    // R2-32（N08-F6）：SRT 带 UTF-8 BOM + CRLF——Windows 记事本/国产剪辑器
-    // 对无 BOM 的 UTF-8 按本地代码页猜，中文 cue 变乱码。
-    fs.writeFileSync(path.join(outDir, 'master.srt'), '\uFEFF' + srt.replace(/\r?\n/g, '\r\n'));
-    const vtt = `WEBVTT\nLanguage: ${lang}\n\n${rowsS.map((r) => `${vttTime(r.start)} --> ${vttTime(r.end)}\n${r.text}`).join('\n\n')}\n`;
-    fs.writeFileSync(path.join(outDir, 'master.vtt'), vtt);
+    if (Array.isArray(spec.audio?.vo) && spec.audio.vo.length) {
+      const voDoc = voToCaptionDoc(spec);
+      const style = spec.captions?.style || spec.render?.captions?.style || spec.render?.captionStyle || {};
+      fs.writeFileSync(path.join(outDir, 'master.srt'), renderVoSubtitleSrt(voDoc, style));
+      fs.writeFileSync(path.join(outDir, 'master.vtt'), renderVoSubtitleVtt(voDoc, style));
+      fs.writeFileSync(path.join(outDir, 'master.ass'), renderVoSubtitleAss(voDoc, style));
+    } else {
+      const srt = rowsS.map((r, i) => `${i + 1}\n${srtTime(r.start)} --> ${srtTime(r.end)}\n${r.text}\n`).join('\n');
+      // R2-32（N08-F6）：SRT 带 UTF-8 BOM + CRLF——Windows 记事本/国产剪辑器
+      // 对无 BOM 的 UTF-8 按本地代码页猜，中文 cue 变乱码。
+      fs.writeFileSync(path.join(outDir, 'master.srt'), '\uFEFF' + srt.replace(/\r?\n/g, '\r\n'));
+      const vtt = `WEBVTT\nLanguage: ${lang}\n\n${rowsS.map((r) => `${vttTime(r.start)} --> ${vttTime(r.end)}\n${r.text}`).join('\n\n')}\n`;
+      fs.writeFileSync(path.join(outDir, 'master.vtt'), vtt);
+    }
     captionCount = rowsS.length;
     maxCps = Math.max(...rowsS.map((r) => [...r.text].length / Math.max(0.05, r.end - r.start)));
     console.error(`[subs]    master.srt / master.vtt · ${rowsS.length} cue(s) · lang=${lang} · max ${maxCps.toFixed(1)} cps`);
@@ -220,7 +239,7 @@ const relOrNull = (p) => (p ? path.relative(root, p).split(path.sep).join('/') :
 const manifest = {
   generatedAt: new Date().toISOString(),
   spec: path.relative(root, specPath).split(path.sep).join('/'),
-  specHash: crypto.createHash('sha256').update(JSON.stringify(spec)).digest('hex').slice(0, 12),
+  specHash: stableSpecHash(spec).slice(0, 12),
   title,
   cta,
   cover: relOrNull(coverFile),

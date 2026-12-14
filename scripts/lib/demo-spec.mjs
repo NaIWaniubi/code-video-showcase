@@ -7,11 +7,44 @@
 import { stylePageFor } from '../../templates/style-pages.mjs';
 import { STYLE_IDS } from '../../scripts/nl2spec.mjs';
 
-/** 中文展示名（与 nl2spec STYLE_LABEL 同口径；缺失回落 id）。 */
+/** 中文展示名（V2 低分画风全部补全；未知 id 仍在调用前被拒绝）。 */
 const LABEL_FALLBACK = {
-  wireframe: '白模线框', skeleton: '骨骼动画', fractal: '分形生长',
-  firework: '粒子喷泉', terrain: '地形测绘', network: '网络脉冲',
+  'three-d': '等距产品动画',
+  'ink-wash': '水墨山水',
+  vertical: '竖屏叙事',
+  fractal: '分形深渊',
+  terrain: '高程地貌',
+  skeleton: '骨骼绑定',
+  wireframe: '白模线框', firework: '粒子喷泉', network: '网络脉冲',
   generative: '生成式画面',
+};
+
+/** 与画风内容直接相关的副题，禁止把原始 style id 印到画面上。 */
+const STYLE_SUBTITLE = {
+  'three-d': '金属 · 玻璃 · 哑光 / 轨道机位与浅景深',
+  'ink-wash': '墨分五色 · 湿笔晕染 · 手卷横移',
+  vertical: '9:16 原生构图 · 拇指热区 · 平台安全区',
+  fractal: 'Mandelbrot 迭代 · 指数推镜 · 倍率读数',
+  terrain: '高程层染 · 山体抬升 · 剖面鸟瞰',
+  skeleton: '全身比例 · 解剖标注 · 双骨 IK 与关键帧',
+  wireframe: '透视体量 · 线框结构 · 空间推入',
+  firework: '弹道升空 · 齐射编排 · 重力余烬',
+  network: '节点连接 · 脉冲传播 · 拓扑叙事',
+  generative: '种子化流场 · 规则涌现 · 参数显影',
+};
+
+/** 内容相关大字卡；不再所有画风都用“想 / 看片？”。 */
+const STYLE_CARD_COPY = {
+  'three-d': ['让材质', '自己说话'],
+  'ink-wash': ['一笔', '成山水'],
+  vertical: ['向上', '讲故事'],
+  fractal: ['向深处', '再一步'],
+  terrain: ['把数学', '抬成山'],
+  skeleton: ['让关节', '驱动动作'],
+  wireframe: ['先看', '结构'],
+  firework: ['让夜空', '开花'],
+  network: ['连接', '就是内容'],
+  generative: ['规则', '长成画面'],
 };
 
 /** 默认主题：按风格选暗底主视觉（与 nl2spec 的默认主题一致）。 */
@@ -31,7 +64,9 @@ export function composeDemoSpec(styleId, { seconds = 6, theme = null, brand = 'D
   }
   const T = Math.max(4, Math.min(30, Number(seconds) || 6));
   const page = stylePageFor(styleId);
-  const label = LABEL_FALLBACK[styleId] || String(styleId);
+  const label = LABEL_FALLBACK[styleId] || STYLE_SUBTITLE[styleId] || String(styleId);
+  const subtitle = STYLE_SUBTITLE[styleId] || `${label} · ${T}s`;
+  const [first, keyword] = STYLE_CARD_COPY[styleId] || ['看见', label];
   const rounds = T >= 9 ? 2 : 1;
   // 组件：开场占 16%、卡占 15%（夹在 1–2）、余量给 style
   const open = Math.max(1, Math.min(3, Math.round(T * 0.16)));
@@ -44,8 +79,8 @@ export function composeDemoSpec(styleId, { seconds = 6, theme = null, brand = 'D
   const roundsList = Array.from({ length: rounds }, (_, i) => ({
     id: `r${String(i + 1).padStart(2, '0')}`,
     name: label,
-    card: { page: 'templates/big-card.html', layout: 0, first: '想', keyword: '看片？' },
-    style: { page, t0: 0.35, speed: 1, copy: { title: label, subtitle: `${styleId} · ${T}s` } },
+    card: { page: 'templates/big-card.html', layout: 0, first, keyword },
+    style: { page, t0: 0.35, speed: 1, copy: { title: label, subtitle } },
   }));
   return {
     specVersion: 1,

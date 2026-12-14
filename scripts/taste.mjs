@@ -195,7 +195,12 @@ export const EVALS = {
     const rounds = spec.rounds || [];
     if (rounds.length < a.whenRoundsGte) return { pass: true, value: `rounds=${rounds.length}<${a.whenRoundsGte}（N/A）` };
     const raw = spec.render?.transition;
-    if (isTransitionOff(raw)) return { pass: false, value: `render.transition 硬切/未设，${rounds.length} 轮全切` };
+    const declared = !!spec.render && Object.prototype.hasOwnProperty.call(spec.render, 'transition');
+    if (isTransitionOff(raw)) {
+      return declared
+        ? { pass: true, value: `render.transition=${raw}（显式硬切，作者选择）` }
+        : { pass: false, value: `render.transition 未声明，${rounds.length} 轮默认全切` };
+    }
     return { pass: true, value: `render.transition=${raw}${isTransition(String(raw)) ? '' : '（非法 token：lint/build 会拦，此处按有转场记）'}` };
   },
   'beat-grid': (a) => {

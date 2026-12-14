@@ -30,6 +30,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { STYLE_PAGES } from '../templates/style-pages.mjs';
+import { THEME_IDS } from '../templates/themes.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
@@ -177,6 +178,31 @@ test(`MCP 工具数：server.mjs=${TRUTH.mcpTools} 与 README 宣称一致，且
         `${listRow.file}:${listRow.line} 工具名清单与 server.mjs 不一致\n  文档: ${claimed.join('/')}\n  实际: ${actual.join('/')}`);
     }
   }
+});
+
+test(`模板 chrome 总数从单一真值派生（画风 ${TRUTH.styles} / 主题 ${THEME_IDS.length}）`, () => {
+  const dir = path.join(ROOT, 'templates');
+  const templates = fs.readdirSync(dir).filter((name) => name.endsWith('.html'));
+  let dynamicTemplates = 0;
+  for (const name of templates) {
+    const src = fs.readFileSync(path.join(dir, name), 'utf8');
+    assert.doesNotMatch(src, /STYLE\s+\d+\s*\/\s*\d+/, `${name} 仍有硬编码画风总数`);
+    if (src.includes('STYLE_TOTAL')) {
+      dynamicTemplates++;
+      assert.match(src, /import\s+\{\s*STYLE_PAGES\s*\}\s+from\s+'\.\/style-pages\.mjs'/, `${name} 必须从 STYLE_PAGES 派生总数`);
+      assert.match(src, /const\s+STYLE_TOTAL\s*=\s*(?:Object\.keys\(STYLE_PAGES\)\.length|STYLE_IDS\.length)/, `${name} 缺少 STYLE_TOTAL 真值`);
+    }
+  }
+  assert.ok(dynamicTemplates >= 10, `至少 10 个模板应使用动态画风总数，实际 ${dynamicTemplates}`);
+  const cyber = read('templates/cyber-pixel.html');
+  assert.match(cyber, /import\s+\{\s*STYLE_PAGES\s*\}\s+from\s+'\.\/style-pages\.mjs'/);
+  assert.match(cyber, /STYLE_TOTAL/);
+  assert.match(cyber, /STYLE_INDEX|indexOf\(['"]cyber-pixel['"]\)/);
+  const board = read('templates/theme-board.html');
+  assert.match(board, /THEME_IDS\.length/);
+  assert.match(board, /STYLE_PAGES/);
+  assert.doesNotMatch(board, /STYLE\s+\d+\s*\/\s*\d+/);
+  assert.doesNotMatch(board, /THEME[^\n]*\/\s*13\b/i);
 });
 
 /* ─────────────────────── 4. golden projects × frames ─────────────────────── */

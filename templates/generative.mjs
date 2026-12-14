@@ -18,6 +18,11 @@
  *   - 纯核不碰 DOM，Node 单测可直接验证确定性；画布包装仅在浏览器里跑。
  */
 import { clamp, lerp } from './motion.js';
+/* PREMIUM_MOTION_START */
+import { resolveEase, motionSpring, track, transitionParams } from './motion.js';
+import { PREMIUM_CARRIER_SPAN, PREMIUM_SEAM_DEFAULTS, seamVector } from './transitions.mjs';
+export { PREMIUM_CARRIER_SPAN } from './transitions.mjs';
+/* PREMIUM_MOTION_END */
 import { TAU, smoothstep, mapRange } from './common.js';
 
 /* ────────────────────────── 确定性哈希 / 噪声 ─────────────────────────────── */
@@ -135,6 +140,44 @@ export function flowLineChars({ text = '', t = 0, seed = 11 } = {}) {
     return { ch: text[i], u, sway, gap: 1 + 0.16 * Math.sin(TAU * (u * 2 - t * 0.3) + seed + i) };
   });
 }
+/* PREMIUM_MOTION_START */
+/** Deterministic carrier path in normalised scene coordinates. */
+export function premiumCarrier({
+  t = 0, duration = 1, from = null, to = null, ease = 'linear', seam = null,
+  spring: springOpts = null, track: trackPoints = null,
+  transition = 'none', transitionDur = 1, transitionAmp = 1,
+} = {}) {
+  const fallback = PREMIUM_SEAM_DEFAULTS.style.entry;
+  const s = seamVector(seam, fallback);
+  const horizontal = s.direction === 'left' || s.direction === 'right';
+  const start = from === null ? (s.direction === 'right' ? -1.16 : 1.16) : Number(from);
+  const end = to === null ? (s.direction === 'right' ? 1.16 : -0.16) : Number(to);
+  const p = clamp(Number(t) / Math.max(1e-6, Number(duration)) * s.speed);
+  let k;
+  if (trackPoints) k = Number(track(trackPoints, { defaultEase: 'linear' })(p));
+  else if (springOpts) {
+    const fn = motionSpring(springOpts);
+    k = p >= 1 ? 1 : Number(fn(p * fn.duration));
+  } else k = Number(resolveEase(ease)(p));
+  if (!Number.isFinite(k)) throw new Error('carrier motion produced a non-finite value');
+  const tr = transitionParams(transition, p, { dur: transitionDur, amp: transitionAmp });
+  const along = lerp(start, end, k) + tr.x;
+  const velocity = (end - start) * s.speed / Math.max(1e-6, Number(duration));
+  return {
+    x: horizontal ? along : 0, y: horizontal ? 0 : along * (s.direction === 'up' ? -1 : 1), progress: p, eased: k,
+    direction: s.direction, speed: s.speed, carrier: s.carrier,
+    vx: horizontal ? velocity : 0, vy: horizontal ? 0 : velocity * (s.direction === 'up' ? -1 : 1), span: PREMIUM_CARRIER_SPAN,
+    transition: tr,
+  };
+}
+
+/** Shared card-exit → style-entry boundary. Positions wrap by one carrier span. */
+export function premiumCarrierBoundary() {
+  const exit = premiumCarrier({ t: 1, duration: 1, from: 1.16, to: -0.16, ease: 'linear', seam: PREMIUM_SEAM_DEFAULTS.card.exit });
+  const entry = premiumCarrier({ t: 0, duration: 1, from: 1.16, to: -0.16, ease: 'linear', seam: PREMIUM_SEAM_DEFAULTS.style.entry });
+  return { exit, entry, span: PREMIUM_CARRIER_SPAN, wrapped: true };
+}
+/* PREMIUM_MOTION_END */
 
 /* ───────────────────── 流场 swarming canvas 包装 ─────────────────────────── */
 

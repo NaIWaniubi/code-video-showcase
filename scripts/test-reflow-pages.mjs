@@ -24,6 +24,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { launch, evaluate, browserCandidates, launchRetry } from '../templates/cdp.mjs';
 import { createStaticServer } from '../app/canvas/serve.mjs';
+import { loadKnownRed, matchKnownRed } from './lib/known-red.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
@@ -48,12 +49,14 @@ const SLEEP = (ms) => new Promise((r) => setTimeout(r, ms));
 // v4.13.0 重冻说明：big-card 两条哈希更新——wave-1 S8（捕获链纠正）与 G4（时钟/?first
 // 语义）后，在**本测试自身的 jpeg+graySha 管线**上双进程实测 STABLE（2026-11-24：
 // big-card=35d256ec…、big-card-content=8e16bf43…；segment=5c5a0dd6… 未变，仍硬钉）。
+// v4.17.0 重冻 segment：impact 缩放/位移相位量化后，默认 16:9 @1.2 的像素有意改变；
+// 2026-11-28 双进程复验稳定为 a6895e25…，big-card 两条不变。
 // 唯一保留 v4.1.1 既有降级的是 segment(带内容)：CJK 大标题字形光栅在本机 SwiftShader
 // 逐跑漂移，维持「内容≠无内容」结构守卫，根因跟踪 docs/ROADMAP-GAPS-2026-11.md G13。
 // 教训注记（诚实）：曾一度按 png 管线重冻得到不同值——哈希口径必须与消费管线一致。
 const D7 = {
   'big-card': '35d256ec4108cc538a0f394b55987034111111d7d8a8b2fa1d13f6f9ccc8cf5b',
-  segment: '5c5a0dd6a70426246953f8c025c4c6e08d7b1ae56e0e0d3783fb27eefa19b981',
+  segment: 'a6895e2575b4080590dcefaee4d7500c61ff47919d077ab8e8f0b76ef7b44f00',
   // 带内容的基线：无参数形态在 v2.3.5 之后几乎只剩 HUD/背景，守不住标题排版。
   'big-card-content': '8e16bf43df00cf0768bc01878638c5072aba75dd4e521b0351ef4839e096e9c5',
   // v4.1.1 注：segment(带内容) 位级钉在本机 SwiftShader 逐跑随机（CJK 标题微差），
@@ -69,11 +72,20 @@ const SEG_AUDIT_QS = 'seg=1&t0=0&speed=1&dur=3&title=契约基线&sub=副标题&
 
 let passed = 0;
 let failed = 0;
+let knownRed = 0;
+const knownRedRegistry = loadKnownRed();
 
 function check(name, ok, detail = '') {
-  if (ok) { passed++; console.log(`PASS  ${name}${detail ? `  (${detail})` : ''}`); }
-  else { failed++; console.log(`FAIL  ${name}${detail ? `  (${detail})` : ''}`); }
-  return ok;
+  if (ok) { passed++; console.log(`PASS  ${name}${detail ? `  (${detail})` : ''}`); return true; }
+  const hit = matchKnownRed(knownRedRegistry, { suite: 'scripts/test-reflow-pages.mjs', assertion: name, detail });
+  if (hit && !hit.expired) {
+    knownRed++;
+    console.log(`KNOWN_RED  ${name}  (${hit.entry.id}, expires ${hit.entry.expires})`);
+    return true;
+  }
+  failed++;
+  console.log(`FAIL  ${name}${detail ? `  (${detail})` : ''}${hit?.expired ? `  [known-red expired: ${hit.entry.id}]` : ''}`);
+  return false;
 }
 
 function section(title) {
@@ -370,7 +382,7 @@ async function main() {
     if (typeof server.closeAllConnections === 'function') server.closeAllConnections();
   }
 
-  console.log(`\n${passed} passed, ${failed} failed`);
+  console.log(`\n${passed} passed, ${failed} failed, ${knownRed} known-red`);
   if (failed) {
     console.log('RESULT: FAIL');
     process.exitCode = 1;

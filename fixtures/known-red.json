@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "description": "Exact, expiring known-red assertions. Unknown failures never match; expired entries become hard failures.",
+  "entries": [
+    {
+      "id": "G13-D7-BIGCARD",
+      "suite": "scripts/test-reflow-pages.mjs",
+      "assertions": [
+        "16:9 big-card@0.5 像素摘要 === D7"
+      ],
+      "expires": "2027-01-31",
+      "allowedDriftDigests": [],
+      "owner": "render-core",
+      "reason": "Chrome/Skia CJK glyph rasterization can drift across runner images even when page logic and decoded frame semantics are unchanged.",
+      "evidence": "docs/ROADMAP-GAPS-2026-11.md G13; docs/ROADMAP-v4.15.md §2A; nightly run 47266491656",
+      "exitCondition": "Pin a renderer image digest and reproduce the frozen gray-pixel digest on Ubuntu and Windows, or replace the hash with a documented cross-renderer equivalence contract."
+    },
+    {
+      "id": "G13-D7-SEGMENT",
+      "suite": "scripts/test-reflow-pages.mjs",
+      "assertions": [
+        "16:9 segment@1.2 像素摘要 === D7"
+      ],
+      "expires": "2027-01-31",
+      "allowedDriftDigests": [],
+      "owner": "render-core",
+      "reason": "The segment baseline is tied to the local SwiftShader raster phase; CI runner Chrome updates can change anti-aliasing at integer translation boundaries.",
+      "evidence": "docs/ROADMAP-GAPS-2026-11.md G13; docs/ROADMAP-v4.15.md §2A; nightly run 47266491656",
+      "exitCondition": "Adopt deterministic raster flags or a pinned container image and prove framemd5 stability across the supported matrix."
+    },
+    {
+      "id": "G13-D7-BIGCARD-CONTENT",
+      "suite": "scripts/test-reflow-pages.mjs",
+      "assertions": [
+        "16:9 big-card(带内容) 像素摘要 === D7"
+      ],
+      "expires": "2027-01-31",
+      "allowedDriftDigests": [],
+      "owner": "render-core",
+      "reason": "The content variant includes CJK title glyphs and inherits the same Skia raster cache history dependency as the bare big-card baseline.",
+      "evidence": "docs/ROADMAP-GAPS-2026-11.md G13; docs/ROADMAP-v4.15.md §2A; nightly run 47266491656",
+      "exitCondition": "Move CJK title rasterization to a pre-baked layer with a stable cross-runner digest, then remove this entry."
+    }
+  ]
+}

@@ -86,7 +86,12 @@ const outDirAbs = (() => {
   const p = str('outdir', plan.meta?.outDir || path.dirname(planPath));
   return path.isAbsolute(String(p)) ? path.resolve(String(p)) : path.resolve(root, String(p));
 })();
-const concurrency = Math.max(1, num('concurrency', 1));
+const concurrencyRaw = num('concurrency', 1);
+if (!Number.isFinite(concurrencyRaw) || !Number.isInteger(concurrencyRaw) || concurrencyRaw < 1) {
+  console.error('[error] [E_USAGE] --concurrency must be a finite positive integer');
+  process.exit(2);
+}
+const concurrency = concurrencyRaw;
 const retries = Math.max(0, num('retries', 2));
 const resume = !!args.resume && !rootMismatch;
 const dryRun = !!args['dry-run'];

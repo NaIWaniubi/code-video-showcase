@@ -53,4 +53,19 @@ test('test-all 的 tee 管线保留 pipefail', () => {
   }
 });
 
+test('golden CI 先对提交基线，再做同机稳定性', () => {
+  const s = read('compiler.yml');
+  const check = s.indexOf('scripts/golden.mjs --check');
+  const self = s.indexOf('scripts/golden.mjs --selfcheck');
+  assert.ok(check >= 0 && self > check, 'golden 必须先 check 再 selfcheck');
+});
+
+test('nightly 覆盖完整 strict e2e、attest 与硬视频确定性门禁', () => {
+  const s = read('test-browser-nightly.yml');
+  assert.match(s, /npm run fixture:e2e/);
+  assert.match(s, /attest out\/mini-41s\/master\.mp4/);
+  assert.match(s, /--verify out\/mini-41s\/master\.attestation\.json/);
+  assert.doesNotMatch(s, /Video-level cold re-run determinism[\s\S]{0,200}continue-on-error:\s*true/);
+});
+
 console.log(`\n${passed} checks passed`);

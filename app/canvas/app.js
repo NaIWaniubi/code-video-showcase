@@ -11,6 +11,7 @@
  */
 import { THEME_LIST } from '/templates/themes.js';
 import { renderInspector, renderMultiInspector, renderPatches, cloneEntry } from './panel.js';
+import { loadProject, saveProject } from '/app/shared/project.mjs';
 
 const $ = (id) => document.getElementById(id);
 const frame = $('frame');
@@ -34,6 +35,7 @@ const state = {
   selection: [],
   suppressClick: false,
   loadToken: 0,
+  projectSpec: null,
 };
 
 // ---------- 顶栏 ----------
@@ -325,17 +327,32 @@ async function copyText(text, okMsg) {
 }
 
 function downloadJson(patches) {
-  const payload = { specVersion: 1, kind: state.page, patches };
+  const payload = state.projectSpec
+    ? { ...structuredClone(state.projectSpec), patches }
+    : { specVersion: 1, kind: state.page, patches };
   const blob = new Blob([JSON.stringify(payload, null, 2) + '\n'], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = 'spec.patches.json';
+  a.download = state.projectSpec ? 'project.spec.json' : 'spec.patches.json';
   document.body.appendChild(a);
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
-  setStatus('已导出 spec.patches.json', 'ok');
+  setStatus(state.projectSpec ? '已导出带 patches 的 project.spec.json' : '已导出 spec.patches.json', 'ok');
+}
+
+async function saveToProject() {
+  if (!state.ready) return;
+  try {
+    const project = await loadProject();
+    project.spec.patches = currentPatches();
+    const saved = await saveProject(project.spec);
+    state.projectSpec = saved.spec;
+    setStatus(`已保存 ${currentPatches().length} 条画面修改到项目`, 'ok');
+  } catch (error) {
+    setStatus(`保存失败：${error.message}`, 'err');
+  }
 }
 
 // ---------- 时间轴 ----------
@@ -398,9 +415,18 @@ $('theme').addEventListener('change', (e) => {
   load();
 });
 $('reload').addEventListener('click', () => load());
+$('save-project').addEventListener('click', saveToProject);
 
 // ---------- boot ----------
 fillThemes();
 renderInspector(inspector, null);
 refreshPatches();
 load();
+loadProject().then((project) => {
+  state.projectSpec = project.spec;
+  if (project.spec.look?.theme && THEME_LIST.some((t) => t.id === project.spec.look.theme)) {
+    state.theme = project.spec.look.theme;
+    $('theme').value = state.theme;
+    load();
+  }
+}).catch(() => { /* standalone canvas still works without the UI server */ });

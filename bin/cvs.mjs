@@ -77,7 +77,10 @@ const commands = {
   again:    (a) => node('scripts/again.mjs', a),
   deliver:  (a) => node('scripts/deliver.mjs', specArgs(a)),
   // R10-W3：cvs qa 双闸——视频+音频一次跑完（旧版只跑视频闸）。
-  qa:      (a) => node('scripts/qa.mjs', a.length && !a[0].startsWith('--') ? a : ['--help']),
+  qa:      (a) => {
+    if (a.includes('--help') || a.includes('-h')) return node('scripts/qa.mjs', ['--help']);
+    return node('scripts/qa.mjs', qaArgs(a));
+  },
   snapshot: (a) => node('scripts/versions.mjs', ['snapshot', ...specArgs(a)]),
   rollback: (a) => node('scripts/versions.mjs', ['rollback', ...a]),
   history:  (a) => node('scripts/versions.mjs', ['list', ...a]),
@@ -90,6 +93,8 @@ const commands = {
   brand:    (a) => node('scripts/brand.mjs', a),
   golden:   (a) => node('scripts/golden.mjs', a),
   image:    (a) => node('scripts/image.mjs', a),
+  flow:     (a) => node('scripts/workflow.mjs', a.length ? a : ['--help']),
+  studio:   (a) => node('app/ui/serve.mjs', a),
   motion:   (a) => node('scripts/motion.mjs', a),
   // R6 旗舰入口：cvs demo <style> 一键排演示片（导演演示集六件）。
   demo:    (a) => node('scripts/demo.mjs', a.length && !a[0].startsWith('--') ? a : ['--help']),
@@ -106,6 +111,9 @@ const commands = {
   taste:   (a) => node('scripts/taste.mjs', a.length && !a[0].startsWith('--') ? a : ['--help']),
   // S4-1：cvs caption — 本地词级字幕（faster-whisper 适配器 + sha256 缓存 + spec 注入）。
   caption: (a) => node('scripts/caption.mjs', a.length ? a : ['--help']),
+  // V3：节拍冻结与两遍响度母带（均为显式 opt-in，不进入旧 build 默认路径）。
+  beat:    (a) => node('scripts/beat.mjs', a.length ? a : ['--help']),
+  master:  (a) => node('scripts/master.mjs', a.length ? a : ['--help']),
   // G9：cvs attest — 产物哈希证书 + 跨机重放验证器（容器/帧/工具链/段哈希四层，
   // 帧同容器异=mux 抖动，帧异=真像素漂移 FAIL）。
   attest:  (a) => node('scripts/attest.mjs', a.length && !a[0].startsWith('--') ? a : ['--help']),
@@ -113,6 +121,9 @@ const commands = {
   // <hash>.mp4/.json 对，永不碰成片与非 .cache 内容；--dry-run 只报将释放字节。
   gc:      (a) => node('scripts/gc.mjs', a),
   api:      (a) => node('server/api.mjs', a),
+  browser:  (a) => node('bin/cvs-browser.mjs', a.length ? a : ['--help']),
+  bot:      (a) => node('bin/cvs-bot.mjs', a.length ? a : ['--help']),
+  'bot-server': (a) => node('bin/cvs-bot-server.mjs', a),
   wizard:   (a) => surface('wizard', SURFACES.wizard, a),
   canvas:   (a) => surface('canvas', SURFACES.canvas, a),
   script:   (a) => surface('script', SURFACES.script, a),
@@ -155,7 +166,15 @@ usage: cvs <command> [args]
   motionmd --parse <f.md> [--json]       Motion.md -> spec patch *suggestions* (never edits spec)
   golden [--update|--selfcheck]          byte-exact still regression
   image [--spec f] [--set a,b] [--at t]  spec -> image set (cover/card/poster/story/...); --list shows presets
+  flow plan --brief "<text>" [--duration 30] [--platform douyin|youtube|square] [--out workflow.json]
+                                        brief -> shots/prompts/assets/spec/workflow DAG
+  flow validate <workflow.json>          validate workflow DAG and print execution order
+  studio [--port 5180]                   open the full Studio (assets/image/filters/video/flow)
   api [--port 5190] [--host h] [--token t]  job-queue HTTP service (origin-checked)
+  browser profile|session|history [--yes] [--headful]
+                                        named profiles; --yes confirms remove/history clear
+  bot run <task.json> [--dry-run|--apply]      browser action DSL runner (default dry-run)
+  bot-server [--port 5191] [--host 127.0.0.1|localhost|::1]   Browser/Bot API (loopback only)
   demo <style-id> [--seconds n] [--platform gif|webm|mp4]  one-shot demo film (directors' demo set)
   wizard | canvas | script | versions | review    start a dev surface (5181-5185)
   frames [--video f|--plan f|--spec f|--dir d] [--port 5186]
@@ -168,6 +187,8 @@ usage: cvs <command> [args]
                                         export an OpenFilm-IR timeline (film.html + pages/)
   score <video> [--plan f] [--qa-audio f]   subjective quality score (5 parts, A-D grade)
   taste <spec> [--strict] [--waivers f]  deterministic aesthetic gate (rules table, error/warning/advisory)
+  beat <audio> [--out f]               freeze BPM/offset/subdiv/confidence into audio.beats JSON
+  master <mix> [--out f] [--json f]    FFmpeg two-pass loudnorm + true-peak/LRA metrics
   attest <out.mp4> [--verify attestation.json] [--manifest f] [--plan f] [--out f] [--json]
                                         产物哈希证书（container sha + framemd5 逐帧 + toolchain + 段哈希，
                                         digest 无时间戳可跨机重算）；--verify 离线分层复核
@@ -176,11 +197,11 @@ usage: cvs <command> [args]
                                         护栏拒非 .cache 目录，默认无策略时只报告不删
   health                 full checkup: doctor + error registry + combos + golden
   test [--browser]                       run all suites
-  doctor                                 environment check (renderer capability probe)
+  doctor [--preflight-only]      environment check (renderer capability probe; preflight-only = disk/memory)
   errors [--check|--write]               error-code registry / docs/ERRORS.md
 
 default spec: ./project.spec.json when present.
-exit codes: 0 ok · 2 usage · 10 spec · 11 render · 12 concat · 13 qa · 14 env`);
+exit codes: 0 ok · 2 usage · 10 spec · 11 render · 12 concat · 13 qa · 14 env · 15 audio no-analysis`);
 }
 
 if (cmd === '--version' || cmd === '-V' || cmd === 'version') {

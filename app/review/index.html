@@ -17,18 +17,18 @@
   <div class="topbarMeta">
     <a class="app-home" href="/app/">← 工作台</a>
     <span id="jobLabel" class="jobLabel">无 job</span>
-    <span id="conn" class="conn" data-state="idle">未连接</span>
+    <span id="conn" class="conn" data-state="idle" role="status" aria-live="polite">未连接</span>
   </div>
 </header>
 
 <main class="page">
   <section id="empty" class="empty" hidden>
     <h1>还没有评审任务</h1>
-    <p>评审页用来播放成片、按时间码留帧级评论。三步开始：</p>
+    <p>评审页用来播放成片、按时间码留帧级评论。优先打开最近的 <code>out/master.mp4</code>，也可以使用 API job：</p>
     <ol class="steps">
-      <li>启动本地编译 API：<code>cvs api</code>（默认 5190）</li>
-      <li>提交一次编译：<code>curl -X POST http://127.0.0.1:5190/jobs -H "Content-Type: application/json" --data-binary @project.spec.json</code></li>
-      <li>用返回的 job id 打开：<code>/app/review/?job=&lt;id&gt;</code></li>
+      <li>运行 <code>cvs build project.spec.json</code> 生成母版</li>
+      <li>直接刷新本页，或提交 API 编译任务</li>
+      <li>API 任务用返回的 job id 打开：<code>/app/review/?job=&lt;id&gt;</code></li>
     </ol>
     <p class="hint">用 <code>cvs ui</code> 启动本页时，<code>/jobs/*</code> 已同源反代，只需带 <code>?job=</code>；API 没起时页面会显示「API unreachable」。</p>
     <p id="emptyReason" class="hint" role="status"></p>
@@ -49,7 +49,7 @@
       <section class="card" aria-labelledby="stateTitle">
         <h2 id="stateTitle" class="cardTitle">状态</h2>
         <dl class="metaGrid">
-          <div class="meta"><dt>状态</dt><dd id="status" class="status" data-status="none">—</dd></div>
+          <div class="meta"><dt>状态</dt><dd id="status" class="status" data-status="none" role="status" aria-live="polite">—</dd></div>
           <div class="meta"><dt>退出码</dt><dd id="exitCode">—</dd></div>
           <div class="meta"><dt>创建</dt><dd id="createdAt">—</dd></div>
           <div class="meta"><dt>开始</dt><dd id="startedAt">—</dd></div>
@@ -58,8 +58,13 @@
           <div class="meta"><dt>帧数</dt><dd id="statFrames">—</dd></div>
           <div class="meta"><dt>段数</dt><dd id="statSegments">—</dd></div>
         </dl>
-        <p id="jobError" class="errorText" hidden></p>
+        <p id="jobError" class="errorText" role="alert" hidden></p>
         <p id="jobErrorLinks" class="errorLinks" style="margin:4px 0 0;font-size:12px"></p>
+      </section>
+
+      <section class="card" aria-labelledby="evidenceTitle">
+        <h2 id="evidenceTitle" class="cardTitle">证据摘要</h2>
+        <div id="evidenceSummary" class="evidenceSummary">等待 job…</div>
       </section>
 
       <section class="card" aria-labelledby="logTitle">

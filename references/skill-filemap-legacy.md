@@ -8,6 +8,7 @@
 | 渲染 / 合成 / 质检 | `templates/render-segment.mjs`、`render-farm.mjs`、`cdp.mjs`、`concat-and-encode.sh`、`synth_audio.py`、`scripts/qa-video.mjs`、`qa-audio.py` |
 | CLI / again / deliver / 版本 | `bin/cvs.mjs`、`scripts/again.mjs`、`scripts/deliver.mjs`、`scripts/versions.mjs` |
 | 错误码 / 离线 / 完整目录树 | `schema/errors.json`→`docs/ERRORS.md`、`docs/OFFLINE.md`、`references/repo-map.md` |
+| 运行预检 / 已知红 / 发布证据 / 性能基线 | `scripts/lib/preflight.mjs`、`docs/OPERATIONS.md`、`docs/KNOWN-RED.md`、`docs/RELEASE-EVIDENCE.md`、`docs/PERFORMANCE.md` |
 
 参考样片：61.013 s / 1080p30 / 1830 帧 / 60 切点。完整拆解（镜头表/锚点/音频/配色/频谱）见 `references/reference-film-analysis.md`，图片在 `assets/`。
 

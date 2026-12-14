@@ -481,6 +481,212 @@ export function drawScrambleText(ctx, text, p, { x = 0, y = 0, font = '700 80px 
   ctx.fillText(s, x, y);
   ctx.restore();
 }
+/* PREMIUM_MOTION_START */
+/** Resolved, serialisable premium post plan (pure). Hard bounds fail closed. */
+export function premiumPostPlan({
+  W = 1920, H = 1080, bloom = 0.22, chromatic = 3, vignette = 0.22,
+  grain = 0.045, grainTile = 1024, seed = 7, radius = 10,
+} = {}) {
+  const bounded = (name, value, min, max, integer = false) => {
+    const n = Number(value);
+    if (!Number.isFinite(n) || n < min || n > max) {
+      const e = new Error(`${name} must be finite and in [${min},${max}], got ${String(value)}`);
+      e.code = 'E_POST_PARAM'; throw e;
+    }
+    return integer ? Math.round(n) : n;
+  };
+  return {
+    W: bounded('W', W, 2, 8192, true), H: bounded('H', H, 2, 8192, true),
+    bloom: bounded('bloom', bloom, 0, 1), chromatic: bounded('chromatic', chromatic, 0, 64),
+    vignette: bounded('vignette', vignette, 0, 1), grain: bounded('grain', grain, 0, 1),
+    grainTile: bounded('grainTile', grainTile, 64, 4096, true),
+    seed: bounded('seed', seed, -2147483648, 2147483647, true),
+    radius: bounded('radius', radius, 1, 64),
+  };
+}
+
+/** Deterministic operation budget; premium may warn but never silently exceed 25%. */
+export function premiumFrameBudget({ width = 1920, height = 1080, ...opts } = {}) {
+  const p = premiumPostPlan({ W: width, H: height, ...opts });
+  const pixels = p.W * p.H;
+  const quarter = Math.ceil(p.W / 8) * Math.ceil(p.H / 8);
+  const bloomTaps = p.bloom > 0 ? 3 : 0;
+  const chromaticPasses = p.chromatic > 0 ? 2 : 0;
+  const grainTiles = p.grain > 0 ? Math.ceil(p.W / p.grainTile) * Math.ceil(p.H / p.grainTile) : 0;
+  const legacyOps = pixels;
+  const staticAmortized = p.grain > 0 ? (p.grainTile * p.grainTile + pixels * 2) / 300 : 0;
+  const premiumOps = pixels + quarter * (bloomTaps * p.bloom + chromaticPasses * Math.min(1, p.chromatic / 8))
+    + pixels * (0.015 * p.vignette + 0.02 * p.grain) + grainTiles * 4096 + staticAmortized;
+  const ratio = premiumOps / Math.max(1, legacyOps);
+  const warn = ratio > 1.25;
+  return { legacyOps, premiumOps, ratio, threshold: 1.25, warn, withinBudget: !warn,
+    message: warn ? `premium frame budget ratio ${ratio.toFixed(3)} exceeds 1.25` : '' };
+}
+
+const _premiumStatic = new Map();
+const _premiumBuffers = new Map();
+const _premiumBlurKernels = new Map();
+const _premiumMetrics = { staticBuilds: 0, dynamicBuilds: 0, cacheHits: 0, drawCalls: 0 };
+const _premiumDynamicCache = new WeakMap();
+const _premiumPatterns = new WeakMap();
+const _premiumVignetteGradients = new WeakMap();
+export function getPremiumPostMetrics() { return { ..._premiumMetrics }; }
+function premiumCanvas(w, h) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h; return c;
+}
+function premiumBuffer(key, w, h, draw) {
+  let entry = _premiumBuffers.get(key);
+  if (!entry) { entry = { canvas: premiumCanvas(w, h) }; _premiumBuffers.set(key, entry); }
+  const g = entry.canvas.getContext('2d');
+  g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+  g.clearRect(0, 0, w, h); draw(g, entry.canvas);
+  return entry.canvas;
+}
+function premiumEdgeMask(w, h) {
+  const key = `mask:${w}x${h}`;
+  let cv = _premiumStatic.get(key);
+  if (cv) { _premiumMetrics.cacheHits++; return cv; }
+  cv = premiumCanvas(w, h); _premiumMetrics.staticBuilds++;
+  const g = cv.getContext('2d');
+  const grad = g.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.28, w / 2, h / 2, Math.max(w, h) * 0.7);
+  grad.addColorStop(0, 'rgba(0,0,0,0)');
+  grad.addColorStop(0.55, 'rgba(0,0,0,0.08)');
+  grad.addColorStop(1, 'rgba(0,0,0,1)');
+  g.fillStyle = grad; g.fillRect(0, 0, w, h);
+  _premiumStatic.set(key, cv); return cv;
+}
+function premiumVignette(w, h, strength) {
+  const key = `vignette:${w}x${h}:${strength}`;
+  let cv = _premiumStatic.get(key);
+  if (cv) { _premiumMetrics.cacheHits++; return cv; }
+  cv = premiumCanvas(w, h); _premiumMetrics.staticBuilds++;
+  const g = cv.getContext('2d');
+  const grad = g.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.35, w / 2, h / 2, Math.max(w, h) * 0.72);
+  grad.addColorStop(0, 'rgba(0,0,0,0)'); grad.addColorStop(1, `rgba(0,0,0,${strength})`);
+  g.fillStyle = grad; g.fillRect(0, 0, w, h);
+  _premiumStatic.set(key, cv); return cv;
+}
+function premiumGrainTile(size, seed) {
+  const key = `grain:${size}:${seed}`;
+  let cv = _premiumStatic.get(key);
+  if (cv) { _premiumMetrics.cacheHits++; return cv; }
+  cv = premiumCanvas(size, size); _premiumMetrics.staticBuilds++;
+  const g = cv.getContext('2d');
+  const img = g.createImageData(size, size);
+  const rand = mulberry32(seed >>> 0);
+  for (let i = 0; i < img.data.length; i += 4) {
+    const v = Math.floor(rand() * 255);
+    img.data[i] = img.data[i + 1] = img.data[i + 2] = v; img.data[i + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  _premiumStatic.set(key, cv); return cv;
+}
+
+/** Prebaked gaussian tap kernel; only the source-dependent pass runs per frame. */
+function premiumBlurKernel(radius) {
+  const key = Number(radius).toFixed(3);
+  let kernel = _premiumBlurKernels.get(key);
+  if (kernel) { _premiumMetrics.cacheHits++; return kernel; }
+  const sigma = Math.max(0.5, Number(radius) / 4);
+  const taps = [];
+  let sum = 0;
+  for (let i = -1; i <= 1; i++) {
+    const w = Math.exp(-(i * i) / (2 * sigma * sigma));
+    taps.push([i, w]); sum += w;
+  }
+  for (const tap of taps) tap[1] /= sum;
+  kernel = Object.freeze(taps.map(([offset, weight]) => Object.freeze({ offset, weight })));
+  _premiumBlurKernels.set(key, kernel); _premiumMetrics.staticBuilds++;
+  return kernel;
+}
+
+/** Prebake premium blur/channel layers at eighth resolution; no per-frame ctx.filter. */
+export function preparePremiumPost(source, opts = {}) {
+  if (typeof document === 'undefined' || !source) return null;
+  const p = premiumPostPlan(opts);
+  _premiumMetrics.dynamicBuilds++;
+  const bw = Math.max(1, Math.ceil(p.W / 8)), bh = Math.max(1, Math.ceil(p.H / 8));
+  const kernel = p.bloom > 0 ? premiumBlurKernel(p.radius) : null;
+  const dynamic = (p.bloom > 0 || p.chromatic > 0) ? premiumBuffer(`dynamic:${bw}x${bh}`, bw, bh, (g) => {
+    if (p.chromatic > 0) {
+      g.drawImage(source, 0, 0, bw, bh);
+      const split = g.createLinearGradient(0, 0, bw, 0);
+      split.addColorStop(0, 'rgba(255,42,42,0.9)');
+      split.addColorStop(0.5, 'rgba(255,255,255,0.08)');
+      split.addColorStop(1, 'rgba(42,255,255,0.9)');
+      g.globalCompositeOperation = 'source-atop'; g.fillStyle = split; g.fillRect(0, 0, bw, bh);
+      g.globalCompositeOperation = 'destination-in'; g.drawImage(premiumEdgeMask(bw, bh), 0, 0);
+    }
+    if (p.bloom > 0) {
+      g.globalCompositeOperation = 'lighter'; g.globalAlpha = p.bloom;
+      for (const tap of kernel) g.drawImage(source, tap.offset, 0, bw, bh);
+    }
+  }) : null;
+  return {
+    plan: p, dynamic,
+    vignette: p.vignette > 0 ? premiumVignette(p.W, p.H, p.vignette) : null,
+    grain: p.grain > 0 ? premiumGrainTile(p.grainTile, p.seed) : null,
+  };
+}
+
+export function applyPremiumPost(ctx, source, opts = {}) {
+  if (typeof document === 'undefined' || !source) return null;
+  const p = premiumPostPlan(opts);
+  const t = Number(opts.t) || 0;
+  const dynamicFps = Math.min(60, Math.max(0.1, Number(opts.dynamicFps) || 0.25));
+  const frame = Math.floor(t * dynamicFps);
+  const key = JSON.stringify(p);
+  let cache = _premiumDynamicCache.get(source);
+  if (!cache || cache.frame !== frame || cache.key !== key) {
+    const layers = preparePremiumPost(source, { ...opts, dynamicFps });
+    cache = { frame, key, layers, dynamic: layers.dynamic };
+    _premiumDynamicCache.set(source, cache);
+  } else {
+    _premiumMetrics.cacheHits++;
+  }
+  const layers = cache.layers;
+  let drawCalls = 0;
+  ctx.save();
+  if (cache.dynamic) {
+    ctx.globalCompositeOperation = 'screen'; ctx.globalAlpha = 1;
+    ctx.drawImage(cache.dynamic, 0, 0, p.W, p.H); drawCalls++;
+  }
+  if (layers.vignette) {
+    ctx.globalCompositeOperation = 'multiply'; ctx.globalAlpha = 1;
+    let gradients = _premiumVignetteGradients.get(ctx);
+    if (!gradients) { gradients = new Map(); _premiumVignetteGradients.set(ctx, gradients); }
+    const key = `${p.W}x${p.H}:${p.vignette}`;
+    let gradient = gradients.get(key);
+    if (!gradient) {
+      gradient = ctx.createRadialGradient(p.W / 2, p.H / 2, Math.min(p.W, p.H) * 0.35, p.W / 2, p.H / 2, Math.max(p.W, p.H) * 0.72);
+      gradient.addColorStop(0, 'rgba(0,0,0,0)'); gradient.addColorStop(1, `rgba(0,0,0,${p.vignette})`);
+      gradients.set(key, gradient);
+    }
+    ctx.fillStyle = gradient; ctx.fillRect(0, 0, p.W, p.H); drawCalls++;
+  }
+  if (layers.grain) {
+    const ox = Math.floor(t * 30) % p.grainTile, oy = Math.floor(t * 47) % p.grainTile;
+    ctx.globalCompositeOperation = 'overlay'; ctx.globalAlpha = p.grain;
+    let patterns = _premiumPatterns.get(ctx);
+    if (!patterns) { patterns = new Map(); _premiumPatterns.set(ctx, patterns); }
+    const patternKey = `${p.grainTile}:${p.seed}`;
+    let pattern = patterns.get(patternKey);
+    if (!pattern) { pattern = ctx.createPattern(layers.grain, 'repeat'); patterns.set(patternKey, pattern); }
+    if (pattern) {
+      ctx.translate(-ox, -oy);
+      ctx.fillStyle = pattern;
+      ctx.fillRect(ox, oy, p.W, p.H);
+    } else {
+      for (let y = -oy; y < p.H; y += p.grainTile) for (let x = -ox; x < p.W; x += p.grainTile) ctx.drawImage(layers.grain, x, y);
+    }
+    drawCalls++;
+  }
+  ctx.restore();
+  _premiumMetrics.drawCalls += drawCalls;
+  layers.drawCalls = drawCalls;
+  return layers;
+}
+/* PREMIUM_MOTION_END */
 
 /* ───────────────────────────── 后期分发器 ───────────────────────────── */
 
