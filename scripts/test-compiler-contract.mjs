@@ -456,7 +456,7 @@ test('没有 brandKit 的 spec 不做品牌检查（不误伤）', () => {
 // ── 统一测试汇总（v2.4 / P1-04） ────────────────────────────────────────────
 
 test('test-all --json 是可解析的单行报告，且 suites/ok 字段齐全', () => {
-  const r = run([path.join(ROOT, 'scripts', 'test-all.mjs'), '--only', 'test-brand', '--json']);
+  const r = run([path.join(ROOT, 'scripts', 'test-all.mjs'), '--only', 'test-brand.mjs', '--json']);
   assert.equal(r.status, 0, r.stderr || r.stdout);
   const lines = r.stdout.trim().split(/\r?\n/);
   assert.equal(lines.length, 1, 'stdout must be one JSON line');
@@ -468,7 +468,7 @@ test('test-all --json 是可解析的单行报告，且 suites/ok 字段齐全',
 });
 
 test('test-all --tap 输出 TAP14 头与 ok/not ok 行', () => {
-  const r = run([path.join(ROOT, 'scripts', 'test-all.mjs'), '--only', 'test-brand', '--tap']);
+  const r = run([path.join(ROOT, 'scripts', 'test-all.mjs'), '--only', 'test-brand.mjs', '--tap']);
   assert.equal(r.status, 0, r.stderr || r.stdout);
   assert.match(r.stdout, /^TAP version 14/m);
   assert.match(r.stdout, /^1\.\.1$/m);

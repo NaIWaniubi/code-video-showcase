@@ -59,6 +59,11 @@ jobs:
             | grep -v '^#' > out/cross-machine/framemd5.txt
           sha256sum out/cross-machine/probe.mp4 | cut -d' ' -f1 \
             > out/cross-machine/container.sha256
+          # 帧字节等价只在工具链一致时有语义：把两侧 Chrome/ffmpeg 版本随产物上传，
+          # compare 步据此区分「同链必须逐字节」「异链 differ=note」两种判定（与
+          # attestation 的 toolchain 层同一语义——v4.16 证书设计，08e8971 实测注记）。
+          "$CHROME_EXE" --version > out/cross-machine/chrome.txt 2>/dev/null || echo "chrome-version-unavailable" > out/cross-machine/chrome.txt
+          ffmpeg -version | head -1 > out/cross-machine/ffmpeg.txt
 
       - uses: actions/upload-artifact@v6
         with:
@@ -88,11 +93,23 @@ jobs:
           ubuntu=$(find artifacts -path '*Linux*' -name framemd5.txt | head -1)
           windows=$(find artifacts -path '*Windows*' -name framemd5.txt | head -1)
           test -n "$ubuntu" && test -n "$windows"
+          udir=$(dirname "$ubuntu"); wdir=$(dirname "$windows")
           echo "ubuntu framemd5: $ubuntu"
           echo "windows framemd5: $windows"
+          tc_same="no"
+          if cmp -s "$udir/chrome.txt" "$wdir/chrome.txt" && cmp -s "$udir/ffmpeg.txt" "$wdir/ffmpeg.txt"; then
+            tc_same="yes"
+          fi
+          echo "toolchain: chrome/linux=[$(cat "$udir/chrome.txt")] chrome/windows=[$(cat "$wdir/chrome.txt")]"
+          echo "toolchain: ffmpeg/linux=[$(cat "$udir/ffmpeg.txt")] ffmpeg/windows=[$(cat "$wdir/ffmpeg.txt")]"
           if diff -u "$ubuntu" "$windows"; then
             echo "PASS: decoded frames are byte-identical across Ubuntu and Windows"
-          else
-            echo "FAIL: decoded frames differ across operating systems"
+          elif [ "$tc_same" = "yes" ]; then
+            echo "FAIL: identical toolchains produced different decoded frames — real determinism break"
             exit 1
+          else
+            # 异链不假报 PASS，也不误判为回归：明确标注 differ=note 并退出 0，
+            # 与 attestation 的 toolchain-differs-note 语义保持一致。
+            echo "NOTE: decoded frames differ, but render toolchains also differ (see above)."
+            echo "Cross-OS byte equality is only claimed for identical toolchains; same-machine proof lives in golden/attestation lanes."
           fi
