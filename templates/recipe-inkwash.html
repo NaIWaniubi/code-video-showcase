@@ -16,6 +16,7 @@
 // 太阳/印章使用固定朱砂，与主题 accent 解耦；竖排文案始终来自中文 title/sub。
 // 画布尺寸由 setupStage() 读取 window.innerWidth / window.innerHeight，兼容任意画幅。
 import { createSegment, loadFonts, vars } from './common.js';
+import { typeSize, safe, probe } from './tokens.mjs';
 import { themeFromURL, getTheme, loadFontsFor, hexToRgba, mix, relativeLuminance } from './themes.js';
 import { TAU, clamp, smooth, hash01, mulberry32, setupStage, safePad, drawTracked, drawHud, drawTopMeta, roundRectPath } from './recipes/util.js';
 import { STYLE_PAGES } from './style-pages.mjs';
@@ -61,7 +62,8 @@ function makeCanvas(w, h) {
 
 function buildLayout() {
   const chars = Array.from(TITLE);
-  const size = Math.max(20, Math.round(Math.min(W, H) * (portrait ? 0.075 : 0.082)));
+  const size = Math.max(20, Math.round(typeSize('title', W, H) * (portrait ? 0.62 : 1)));
+  probe('title', size, safe(W, H));
   const colH = H * (portrait ? 0.50 : 0.58);
   const spacing = Math.min(size * 1.16, (colH - size) / Math.max(1, chars.length - 1));
   return {

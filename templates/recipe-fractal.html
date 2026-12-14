@@ -15,6 +15,7 @@
 // 分形深渊：真实 Mandelbrot 逃逸迭代 + 对数域指数推镜。
 // 镜头唯一意图是持续推入；倍率、中心坐标与迭代层实时可读。
 import { createSegment, loadFonts, vars } from './common.js';
+import { typeSize, safe, probe } from './tokens.mjs';
 import { themeFromURL, getTheme, loadFontsFor, hexToRgba, mix, relativeLuminance } from './themes.js';
 import { clamp, smooth, setupStage, safePad, fitTextSize, drawHud, drawTopMeta } from './recipes/util.js';
 
@@ -53,7 +54,8 @@ function buildLayout() {
   FIELD.width = fw; FIELD.height = fh;
   IMAGE = fctx.createImageData(fw, fh);
   const maxW = portrait ? W - pad * 2 : W * 0.40;
-  const titleSize = fitTextSize(ctx, TITLE, { maxWidth: maxW, family: SANS, weight: 800, maxSize: short * 0.09, minSize: 24, spacing: 0.01 });
+  const titleSize = fitTextSize(ctx, TITLE, { maxWidth: maxW, family: SANS, weight: 800, maxSize: typeSize('title', W, H), minSize: Math.round(typeSize('title', W, H) * 0.85), spacing: 0.01 });
+  probe('title', titleSize, safe(W, H));
   return {
     titleSize,
     titleX: portrait ? W / 2 : W * 0.08,

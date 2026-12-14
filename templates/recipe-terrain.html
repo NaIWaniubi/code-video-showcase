@@ -15,6 +15,7 @@
 // 高程地貌：解析高度场 → 网格抬升 → 海拔分层染色 → 鸟瞰轨道 → 剖面读出。
 // 所有顶点与颜色由 (x,z,seed,lift) 闭式决定，不使用逐帧状态积分。
 import { createSegment, loadFonts, vars } from './common.js';
+import { typeSize, safe, probe } from './tokens.mjs';
 import { themeFromURL, getTheme, loadFontsFor, hexToRgba, mix, relativeLuminance } from './themes.js';
 import { clamp, smooth, setupStage, safePad, fitTextSize, drawHud, drawTopMeta } from './recipes/util.js';
 
@@ -70,7 +71,8 @@ function buildMesh() {
 function buildLayout() {
   const short = Math.min(W, H);
   const maxW = portrait ? W - pad * 2 : W * 0.36;
-  const titleSize = fitTextSize(ctx, TITLE, { maxWidth: maxW, family: SANS, weight: 800, maxSize: short * 0.085, minSize: 22, spacing: 0.01 });
+  const titleSize = fitTextSize(ctx, TITLE, { maxWidth: maxW, family: SANS, weight: 800, maxSize: typeSize('title', W, H), minSize: Math.round(typeSize('title', W, H) * 0.85), spacing: 0.01 });
+  probe('title', titleSize, safe(W, H));
   return {
     titleSize,
     titleX: portrait ? W / 2 : W * 0.075,

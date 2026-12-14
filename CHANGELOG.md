@@ -14,6 +14,14 @@ v4.15 及更早的完整历史已归档到 [docs/history/CHANGELOG-through-v4.15
 - **doctor 实测盘速**：`cvs doctor` 新增 `profile disk` 行，实测项目卷的小文件追加与目录创建延迟并分级（fast/moderate/slow），slow 时直接给出缓存设置命令——不再靠猜盘符类型。
 - **真浏览器门禁扩到 16 项**：新增 select/press 真实生效、截图落盘 + SHA-256/字节数校验、密码输入在 Bot 边界（结果/历史）不泄漏、单步重试的准确 attempt 事件（1→2）四项。
 
+**v4.19.0 发布点 CI 首夜归因（2026-12-15，三连提交）**：
+
+- **5 个画风页补齐字阶 token 契约**：CI `test-type-tokens` 揪出 ink-wash / three-d / skeleton / fractal / terrain 从未 import `tokens.mjs`、标题用自算比例（1080p 下 89px vs title 档 146px，超 ±15% 容差）——已按 `typeSize('title')` 统一字阶并接 `probe('title')`，同档画风标题看齐（这五家正是 A2 审美的垫底组，字阶统一顺带提升排版一致性）。
+- **静态帧捕获补 R2-11 预热**：`renderStills` 此前没有 `renderVideo` 的 discard 预热护栏——golden `--selfcheck` 同机两跑出现 2 字节 PNG 光栅漂移（runner run 49368697617），warmUp 后本机两跑逐字节一致；catalog 27 图按新稳定语义整体重冻（truth.json 依赖哈希守卫自动判定全量重导）。
+- **CI 前提补齐**：windows-static 补 `build-fonts`（lint 字体集合闸的前提是锁包已还原，与 ubuntu 同因）；cross-machine 的 ubuntu runner 补 ffmpeg 安装（镜像不带，spawn ENOENT）；`test-compiler-contract --only test-brand` 子串匹配被 `test-brand-visual` 命中（2≠1），改精确 token。
+- **跨机证明语义订正**：framemd5 跨 OS 逐字节相等只在**工具链一致**时有语义——同链硬断言、异链标 `differ=note`（与 attestation 的 toolchain 层同语义，08e8971 实测先例），并把两侧 Chrome/ffmpeg 版本随产物上传作为证据。
+- **test-image 确定性断言按 G13 族登记**：同参两跑的 CJK 标题 2 个孤立像素 AA 相位漂移（像素 bbox 实测 y=521/664），known-red 接线 + 到期条目、`allowedDriftDigests` 留空＝报警不涂绿；包体上限按 catalog 重导实测 37,362,194B 订正为 38MB（远离硬限）。
+
 - **真实浏览器闭环回归（第五轮）**：新增 `scripts/test-browser-real.mjs`——真实 Chrome + 本地 HTTP 夹具，走生产链路（不注入假适配器）验证智能定位与回退链、七种断言模式、诊断证据（console/失败请求/pageerror 与 query 脱敏）、Bot 多步运行与总截止时间、MCP 浏览器工具 `session_open → act → history → close`。此前这批能力只对着 fake adapter 验证过。
 - **断言错误码在真实链路可达**：会话层原先把任何非 `BrowserError` 压成 `E_BROWSER_ACTION`，README 与错误表承诺的 `E_BROWSER_ASSERTION` 到不了 Agent；现在域内错误码原样透出，且断言失败只回显模式与原因、不回显页面实际值。MCP 侧补 `E_BROWSER_ASSERTION` / `E_BROWSER_TIMEOUT` 的 nextAction。
 - **慢盘浏览器启动治理（实测驱动）**：Chrome 的 user-data-dir 改为可搬到本地快盘（`CVS_BROWSER_PROFILE_CACHE`），Profile 身份仍留在项目；Profile 目录解析加 5 秒 TTL 缓存（命中仍做一次 lstat）。实测同机：项目盘冷启动 `launch 14.5s / 首次导航 19.0s` → `1.4s / 0.05s`；单次会话打开的目录解析在慢盘上要 5870ms。

@@ -15,6 +15,7 @@
 // 骨骼绑定：全身比例、解剖标注、双骨 IK 与关键帧时间轴。
 // 关节坐标全部由 t 的显式函数/双骨解算给出，可任意跳帧重放。
 import { createSegment, loadFonts, vars } from './common.js';
+import { typeSize, safe, probe } from './tokens.mjs';
 import { themeFromURL, getTheme, loadFontsFor, hexToRgba, mix, relativeLuminance } from './themes.js';
 import { TAU, clamp, smooth, setupStage, safePad, fitTextSize, drawHud, drawTopMeta } from './recipes/util.js';
 
@@ -45,7 +46,8 @@ let L = null;
 function buildLayout() {
   const short = Math.min(W, H);
   const maxW = portrait ? W - pad * 2 : W * 0.38;
-  const titleSize = fitTextSize(ctx, TITLE, { maxWidth: maxW, family: SANS, weight: 800, maxSize: short * 0.082, minSize: 22, spacing: 0.01 });
+  const titleSize = fitTextSize(ctx, TITLE, { maxWidth: maxW, family: SANS, weight: 800, maxSize: typeSize('title', W, H), minSize: Math.round(typeSize('title', W, H) * 0.85), spacing: 0.01 });
+  probe('title', titleSize, safe(W, H));
   const ground = H * (portrait ? 0.70 : 0.80);
   const height = H * (portrait ? 0.52 : 0.64);
   return {

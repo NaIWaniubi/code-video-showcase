@@ -17,6 +17,7 @@
 // 浅景深与关键面停顿；不宣称使用 WebGL 或第三方 3D 引擎。
 // 画布尺寸由 setupStage() 读取 window.innerWidth / window.innerHeight。
 import { createSegment, loadFonts, vars } from './common.js';
+import { typeSize, safe, probe } from './tokens.mjs';
 import { themeFromURL, getTheme, loadFontsFor, hexToRgba, mix, relativeLuminance } from './themes.js';
 import { TAU, clamp, smooth, setupStage, safePad, fitTextSize, drawHud, drawTopMeta } from './recipes/util.js';
 import { STYLE_PAGES } from './style-pages.mjs';
@@ -51,7 +52,8 @@ function buildLayout() {
   const objCy = Math.round(H * (portrait ? 0.37 : 0.50));
   const tx = portrait ? Math.round(W / 2) : Math.round(W * 0.57);
   const maxW = portrait ? W - pad * 2 : W - tx - pad;
-  const titleSize = fitTextSize(ctx, TITLE, { maxWidth: maxW, family: SANS, weight: 800, maxSize: short * 0.085, minSize: 22, spacing: 0.01 });
+  const titleSize = fitTextSize(ctx, TITLE, { maxWidth: maxW, family: SANS, weight: 800, maxSize: typeSize('title', W, H), minSize: Math.round(typeSize('title', W, H) * 0.85), spacing: 0.01 });
+  probe('title', titleSize, safe(W, H));
   return {
     objCx, objCy, objR, tx,
     titleSize,

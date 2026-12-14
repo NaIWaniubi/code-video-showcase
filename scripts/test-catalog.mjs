@@ -283,7 +283,9 @@ test('npm pack 在临时副本执行 prepack，并解包校验真实 tarball', (
     const finalReport = parsePackJson(finalPack.stdout);
     const tarball = path.join(finalDir, finalReport[0].filename);
     const tarBytes = fs.statSync(tarball).size;
-    assert.ok(tarBytes <= 37.15 * 1_000_000, `npm tarball ${tarBytes} bytes exceeds 37.15MB`);
+    // 38MB：v4.19 renderStills warmUp 后 27 画风 catalog 重导（13 张 PNG 字节变化），
+    // 本机实测 npm pack 37,362,194B。护栏仍远离 GitHub 100MB 单文件硬限。
+    assert.ok(tarBytes <= 38.0 * 1_000_000, `npm tarball ${tarBytes} bytes exceeds 38MB`);
 
     const entries = tarEntries(tarball);
     assertSafeTarEntries(entries);

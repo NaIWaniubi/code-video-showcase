@@ -1271,6 +1271,11 @@ async function renderStills(ctx, opts, rawPageOpts = {}) {
   if (opts.format === 'raw') opts.format = 'png';
   const page = await preparePage(ctx, opts, rawPageOpts);
   try {
+    // R2-11 同款护栏（v4.19 CI 归因）：冷页面前 ~112 帧存在 SwiftShader shader/JIT
+    // 状态突变，renderVideo 已先 discard 预热越过突变点；stills 此前没有——golden
+    // --selfcheck 同机两跑出现 2 字节 PNG 光栅漂移（run 49368697617），同族问题。
+    // 补上预热，捕获帧从稳定态开始；--no-warmup 显式关闭时行为不变。
+    await warmUp(page, opts);
     fs.mkdirSync(opts.outdir, { recursive: true });
     for (const t of stills) {
       let buf;
