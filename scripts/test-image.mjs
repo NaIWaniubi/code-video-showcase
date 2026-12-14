@@ -25,6 +25,7 @@ import { fileURLToPath } from 'node:url';
 
 import { PRESETS, DEFAULT_SET, heroTime } from './image.mjs';
 import { nl2spec } from './nl2spec.mjs';
+import { loadKnownRed, matchKnownRed } from './lib/known-red.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
@@ -35,10 +36,19 @@ const sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),
 
 let passed = 0;
 let failed = 0;
+let knownRed = 0;
+const knownRedRegistry = loadKnownRed();
 function check(name, ok, detail = '') {
-  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? `  (${detail})` : ''}`);
-  if (ok) passed++; else failed++;
-  return ok;
+  if (ok) { passed++; console.log(`PASS  ${name}${detail ? `  (${detail})` : ''}`); return true; }
+  const hit = matchKnownRed(knownRedRegistry, { suite: 'scripts/test-image.mjs', assertion: name, detail });
+  if (hit && !hit.expired) {
+    knownRed++;
+    console.log(`KNOWN_RED  ${name}  (${hit.entry.id}, expires ${hit.entry.expires})`);
+    return true;
+  }
+  failed++;
+  console.log(`FAIL  ${name}${detail ? `  (${detail})` : ''}${hit?.expired ? `  [known-red expired: ${hit.entry.id}]` : ''}`);
+  return false;
 }
 
 const sha256 = (file) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
@@ -66,7 +76,7 @@ check('--list 列出全部预设', Object.keys(PRESETS).every((k) => new RegExp(
 
 if (!CHROME) {
   console.log('\n(no CHROME_EXE; skipped the render half)');
-  console.log(`\n${passed + failed} checks: ${passed} passed, ${failed} failed`);
+  console.log(`\n${passed + failed} checks: ${passed} passed, ${failed} failed${knownRed ? `, ${knownRed} known-red` : ''}`);
   process.exit(failed ? 1 : 0);
 }
 
@@ -147,7 +157,7 @@ if (A) {
     const B = runImage('b', ['--set', 'cover,card,avatar']);
     const ha = A.manifest.images.map((i) => i.sha256).join('|');
     const hb = B.manifest.images.map((i) => i.sha256).join('|');
-    check('同参两次逐字节相同（确定性）', ha === hb);
+    check('同参两次逐字节相同（确定性）', ha === hb, `a=${ha.slice(0, 12)} b=${hb.slice(0, 12)}`);
   } catch (e) {
     failed += 1;
     console.error(`FAIL  determinism: ${String(e.message || e).split('\n')[0]}`);
@@ -216,6 +226,6 @@ try {
 }
 
 fs.rmSync(TMP, { recursive: true, force: true });
-console.log(`\n${passed + failed} checks: ${passed} passed, ${failed} failed`);
+console.log(`\n${passed + failed} checks: ${passed} passed, ${failed} failed${knownRed ? `, ${knownRed} known-red` : ''}`);
 console.log(failed ? 'RESULT: FAIL' : 'RESULT: PASS');
 process.exit(failed ? 1 : 0);

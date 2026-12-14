@@ -8,7 +8,7 @@ import { loadKnownRed, matchKnownRed, isKnownRedExpired } from './lib/known-red.
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const registry = loadKnownRed({ today: '2026-12-05' });
-assert.equal(registry.entries.length, 3);
+assert.equal(registry.entries.length, 4);
 assert.ok(registry.entries.every((entry) => entry.allowedDriftDigests.length === 0), 'no waiver is active without an observed CI digest');
 
 const digest = 'a'.repeat(64);

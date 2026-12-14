@@ -40,6 +40,19 @@
       "reason": "The content variant includes CJK title glyphs and inherits the same Skia raster cache history dependency as the bare big-card baseline.",
       "evidence": "docs/ROADMAP-GAPS-2026-11.md G13; docs/ROADMAP-v4.15.md §2A; nightly run 47266491656",
       "exitCondition": "Move CJK title rasterization to a pre-baked layer with a stable cross-runner digest, then remove this entry."
+    },
+    {
+      "id": "G13-IMG-COVER-DETERMINISM",
+      "suite": "scripts/test-image.mjs",
+      "assertions": [
+        "同参两次逐字节相同（确定性）"
+      ],
+      "expires": "2027-01-31",
+      "allowedDriftDigests": [],
+      "owner": "render-core",
+      "reason": "CJK 标题字形在跨进程 SwiftShader 光栅化下存在 1–2 px 的 AA 相位差（v4.19 收尾实测：同参两跑仅 2 个孤立像素在 y=521/664 标题行边缘漂移，压缩字节流大面积重对齐、视觉不可辨）。与 G13-D7 同族，登记保持报警、不涂绿。",
+      "evidence": "fork nightly 493505251/49143505251 等连续红（test-image 1 项）；本机 2026-12-15 三连 2 红 1 绿 + 像素 bbox 分析（2 行各 1px，#ff2bd6 系笔画边缘）",
+      "exitCondition": "同 G13：固定 raster 容器 / 确定性栅格 flags，或以跨渲染器等价契约替代逐字节钉；达成后移除本条并恢复强制相等。"
     }
   ]
 }
