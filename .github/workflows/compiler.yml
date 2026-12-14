@@ -147,6 +147,11 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
+      # 与 ubuntu-static 同因（v4.19 CI 首夜实测）：cvs lint 内置字体集合闸，
+      # 干净 checkout 只有子集，必须先还原锁定包——这是闸的前提，不是放宽。
+      - name: Build local fonts (lint audits the locked set)
+        run: node scripts/build-fonts.mjs
+
       - name: install.ps1 parses (R2-08 — v2.4 shipped with every $ stripped)
         shell: pwsh
         run: |

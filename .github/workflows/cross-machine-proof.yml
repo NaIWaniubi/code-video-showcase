@@ -32,6 +32,11 @@ jobs:
         shell: pwsh
         run: choco install ffmpeg -y --no-progress
 
+      # ubuntu runner 镜像同样不带 ffmpeg（v4.19 CI 实测 spawn ffmpeg ENOENT）。
+      - name: Install ffmpeg (ubuntu image does not ship it either)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
