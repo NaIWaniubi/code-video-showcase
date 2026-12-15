@@ -53,6 +53,12 @@ jobs:
       - name: Font lock present and consistent
         run: node -e "const fs=require('fs');const l=JSON.parse(fs.readFileSync('shared/fonts.lock.json','utf8'));if(!l.count||!l.setSha256)process.exit(1);console.log('fonts:',l.count,'set',l.setSha256.slice(0,12))"
 
+      # v4.19 CI 实测：干净 checkout 只有 vendored 子集，lint/saveProject 字体集合闸
+      # 报 E_FONT_SET_MISMATCH missing 1187，连锁 116 套红。这是闸的前提（锁包须已还原），
+      # 与 windows-static / golden / render-smoke / cross-machine 同一步，非放宽。
+      - name: Build local fonts (lint audits the locked set)
+        run: node scripts/build-fonts.mjs
+
       - name: Pure-Node test suites (machine-readable)
         env:
           # UNIT 组现含 test-render-perf --quick（真渲染，G1-3）；GitHub ubuntu
