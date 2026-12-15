@@ -342,12 +342,19 @@ try {
     assert.equal(post.res.status, 202, JSON.stringify(post.body));
     const id = post.body.id;
     let running = null;
-    for (let i = 0; i < 100; i++) {
+    for (let i = 0; i < 200; i++) {
       ({ body: running } = await jsonFetch(`${base}/jobs/${id}`));
-      if (running.status === 'running' && fs.existsSync(path.join(tempRoot, 'out', 'api', id, 'child.pid'))) break;
+      // v4.19 CI 实测（ubuntu 慢 runner）：只等 child.pid 不够——心跳孙进程由 stub
+      // 编译器再 spawn 一个 node，冷启动可能晚于取消，heartbeat.txt 从未创建，
+      // 随后 statSync ENOENT 会被误判成「取消逻辑坏」。等心跳真实落地（>0 字节）再取消。
+      if (running.status === 'running'
+        && fs.existsSync(path.join(tempRoot, 'out', 'api', id, 'child.pid'))
+        && fs.existsSync(heartbeat) && fs.statSync(heartbeat).size > 0) break;
       await sleep(30);
     }
     assert.equal(running.status, 'running');
+    assert.ok(fs.existsSync(heartbeat) && fs.statSync(heartbeat).size > 0,
+      'heartbeat stub never started before cancel (test sync precondition)');
     const del = await jsonFetch(`${base}/jobs/${id}`, { method: 'DELETE' });
     assert.equal(del.res.status, 200);
     assert.equal(del.body.status, 'cancelled');
