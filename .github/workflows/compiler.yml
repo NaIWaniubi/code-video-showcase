@@ -204,6 +204,10 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
+      # plan.mjs 按 lock 校验字体字节（1194 个）；干净 checkout 只有子集，必须先还原。
+      - name: Build local fonts (plan validates the locked set)
+        run: node scripts/build-fonts.mjs
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: stable

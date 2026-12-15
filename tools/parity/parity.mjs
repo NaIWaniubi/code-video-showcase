@@ -101,7 +101,13 @@ for (const spec of specs) {
     detail = `rust exit=${rust.status} ${(rust.stderr || rust.stdout || '').trim().split(/\r?\n/).pop() || ''}`;
   }
 
-  if (!nodeOk) { report.nodeFailed += 1; report.ok = false; }
+  if (!nodeOk) {
+    report.nodeFailed += 1;
+    report.ok = false;
+    const why = `${node.stderr || node.stdout || ''}`.trim().split(/\r?\n/).filter(Boolean).slice(-3).join(' | ');
+    report.results.push({ suite: rel, status: 'node-failed', nodeHash, rustHash, detail: `node plan exit=${node.status} ${why}` });
+    continue;
+  }
   if (status === 'matched') report.matched += 1;
   else if (status === 'unimplemented') report.unimplemented += 1;
   else { report.mismatched += 1; report.ok = false; }
