@@ -62,12 +62,15 @@ jobs:
       - name: Pure-Node test suites (machine-readable)
         env:
           # UNIT 组现含 test-render-perf --quick（真渲染，G1-3）；GitHub ubuntu
-          # 运行器自带 google-chrome。其余套件不依赖它。
+          # 运行器自带 google-chrome。
+          # v4.19 CI 实测：本 job 是「纯 Node 契约」档（名即声明），不该重复 nightly
+          # 的浏览器/像素层——v4.17+ 套件从 66 涨到 128，全量跑要 105 分钟且 40 红
+          # 全是像素相位/加载敏感（G13 族，nightly 才是其归属门禁）。显式 --layer unit。
           CHROME_EXE: google-chrome
         run: |
           set -o pipefail  # G1-1：GitHub bash 默认 `-e` 无 pipefail，`cmd | tee` 会吃 cmd 的退出码（假绿）
           mkdir -p out
-          node scripts/test-all.mjs --json | tee out/test-all.json
+          node scripts/test-all.mjs --layer unit --json | tee out/test-all.json
 
       - name: Upload test report
         if: always()

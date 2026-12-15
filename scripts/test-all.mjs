@@ -423,7 +423,9 @@ if (isMain) {
       : `${report.passed} passed`;
     console.log(`\n${report.ok ? 'PASS' : 'FAIL'} · ${report.suites} suites · ${passedText} · ${report.failed} failed · ${report.skipped} skipped · ${report.failedUnparsed} failed-unparsed · ${report.knownRed} known-red · ${(report.durationMs / 1000).toFixed(1)}s`);
   }
-  process.exit(report.ok ? 0 : 1);
+  // v4.19 CI 实测：process.exit() 会截断管道 stdout（artifact 恰好 65536B 即证据）——
+  // --json 报告被吃掉后半截，40+ 失败套件清单读不出来。改 exitCode 让事件循环自然冲刷。
+  process.exitCode = report.ok ? 0 : 1;
 }
 
 export { parseSummary, tallySuite };

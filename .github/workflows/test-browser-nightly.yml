@@ -11,7 +11,7 @@ on:
 jobs:
   browser:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@v5
 
@@ -51,13 +51,16 @@ jobs:
       - name: Build local fonts
         run: node scripts/build-fonts.mjs
 
-      - name: Browser suites (frames / api / recipes / inspect / style pages)
+      - name: All layers (unit + integration + browser; frames / api / recipes / inspect / style pages)
         env:
           CHROME_EXE: google-chrome
         run: |
           set -o pipefail  # G1-1：同 compiler.yml，防 `| tee` 吃退出码
           mkdir -p out
-          node scripts/test-all.mjs --browser --json | tee out/test-browser.json
+          # v4.19：compiler 的 static job 已收窄为 --layer unit（每 push 的纯 Node 契约档，
+          # 与 job 名一致）；integration 层（ffmpeg/attest/pack/catalog/doc-numbers/…）改由本
+          # nightly 全量覆盖，避免丢门禁。128 套全量在 ubuntu 约 70–100 分钟。
+          node scripts/test-all.mjs --layer all --json | tee out/test-browser.json
 
       - name: Full 41s strict build + attestation
         env:
