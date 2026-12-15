@@ -6,6 +6,7 @@
 //! S0 只定义模块边界与错误码载体，不实现语义——任何 `todo!()` 都必须在
 //! parity 报告里显式计为 `unimplemented`，不得静默通过。
 
+pub mod numfmt;
 pub mod plan;
 pub mod spec;
 
