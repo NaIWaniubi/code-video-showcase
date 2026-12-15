@@ -22,6 +22,12 @@ v4.15 及更早的完整历史已归档到 [docs/history/CHANGELOG-through-v4.15
 - **跨机证明语义订正**：framemd5 跨 OS 逐字节相等只在**工具链一致**时有语义——同链硬断言、异链标 `differ=note`（与 attestation 的 toolchain 层同语义，08e8971 实测先例），并把两侧 Chrome/ffmpeg 版本随产物上传作为证据。
 - **test-image 确定性断言按 G13 族登记**：同参两跑的 CJK 标题 2 个孤立像素 AA 相位漂移（像素 bbox 实测 y=521/664），known-red 接线 + 到期条目、`allowedDriftDigests` 留空＝报警不涂绿；包体上限按 catalog 重导实测 37,362,194B 订正为 38MB（远离硬限）。
 
+**v4.19.0 发布点 CI 续归因（2026-12-16，两处基础设施真 bug）**：
+
+- **`test-all --json` 管道截断**：runner 上 artifact 恰好 65536 字节——`process.exit()` 会丢弃管道 stdout 的未冲刷部分，128 套的 40+ 失败清单读不全（本轮靠修好它才定位到「只剩 1 套红」）。改 `process.exitCode`，让事件循环自然冲刷。
+- **static job 归位纯 Node 契约档**：job 名声明 Pure-Node，此前因设 `CHROME_EXE` 把 128 套全跑（含浏览器层）→ 105 分钟、40 红全是像素相位/加载敏感套件（G13 族，nightly 才是其归属门禁）。显式 `--layer unit`；integration 层不丢——nightly 从 `--browser` 升级为 `--layer all`（timeout 90→240 分钟）。
+- **studio-build-center 取消用例补同步**：慢 runner 上心跳孙进程（stub 编译器再 spawn 的 node）尚未启动就取消，`heartbeat.txt` 从未创建，`statSync` ENOENT 被误判成「取消逻辑坏」。改为等心跳真实落地（>0 字节）再取消，断言语义不变（本机 12/12）。
+
 - **真实浏览器闭环回归（第五轮）**：新增 `scripts/test-browser-real.mjs`——真实 Chrome + 本地 HTTP 夹具，走生产链路（不注入假适配器）验证智能定位与回退链、七种断言模式、诊断证据（console/失败请求/pageerror 与 query 脱敏）、Bot 多步运行与总截止时间、MCP 浏览器工具 `session_open → act → history → close`。此前这批能力只对着 fake adapter 验证过。
 - **断言错误码在真实链路可达**：会话层原先把任何非 `BrowserError` 压成 `E_BROWSER_ACTION`，README 与错误表承诺的 `E_BROWSER_ASSERTION` 到不了 Agent；现在域内错误码原样透出，且断言失败只回显模式与原因、不回显页面实际值。MCP 侧补 `E_BROWSER_ASSERTION` / `E_BROWSER_TIMEOUT` 的 nextAction。
 - **慢盘浏览器启动治理（实测驱动）**：Chrome 的 user-data-dir 改为可搬到本地快盘（`CVS_BROWSER_PROFILE_CACHE`），Profile 身份仍留在项目；Profile 目录解析加 5 秒 TTL 缓存（命中仍做一次 lstat）。实测同机：项目盘冷启动 `launch 14.5s / 首次导航 19.0s` → `1.4s / 0.05s`；单次会话打开的目录解析在慢盘上要 5870ms。

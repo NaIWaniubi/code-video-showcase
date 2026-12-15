@@ -15,7 +15,7 @@
 | 附件 | 已挂 | `RELEASE-EVIDENCE.md` + `release-evidence.json`（git commit 61ed8b0） |
 | 旧发布点 | 已清 | v4.13.0 指针删除（树与正文保留在 fork 全史） |
 
-## 二、CI 首夜归因（全部按「补前提 / 修实现，不放宽阈值」处理）
+## 二、CI 归因（全部按「补前提 / 修实现，不放宽阈值」处理）
 
 | # | 现象 | 根因 | 处置 |
 |---|---|---|---|
@@ -28,6 +28,9 @@
 | 7 | golden `--selfcheck` 1 帧不一致 | `renderStills` 缺 renderVideo 的 R2-11 预热 → 冷/热页光栅漂移 | 补 warmUp；单帧不一致时先单独重渲复核，仍不一致才红（W_RASTER_PHASE 告警可见） |
 | 8 | `test-image` 确定性间歇红 | 同族 CJK AA 相位差（实测仅 2 个孤立像素；压缩流大面积重对齐） | 登记 known-red（到期 2027-01-31、无豁免摘要、报警不涂绿）；包体上限按实测 37.36MB 订正 38MB |
 | 9 | `test-type-tokens` 偶发 page-ready 超时 | 慢 runner 上 cyber-glitch 冷启动 CDP 超时 | 冷启动重试一次，两次都超时才红 |
+| 10 | `test-all --json` 报告读不全 | **真 bug**：`process.exit()` 丢弃管道 stdout 未冲刷部分（artifact 恰好 65536B） | 改 `process.exitCode`；修好后才定位到 static 只剩 1 套红 |
+| 11 | static job 105 分钟 / 40 红 | job 名声明 Pure-Node，却因 `CHROME_EXE` 跑了全部 128 套（含浏览器层，G13 族敏感） | 显式 `--layer unit`；nightly 升级 `--layer all` 承接 integration 层（90→240 分钟） |
+| 12 | studio-build-center 取消用例红 | 慢 runner 上心跳孙进程未及启动即取消，heartbeat.txt 未创建 → statSync ENOENT | 等心跳落地再取消（同步修正，断言不变，本机 12/12） |
 
 **未放宽任何阈值**；唯一「放松」是包体上限 37.15→38MB，依据是实测字节数并留 6.6% 余量（远离 GitHub 100MB 硬限）。
 
