@@ -1,0 +1,19 @@
+[workspace]
+resolver = "2"
+members = [
+  "crates/cvs-core",
+  "crates/cvs-cli",
+  "crates/cvs-cdp",
+  "crates/cvs-mcp",
+]
+
+[workspace.package]
+version = "4.19.0"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/NaIWaniubi/cvs-verifiable-video"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+thiserror = "1"

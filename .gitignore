@@ -66,3 +66,6 @@ assets/luts/imported/
 *.passlog*
 # cvs ship 目录模式产物（--out dir，默认落工作区根）
 /ship-*/
+
+# Rust build products (target/ never ships; Cargo.lock IS committed)
+target/

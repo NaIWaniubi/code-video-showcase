@@ -188,3 +188,28 @@ jobs:
       - name: Plan gates
         run: node bin/cvs.mjs plan fixtures/mini-41s/spec.json --root . --check
 
+  # Rust 第二实现差分台（docs/RUST-REWRITE.md S0）：advisory 起步——
+  # Node 真值失败必红；Rust 侧 unimplemented 计账不判红；一旦 mismatched 必红。
+  rust-parity:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+
+      - name: Build cvs-rs
+        run: cargo build -p cvs-cli
+
+      - name: Parity harness
+        run: node tools/parity/parity.mjs

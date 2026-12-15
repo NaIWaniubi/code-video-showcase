@@ -77,16 +77,26 @@ if (!CHROME) {
 }
 
 const TITLE = '标题测试';
-async function measure(ctx, p) {
+async function measure(ctx, p, { retry = true } = {}) {
   const url = `${p.page}?theme=${p.theme}&title=${encodeURIComponent(TITLE)}`;
   // openPage() 内部已经等 __ready / __bootError；返回对象只有 ev / shot / close。
-  const page = await ctx.openPage({ page: url, width: 1920, height: 1080, duration: 3, timeout: 90000 });
   try {
-    const probe = await page.ev(() => window.__typeProbe || null);
-    if (!probe) throw new Error('window.__typeProbe missing');
-    return probe;
-  } finally {
-    await page.close().catch(() => {});
+    const page = await ctx.openPage({ page: url, width: 1920, height: 1080, duration: 3, timeout: 90000 });
+    try {
+      const probe = await page.ev(() => window.__typeProbe || null);
+      if (!probe) throw new Error('window.__typeProbe missing');
+      return probe;
+    } finally {
+      await page.close().catch(() => {});
+    }
+  } catch (e) {
+    // v4.19 CI 实测：慢 runner 上 cyber-glitch 偶发 page-ready 超时（CDP Runtime.evaluate）。
+    // 冷启动失败重试一次（与 test-image 同一惯例）；两次都超时才是真红。
+    if (retry && /timeout/i.test(String(e.message || e))) {
+      console.log(`  (retry ${p.id} after page-ready timeout)`);
+      return measure(ctx, p, { retry: false });
+    }
+    throw e;
   }
 }
 

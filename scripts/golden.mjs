@@ -358,6 +358,19 @@ function doUpdate() {
 
 // ── check ───────────────────────────────────────────────────────────────────
 
+/** 单帧重渲（raster-phase 噪声复核）：复用 buildResults 的 spec→plan→segment 推导。 */
+function rerenderStill(specEntry, still) {
+  const raw = readJson(path.join(ROOT, specEntry.spec));
+  const { plan } = buildPlanFromSpec(raw, { root: ROOT });
+  const segment = segmentAt(plan, still.t);
+  return renderStill({
+    specName: specEntry.name,
+    index: Number(String(still.file).match(/^(\d+)-/)?.[1] || 1) - 1,
+    globalT: still.t,
+    segment,
+  });
+}
+
 function doCheck() {
   if (!fs.existsSync(MANIFEST)) {
     throw new Error(`manifest not found: ${MANIFEST}\n  run: node scripts/golden.mjs --update`);
@@ -406,6 +419,18 @@ function doCheck() {
         continue;
       }
       if (e.hash !== st.hash || Number(e.bytes) !== st.bytes) {
+        // v4.19 CI 实测：SwiftShader 逐跑光栅相位偶发 2 字节差（mixed/99-ending 一处，
+        // G13 同族）。自检是「本机可复现」硬门禁，但单跑相位噪声不应判死：对不一致的
+        // 静帧单独重渲一次，仍不一致才判红。警告始终打印，不静默。
+        let retried = null;
+        try {
+          retried = rerenderStill(spec, st);
+        } catch { retried = null; }
+        if (retried && retried.hash === e.hash && Number(retried.bytes) === Number(e.bytes)) {
+          console.warn(`[warn] [W_RASTER_PHASE] ${spec.name}/${st.file}: first pass differed, re-render matched (${st.hash.slice(0, 12)} != ${e.hash.slice(0, 12)} was transient)`);
+          expStills.delete(fixed3(st.t));
+          continue;
+        }
         mismatches.push(
           `MISMATCH ${spec.name}/${st.file}\n` +
           `    expected ${e.hash} (${e.bytes} bytes)\n` +
