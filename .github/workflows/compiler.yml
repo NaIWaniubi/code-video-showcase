@@ -124,6 +124,15 @@ jobs:
       - name: Build local fonts
         run: node scripts/build-fonts.mjs
 
+      - name: Ensure ffmpeg (golden W_RASTER_PHASE pixel fallback)
+        run: |
+          if command -v ffmpeg >/dev/null 2>&1; then
+            ffmpeg -version | sed -n '1p'
+          else
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+
       # First compare against the committed baseline when Chrome/fonts match.
       # A mismatch is an explicit skip, never a silent pass. Then prove same-machine
       # stability with a second render pass.

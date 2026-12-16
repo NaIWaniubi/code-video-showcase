@@ -410,8 +410,15 @@ async function testSpecAndUi() {
     // 目标有可见性，rAF 对后台标签冻结）——播放前必须前台化，否则 tick 死停。
     try { await browser.client.send('Page.bringToFront', {}, page.sessionId); } catch { /* ignore */ }
     await ev(() => document.getElementById('play').click());
-    await sleep(900);
-    const playing = await ev(() => ({ hud: document.getElementById('hudFrame').textContent, perf: document.getElementById('perf').textContent }));
+    // 播放靠 rAF tick：慢 runner/后台标签冻结时 900ms 固定等待可能一帧都没走。
+    // 轮询到 HUD 帧号变化（最多 3s）再暂停；断言仍是「播放推进帧号」。
+    let playing = null;
+    for (let i = 0; i < 20; i++) {
+      await sleep(150);
+      playing = await ev(() => ({ hud: document.getElementById('hudFrame').textContent, perf: document.getElementById('perf').textContent }));
+      // 帧号已推进且 fps 读数已产生（实测算出数字）后再暂停，两个断言都基于真实播放态。
+      if (playing.hud !== hudBefore && /实测 \d+ fps/.test(playing.perf)) break;
+    }
     await ev(() => document.getElementById('play').click());
     check('播放推进帧号', playing.hud !== hudBefore, `${hudBefore} → ${playing.hud}`);
     check('实时帧率读数存在', /实测 \d+ fps/.test(playing.perf), playing.perf);

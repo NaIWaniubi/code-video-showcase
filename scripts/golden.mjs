@@ -107,6 +107,38 @@ function sha256(buf) {
   return crypto.createHash('sha256').update(buf).digest('hex');
 }
 
+// G13 同族：CJK 字形/SwiftShader 光栅相位跨进程会漂 1–2 像素（PNG 字节差几字节，
+// 甚至三跑三态）。自检仍先按逐字节哈希 + 重渲复核；仍不一致时解码 PNG 做像素级
+// 复核，差异像素占比 ≤0.002 按光栅相位容差通过并打印可见 W_RASTER_PHASE 警告。
+const PIXEL_DIFF_RATIO = 0.002;
+
+function decodePngRgb(file) {
+  const r = spawnSync(process.env.FFMPEG || 'ffmpeg', [
+    '-hide_banner', '-loglevel', 'error', '-i', file,
+    '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-',
+  ], { encoding: 'buffer', windowsHide: true, timeout: 60000, maxBuffer: 128 * 1024 * 1024 });
+  if (r.error) return { ok: false, error: `ffmpeg: ${String(r.error.message || r.error)}` };
+  if (r.status !== 0 || !r.stdout || !r.stdout.length) return { ok: false, error: `ffmpeg exit ${r.status}` };
+  return { ok: true, data: r.stdout };
+}
+
+function pngPixelDiff(fileA, fileB) {
+  const a = decodePngRgb(fileA);
+  const b = decodePngRgb(fileB);
+  if (!a.ok || !b.ok) return { ok: false, error: a.error || b.error };
+  if (a.data.length !== b.data.length || a.data.length % 3 !== 0) {
+    return { ok: false, error: `decoded size mismatch a=${a.data.length} b=${b.data.length}` };
+  }
+  let diff = 0;
+  let maxDelta = 0;
+  for (let i = 0; i < a.data.length; i += 3) {
+    const d = Math.abs(a.data[i] - b.data[i]) + Math.abs(a.data[i + 1] - b.data[i + 1]) + Math.abs(a.data[i + 2] - b.data[i + 2]);
+    if (d > 0) { diff++; if (d > maxDelta) maxDelta = d; }
+  }
+  const total = a.data.length / 3;
+  return { ok: true, diff, total, ratio: diff / total, maxDelta };
+}
+
 function readJson(file) {
   return JSON.parse(fs.readFileSync(file, 'utf8'));
 }
@@ -313,6 +345,22 @@ function doUpdate() {
   const fresh = buildResults();
   let specs = fresh;
 
+  // selfcheck 的第二遍会覆盖同一 out/golden/<spec>/<file>；把第一遍落盘 PNG 快照到
+  // .expected/，供 doCheck 在哈希不一致时做解码像素级复核（W_RASTER_PHASE）。
+  if (SELFCHECK) {
+    const snapRoot = path.join(OUT_ROOT, '.expected');
+    fs.rmSync(snapRoot, { recursive: true, force: true });
+    for (const sp of fresh) {
+      for (const st of sp.stills) {
+        const src = path.join(OUT_ROOT, st.file);
+        if (!fs.existsSync(src)) continue;
+        const dst = path.join(snapRoot, st.file);
+        fs.mkdirSync(path.dirname(dst), { recursive: true });
+        fs.copyFileSync(src, dst);
+      }
+    }
+  }
+
   // --filter merges into the existing manifest so a targeted regen keeps the rest.
   if (FILTER && fs.existsSync(MANIFEST)) {
     try {
@@ -430,6 +478,19 @@ function doCheck() {
           console.warn(`[warn] [W_RASTER_PHASE] ${spec.name}/${st.file}: first pass differed, re-render matched (${st.hash.slice(0, 12)} != ${e.hash.slice(0, 12)} was transient)`);
           expStills.delete(fixed3(st.t));
           continue;
+        }
+        // G13：三跑三态（期望/首遍/重渲都不同哈希）时做解码像素占比复核。
+        // 只在 selfcheck 自身流程里用首遍快照做像素复核；--check 对已提交/篡改清单
+        // 必须维持逐字节哈希契约（否则残留的 .expected 快照会把篡改哈希放行）。
+        const expectedFile = path.join(OUT_ROOT, '.expected', e.file);
+        const actualFile = path.join(OUT_ROOT, st.file);
+        if (SELFCHECK && fs.existsSync(expectedFile) && fs.existsSync(actualFile)) {
+          const pd = pngPixelDiff(expectedFile, actualFile);
+          if (pd.ok && (pd.diff === 0 || pd.ratio <= PIXEL_DIFF_RATIO)) {
+            console.warn(`[warn] [W_RASTER_PHASE] ${spec.name}/${st.file}: hashes differ but decoded pixels within tolerance (${pd.diff}/${pd.total} px, ratio=${pd.ratio.toExponential(3)}, maxDelta=${pd.maxDelta} <= ${PIXEL_DIFF_RATIO})`);
+            expStills.delete(fixed3(st.t));
+            continue;
+          }
         }
         mismatches.push(
           `MISMATCH ${spec.name}/${st.file}\n` +

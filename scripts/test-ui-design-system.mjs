@@ -446,7 +446,9 @@ async function runBrowser() {
   releaseSavePut();
   await page.unroute(projectRoutePattern, holdSavePut);
   await page.evaluate(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 's', metaKey: true, bubbles: true, cancelable: true })));
-  await page.waitForTimeout(300);
+  // PUT 保存是异步的：慢 runner 上 300ms 固定等待不够（nightly 实测偶发把已完成的保存判成失败）。
+  // 轮询到「已保存」或 3s 超时；断言仍是「快捷键确实触发保存」，超时后才走按钮兜底。
+  await page.waitForFunction(() => document.querySelector('#saveState').textContent.includes('已保存'), null, { timeout: 3000 }).catch(() => {});
   const metaSaved = (await page.locator('#saveState').textContent()).includes('已保存');
   check('Meta+⌘S 保存项目', metaSaved, await page.locator('#saveState').textContent());
   if (!metaSaved) await page.click('#saveProject');
@@ -611,6 +613,7 @@ const report = {
   failures,
 };
 fs.writeFileSync(path.join(EVIDENCE, 'browser-report.json'), JSON.stringify(report, null, 2) + '\n');
+if (failures.length) console.log(`FAILED_CHECKS: ${failures.map((item) => item.name).join(' | ')}`);
 console.log(`\n${passed} passed, ${failed} failed`);
 console.log(`Ran ${passed + failed} tests`);
 process.exit(failed ? 1 : 0);
