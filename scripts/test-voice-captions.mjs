@@ -621,7 +621,7 @@ async function waitForDead(pid, timeoutMs = 5000) {
   return !pidAlive(pid);
 }
 
-function runNodeAsync(args, { env = {}, timeout = 15000 } = {}) {
+function runNodeAsync(args, { env = {}, timeout = 30000 } = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, args, {
       cwd: ROOT, env: { ...process.env, ...env }, encoding: 'utf8',
@@ -711,7 +711,7 @@ await test('V4-40 async process timeout kills and awaits the whole process tree'
     await assert.rejects(
       runProcess(process.execPath, [stub], {
         env: { ...process.env, CVS_STUB_READY: ready, CVS_STUB_CHILD: '1' },
-        timeoutMs: 700,
+        timeoutMs: 2000,
       }),
       (error) => error.name === 'TimeoutError' && error.code === 'ETIMEDOUT',
     );
@@ -761,7 +761,7 @@ await test('V4-42 caption CLI timeout cancels ASR, kills its tree, and leaves no
   const cacheDir = path.join(ROOT, 'out', 'captions');
   const before = new Set(fs.existsSync(cacheDir) ? fs.readdirSync(cacheDir) : []);
   const result = await runNodeAsync([
-    path.join(ROOT, 'scripts/caption.mjs'), media, '--out', requestedSrt, '--timeout', '800',
+    path.join(ROOT, 'scripts/caption.mjs'), media, '--out', requestedSrt, '--timeout', '4000',
   ], { env: { PYTHON: python, CVS_STUB_READY: ready, CVS_STUB_CHILD: '1' } });
   assert.equal(result.status, 124, result.stderr + result.stdout);
   assert.match(result.stderr, /timed out|timeout|超时/i);
@@ -801,7 +801,7 @@ await test('V4-44 voice synth CLI timeout removes staged WAV, timing, manifest, 
   const out = path.join(root, 'vo.wav'); const timing = path.join(root, 'timing.json'); const manifest = path.join(root, 'manifest.json');
   const result = await runNodeAsync([
     path.join(ROOT, 'scripts/voice.mjs'), 'synth', '--lines', lines, '--backend', 'synth', '--out', out,
-    '--timing', timing, '--manifest', manifest, '--timeout', '800',
+    '--timing', timing, '--manifest', manifest, '--timeout', '4000',
   ], { env: { PYTHON: python, CVS_STUB_READY: ready, CVS_STUB_CHILD: '1' } });
   assert.equal(result.status, 124, result.stderr + result.stdout);
   assert.match(result.stderr, /timed out|timeout|超时/i);
@@ -825,11 +825,11 @@ await test('V4-45 piper, kokoro, and sherpa CLI timeouts all cancel and clean st
     const env = {
       [`CVS_${backend.toUpperCase()}_EXE`]: exe,
       [`CVS_${backend.toUpperCase()}_MODEL`]: 'stub-model',
-      CVS_STUB_READY: ready, CVS_STUB_DELAY: '2000', CVS_STUB_EXIT_AFTER: '1',
+      CVS_STUB_READY: ready, CVS_STUB_DELAY: '8000', CVS_STUB_EXIT_AFTER: '1',
     };
     const result = await runNodeAsync([
       path.join(ROOT, 'scripts/voice.mjs'), 'synth', '--lines', lines, '--backend', backend, '--out', out,
-      '--timing', timing, '--manifest', manifest, '--timeout', '800',
+      '--timing', timing, '--manifest', manifest, '--timeout', '4000',
     ], { env });
     assert.equal(result.status, 124, `${backend}: ${result.stderr}${result.stdout}`);
     assert.equal(await waitForFile(ready), true, `${backend} stub never started`);
@@ -855,8 +855,8 @@ await test('V4-46 ffmpeg mix CLI timeout cancels the mixer and leaves no partial
   const out = path.join(root, 'mix.wav'); const timing = path.join(root, 'timing.json'); const manifest = path.join(root, 'manifest.json');
   const result = await runNodeAsync([
     path.join(ROOT, 'scripts/voice.mjs'), 'synth', '--lines', lines, '--backend', 'synth', '--root', root, '--out', out,
-    '--timing', timing, '--manifest', manifest, '--timeout', '800',
-  ], { env: { FFMPEG: ffmpeg, CVS_STUB_READY: ready, CVS_STUB_DELAY: '2000', CVS_STUB_EXIT_AFTER: '1' } });
+    '--timing', timing, '--manifest', manifest, '--timeout', '4000',
+  ], { env: { FFMPEG: ffmpeg, CVS_STUB_READY: ready, CVS_STUB_DELAY: '8000', CVS_STUB_EXIT_AFTER: '1' } });
   assert.equal(result.status, 124, result.stderr + result.stdout);
   assert.equal(await waitForFile(ready), true, 'ffmpeg stub never started');
   for (const file of [out, timing, manifest]) assert.equal(fs.existsSync(file), false, `mix left partial ${path.basename(file)}`);
@@ -893,6 +893,9 @@ await test('V4-48 abort after spawn kills and awaits the whole process tree', as
     env: { ...process.env, CVS_STUB_READY: ready, CVS_STUB_CHILD: '1' }, signal: controller.signal,
   });
   assert.equal(await waitForFile(ready), true, 'stub never became ready');
+  // Slow runners can take a moment to spawn the grandchild stub; wait for its
+  // marker before aborting so the process-tree assertion has a real tree to kill.
+  assert.equal(await waitForFile(ready + '.child'), true, 'stub grandchild never became ready');
   controller.abort('SIGTERM');
   await assert.rejects(pending, (error) => error.name === 'AbortError' && error.code === 'ABORT_ERR');
   const parentPid = Number(readJson(ready).pid);

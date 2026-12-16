@@ -1178,12 +1178,14 @@ async function warmUp(page, opts) {
     // 使通用开场段动画 arc 的抗锯齿出现逐次微差（帧 0-111 确定、112+ 漂移）。
     // 捕获前先 discard 渲一段序列（只 renderFrame 不抓帧，开销小）越过突变点，
     // 让捕获帧逐字节确定。recipe 页用简单形状不受影响，此预热对其无害。
+    // 整个预热序列在**一次 evaluate** 里跑完：逐帧 CDP 往返（v4.19 回归：
+    // runner 上每帧一次 Node↔Chrome 同步，stills 单次就多出数十秒）不再发生。
     const fps = opts.fps || 30;
     const warmFrames = Math.max(150, Math.round(fps * 5));
-    for (let i = 0; i < warmFrames; i++) {
-      await page.ev((t) => window.renderFrame(t), i / fps);
-    }
-    await page.ev(() => new Promise((r) => requestAnimationFrame(() => r(true))));
+    await page.ev(({ frames, fps }) => {
+      for (let i = 0; i < frames; i++) window.renderFrame(i / fps);
+      return new Promise((r) => requestAnimationFrame(() => r(true)));
+    }, { frames: warmFrames, fps });
   } catch { /* warm-up is best effort */ }
 }
 

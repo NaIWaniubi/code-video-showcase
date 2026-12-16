@@ -18,6 +18,9 @@ import { fontSetIdentity } from './lib/font-identity.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
+// Windows 本地通常只有 python；Linux/macOS 用 python3，和 workflow 的
+// `python3 -m pip` 安装解释器保持一致（也仍可被 PYTHON 覆盖）。
+const PYTHON = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
 let passed = 0, failed = 0;
 const test = (n, fn) => { try { fn(); passed++; console.log('✓ ' + n); } catch (e) { failed++; console.error('✗ ' + n + '\n  ' + (e.message || e)); process.exitCode = 1; } };
 
@@ -37,6 +40,34 @@ function formatSpawnFailure(label, result) {
     `stdout:\n${tail(result.stdout) || '(empty)'}`,
     `stderr:\n${tail(result.stderr) || '(empty)'}`,
   ].join('\n');
+}
+
+// fontTools probe 以 `python -I`（隔离模式：忽略 PYTHONPATH/cwd，且隐含 -s 忽略
+// user site）运行，防项目内同名模块劫持。若 pip 把 fonttools 装进用户级
+// site-packages（CI runner 无系统目录写权限时 pip 的默认行为，或本地
+// `pip install --user`），-I 会看不见它。这里只显式信任两个由环境声明的目录：
+// CVS_FONTTOOLS_PATH（workflow 用 `pip --target` 装出的目录）与当前解释器的
+// user site；两者都没有 fontTools 时仍以 ModuleNotFoundError 硬失败，不放宽断言。
+const FONTTOOLS_BOOTSTRAP = [
+  'import os, sys, site',
+  'try:',
+  '    _user_site = site.getusersitepackages()',
+  'except Exception:',
+  '    _user_site = None',
+  'if _user_site and os.path.isdir(_user_site) and _user_site not in sys.path:',
+  '    sys.path.insert(0, _user_site)',
+  "_target = os.environ.get('CVS_FONTTOOLS_PATH', '').strip()",
+  'if _target and os.path.isdir(_target) and _target not in sys.path:',
+  '    sys.path.insert(0, _target)',
+].join('\n');
+
+function runFontToolsProbe(label, script, fontPath) {
+  const r = spawnSync(PYTHON, ['-I', '-c', `${FONTTOOLS_BOOTSTRAP}\n${script}`, fontPath], {
+    encoding: 'utf8', timeout: 30000,
+  });
+  assert.equal(r.error, undefined, formatSpawnFailure(label, r));
+  assert.equal(r.status, 0, formatSpawnFailure(label, r));
+  return JSON.parse(String(r.stdout).trim().split(/\r?\n/).at(-1));
 }
 
 function parsePackJson(output) {
@@ -211,12 +242,7 @@ print(json.dumps({'weight': f['OS/2'].usWeightClass, 'names': names, 'cmap': sor
   walk(path.join(ROOT, 'app'));
   assert.ok(appCjk.size > 0, 'app CJK scan must not be empty');
   for (const [weight, file] of [[400, 'noto-sans-sc-ui-400-normal.woff2'], [600, 'noto-sans-sc-ui-600-normal.woff2']]) {
-    const r = spawnSync(process.env.PYTHON || 'python', ['-I', '-c', script, path.join(ROOT, 'shared', 'fonts', 'ui', file)], {
-      encoding: 'utf8', timeout: 30000,
-    });
-    assert.equal(r.error, undefined, String(r.error || ''));
-    assert.equal(r.status, 0, `font metadata probe failed: ${r.stdout}${r.stderr}`);
-    const meta = JSON.parse(r.stdout.trim().split(/\r?\n/).at(-1));
+    const meta = runFontToolsProbe(`${file} font metadata probe`, script, path.join(ROOT, 'shared', 'fonts', 'ui', file));
     assert.equal(meta.weight, weight, `${file} OS/2 weight`);
     assert.equal(meta.names['1'], 'Noto Sans SC', `${file} internal family`);
     assert.doesNotMatch(meta.names['4'] || '', /Thin/i, `${file} full name must not say Thin`);
@@ -228,11 +254,7 @@ print(json.dumps({'weight': f['OS/2'].usWeightClass, 'names': names, 'cmap': sor
 
 test('Ma Shan Zheng 字符清单与实际 cmap 一致', () => {
   const script = `from fontTools.ttLib import TTFont\nimport json,sys\nprint(json.dumps(sorted(TTFont(sys.argv[1]).getBestCmap().keys())))`;
-  const r = spawnSync(process.env.PYTHON || 'python', ['-I', '-c', script, path.join(ROOT, 'shared/fonts/ma-shan-zheng-chinese-simplified-400-normal.woff2')], {
-    encoding: 'utf8', timeout: 30000,
-  });
-  assert.equal(r.status, 0, r.stderr || r.stdout);
-  const cmap = new Set(JSON.parse(r.stdout.trim().split(/\r?\n/).at(-1)));
+  const cmap = new Set(runFontToolsProbe('Ma Shan Zheng cmap probe', script, path.join(ROOT, 'shared/fonts/ma-shan-zheng-chinese-simplified-400-normal.woff2')));
   assert.ok(cmap.size >= 4000, `Ma Shan Zheng subset unexpectedly small: ${cmap.size}`);
   const listed = [...fs.readFileSync(path.join(ROOT, 'shared/fonts/ma-shan-zheng-chars.txt'), 'utf8')]
     .filter((char) => char !== '\n' && char !== '\r');

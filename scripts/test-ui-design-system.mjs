@@ -11,7 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { createUiServer } from '../app/ui/serve.mjs';
-import { browserCandidates } from '../templates/cdp.mjs';
+import { browserCandidates, resolveOnPath } from '../templates/cdp.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
@@ -110,13 +110,27 @@ const close = (server) => new Promise((resolve) => server.close(() => resolve())
 // v4.19 nightly 实测：原候选表硬编码 Windows 绝对路径，Linux runner 上
 // CHROME_EXE=google-chrome（裸命令名）不 existsSync → 永远「找到可用 Chromium (none)」。
 // 复用仓库单一真值 browserCandidates()（含 linux/mac 候选与裸命令名判定）；
-// 显式 CHROME_EXE 仍优先，绝对路径才做存在性检查（裸名交给 PATH）。
+// 显式 CHROME_EXE 仍优先。
+// v4.20 nightly 实测：裸命令名（如 google-chrome）虽在 PATH 里，但 playwright
+// chromium.launch({executablePath}) 要求真实文件路径，直接传裸名会报
+// "Failed to launch chromium because executable doesn't exist at google-chrome"。
+// 所以每个候选先解析成绝对路径再交给 playwright：绝对路径查存在性，相对路径
+// 基于 cwd 补全，裸命令名走 resolveOnPath() 按 PATH/PATHEXT 解析。
+const resolveChromeCandidate = (candidate) => {
+  if (!candidate) return null;
+  if (path.isAbsolute(candidate)) return fs.existsSync(candidate) ? candidate : null;
+  if (candidate.includes('/') || candidate.includes('\\')) {
+    const abs = path.resolve(candidate);
+    return fs.existsSync(abs) ? abs : null;
+  }
+  const found = resolveOnPath(candidate);
+  return found && fs.existsSync(found) ? path.resolve(found) : null;
+};
 const chromeCandidates = [
   process.env.CHROME_EXE,
   ...browserCandidates(),
 ].filter(Boolean);
-const chromePath = chromeCandidates.find((candidate) =>
-  path.isAbsolute(candidate) ? fs.existsSync(candidate) : true);
+const chromePath = chromeCandidates.map(resolveChromeCandidate).find(Boolean);
 
 const browserErrors = [];
 const screenshots = [];
@@ -148,6 +162,23 @@ async function assertNoOverflow(page, label) {
 async function startMockProvider() {
   mockProvider = http.createServer((req, res) => {
     const url = new URL(req.url || '/', 'http://localhost');
+    // Studio 构建中心载入项目后会请求 /jobs?project=default 恢复任务。
+    // 测试的 apiTarget 以前是 127.0.0.1:1（故意不可达），整合进构建中心后
+    // 这里会稳定出现预期 502 污染 console-error 断言；改为指向同一 mock，
+    // 返回活着的空任务列表，仍保持「零意外 HTTP 错误」断言不放宽。
+    if (url.pathname === '/jobs' || url.pathname === '/health') {
+      // POST /jobs 返回 body.ok=false（仍 HTTP 200，不制造 404/502 噪声）：
+      // 设计系统验收不启动真实构建，Studio 走可读错误提示路径而不打开构建中心抽屉，
+      // 后续面板切换不被 dialog 遮挡。
+      const body = url.pathname === '/health'
+        ? { ok: true }
+        : req.method === 'POST'
+          ? { ok: false, code: 'E_TEST_BUILD_DISABLED', error: '设计系统验收环境不启动真实构建' }
+          : { ok: true, jobs: [] };
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify(body));
+      return;
+    }
     if (!url.pathname.endsWith('/images/')) { res.writeHead(404).end(); return; }
     const query = url.searchParams.get('q') || '';
     providerCalls.push(query);
@@ -178,9 +209,14 @@ async function runBrowser() {
   fs.writeFileSync(path.join(tempRoot, 'project.spec.json'), JSON.stringify(projectSpec, null, 2));
   fs.mkdirSync(path.join(tempRoot, 'assets'), { recursive: true });
   fs.copyFileSync(path.join(ROOT, 'assets/card-tiles.jpg'), path.join(tempRoot, 'assets/card-tiles.jpg'));
+  // 概览页的 12 张画风案例图走 /assets/catalog/*.png（包内 UI 资产）。
+  // 临时项目根此前只带 card-tiles.jpg，导致 12 个 404 污染 console-error 断言；
+  // 把包内 catalog 复制进临时根模拟完整项目根（未放宽「0 个 404」断言）。
+  fs.cpSync(path.join(ROOT, 'assets/catalog'), path.join(tempRoot, 'assets/catalog'), { recursive: true });
   fs.cpSync(path.join(ROOT, 'templates'), path.join(tempRoot, 'templates'), { recursive: true });
   await startMockProvider();
-  server = createUiServer(tempRoot, { apiTarget: 'http://127.0.0.1:1' });
+  const mockApiTarget = `http://127.0.0.1:${mockProvider.address().port}`;
+  server = createUiServer(tempRoot, { apiTarget: mockApiTarget });
   const port = await listen(server);
   const baseUrl = `http://127.0.0.1:${port}`;
   browser = await chromium.launch({ executablePath: chromePath, headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
@@ -368,6 +404,18 @@ async function runBrowser() {
   check('搜索超时自动中止并给出提示', (await page.locator('#assetStatus').textContent()).includes('超时'), await page.locator('#assetStatus').textContent());
 
   section('未保存保护、Zoom 与预设焦点');
+  // 自动保存（900ms）在慢机器上可能抢在 reload/confirm 断言前落盘并清掉 dirty，
+  // 让未保存保护断言变成时序竞态。这里把 PUT 保存请求闸住（不伪造响应、不放宽断言），
+  // 使 dirty 在整个未保存保护段落内确定性地保持为 true。
+  let releaseSavePut = null;
+  const savePutGate = new Promise((resolve) => { releaseSavePut = resolve; });
+  const holdSavePut = async (route) => {
+    if (route.request().method() === 'PUT') { await savePutGate; await route.continue().catch(() => {}); return; }
+    await route.continue();
+  };
+  // PUT 带 ?version= 查询串，glob '**/api/projects/default' 不匹配，需用正则。
+  const projectRoutePattern = /\/api\/projects\/default(\?|$)/;
+  await page.route(projectRoutePattern, holdSavePut);
   await page.click('.nav-item[data-panel="filters"]');
   await page.waitForTimeout(280);
   await page.evaluate(() => { window.__presetBefore = document.querySelector('#presetGrid .preset'); window.__presetBefore.focus(); });
@@ -388,9 +436,15 @@ async function runBrowser() {
   check('真实浏览器 reload 被 dirty 拦截且稿件保留', browserReloadDialog && await page.evaluate(() => window.__dirtyReloadMarker === 'kept'));
   let reloadConfirmed = false;
   page.once('dialog', async (dialog) => { reloadConfirmed = true; await dialog.dismiss(); });
+  await page.evaluate(() => { window.__reloadCancelMarker = 'kept'; });
   await page.click('#reloadProject');
   await page.waitForTimeout(120);
-  check('dirty 时点击重载先确认且取消不丢稿', reloadConfirmed && (await page.locator('#saveState').textContent()).includes('未保存'));
+  const reloadStateText = await page.locator('#saveState').textContent();
+  // 自动保存可能已进入「保存中…」（仍处于未保存态），取消重载后稿件标记必须保留。
+  const reloadCancelledIntact = await page.evaluate(() => window.__reloadCancelMarker === 'kept');
+  check('dirty 时点击重载先确认且取消不丢稿', reloadConfirmed && /未保存|保存中/.test(reloadStateText) && reloadCancelledIntact, `${reloadStateText} marker=${reloadCancelledIntact}`);
+  releaseSavePut();
+  await page.unroute(projectRoutePattern, holdSavePut);
   await page.evaluate(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 's', metaKey: true, bubbles: true, cancelable: true })));
   await page.waitForTimeout(300);
   const metaSaved = (await page.locator('#saveState').textContent()).includes('已保存');
@@ -475,10 +529,18 @@ async function runBrowser() {
 
   section('空工作区 404 与示例状态');
   emptyRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'cvs-u1-empty-'));
-  emptyServer = createUiServer(emptyRoot, { apiTarget: 'http://127.0.0.1:1' });
+  emptyServer = createUiServer(emptyRoot, { apiTarget: mockApiTarget });
   const emptyPort = await listen(emptyServer);
   const emptyPage = await context.newPage();
-  emptyPage.on('console', (message) => { if (message.type() === 'error') browserErrors.push(`empty console: ${message.text()}`); });
+  emptyPage.on('console', (message) => {
+    if (message.type() !== 'error') return;
+    // 空工作区读取 /api/projects/default 的预期 404 由 response 监听器放行；
+    // Chromium 同时会打一条通用 "Failed to load resource" console error，
+    // 仅在 location 指向该端点且文本为 404 时放行，其余错误仍计入。
+    const locationUrl = message.location()?.url || '';
+    if (message.text().includes('404') && locationUrl.endsWith('/api/projects/default')) return;
+    browserErrors.push(`empty console: ${message.text()}`);
+  });
   emptyPage.on('pageerror', (error) => browserErrors.push(`empty pageerror: ${error.message}`));
   emptyPage.on('response', (response) => { if (response.status() >= 400 && !(response.status() === 404 && response.url().endsWith('/api/projects/default'))) browserErrors.push(`empty http ${response.status()}: ${response.url()}`); });
   await emptyPage.goto(`http://127.0.0.1:${emptyPort}/app/studio/`, { waitUntil: 'networkidle' });
