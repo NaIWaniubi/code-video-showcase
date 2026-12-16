@@ -77,6 +77,11 @@ function renderOnce({ page, theme, width, height, outdir }) {
     '--duration', '3',
     '--format', 'png',
     '--timeout', '90000',
+    // R2-11 预热对 1080p 重画风页代价过大（three-d 150 帧预热 >170s/次，本套件 60 次渲染在
+    // runner 上必然撞 900s 预算）。预热是为正片序号状态突变（segment/big-card）与 golden
+    // 静帧稳定性加的；配方页无状态、确定性由本套件逐页两跑哈希直接验收（实测无预热两跑
+    // 逐字节一致），故这里显式关闭预热，不放宽任何渲染/确定性/重排断言。
+    '--no-warmup',
   ], {
     cwd: ROOT,
     env: { ...process.env, CHROME_EXE: CHROME },

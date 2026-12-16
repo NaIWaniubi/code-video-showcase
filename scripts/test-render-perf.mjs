@@ -5,7 +5,7 @@
  *   CHROME_EXE="..." node scripts/test-render-perf.mjs
  *   node scripts/test-render-perf.mjs --concurrency 4 --max-seconds 420 --warm-max 30
  *   node scripts/test-render-perf.mjs --skip-cold        # 只测缓存命中
- *   node scripts/test-render-perf.mjs --quick           # 门禁档：单 round 短 spec + 收紧时限
+ *   node scripts/test-render-perf.mjs --quick           # 门禁档：单 round 再缩 structure + 10fps 短 spec + 收紧时限
  *
  * 断言：
  *   1. 冷编译（无缓存）完成且帧数 = 期望帧数；
@@ -45,7 +45,20 @@ function deriveQuickSpec(basePath) {
   const spec = JSON.parse(fs.readFileSync(basePath, 'utf8'));
   if (!Array.isArray(spec.rounds) || spec.rounds.length <= 1) return null; // 已经够短
   const quick = { ...spec, rounds: spec.rounds.slice(0, 1) };
-  quick.format = { ...spec.format, duration: specDuration(quick) };
+  // CI runner 只有 2–4 核且走 SwiftShader：完整 41s 片第 1 round 仍是 21s/9 段/630 帧，
+  // 冷编译在 runner 上超过 900s 套件预算（nightly 实测 timeout）。门禁关心的是冷/热
+  // 编译流程与段缓存语义，不是片长；把 structure 缩为 1s 段 + fps 10（5 段/35 帧），
+  // 用同一 specDuration 公式重算总时长，断言不变。
+  quick.structure = {
+    ...(spec.structure || {}),
+    opening: 1,
+    round: 1,
+    card: 0.5,
+    ending: 1,
+    moreCard: 0.5,
+    flash: { ...(spec.structure?.flash || {}), count: 0, each: 0.5 },
+  };
+  quick.format = { ...spec.format, fps: 10, duration: specDuration(quick) };
   return quick;
 }
 

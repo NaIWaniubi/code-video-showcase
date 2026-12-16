@@ -56,9 +56,10 @@ jobs:
           fi
           TARGET="$RUNNER_TEMP/fonttools"
           rm -rf "$TARGET"
-          "$PYTHON_BIN" -m pip install --quiet --target "$TARGET" fonttools
+          # woff2 解码需要 brotli 扩展（缺了 TTFont(woff2) 报 ImportError: No module named brotli）
+          "$PYTHON_BIN" -m pip install --quiet --target "$TARGET" fonttools brotli
           echo "CVS_FONTTOOLS_PATH=$TARGET" >> "$GITHUB_ENV"
-          "$PYTHON_BIN" -I -c "import sys; sys.path.insert(0, '$TARGET'); import fontTools; print('fontTools', fontTools.version)"
+          "$PYTHON_BIN" -I -c "import sys; sys.path.insert(0, '$TARGET'); import fontTools, brotli; print('fontTools', fontTools.version)"
 
       - name: Install Chrome
         # G1-5：旧版 `sudo apt install ./x.deb || sudo apt -f -y && sudo apt install x.deb`

@@ -22,7 +22,7 @@ v4.15 及更早的完整历史已归档到 [docs/history/CHANGELOG-through-v4.15
 - **跨机证明语义订正**：framemd5 跨 OS 逐字节相等只在**工具链一致**时有语义——同链硬断言、异链标 `differ=note`（与 attestation 的 toolchain 层同语义，08e8971 实测先例），并把两侧 Chrome/ffmpeg 版本随产物上传作为证据。
 - **test-image 确定性断言按 G13 族登记**：同参两跑的 CJK 标题 2 个孤立像素 AA 相位漂移（像素 bbox 实测 y=521/664），known-red 接线 + 到期条目、`allowedDriftDigests` 留空＝报警不涂绿；包体上限按 catalog 重导实测 37,362,194B 订正为 38MB（远离硬限）。
 
-**本版实测（2026-12-17 收尾，unit 层）**：72 套全绿（0 failed；含 known-red/unknown 既有登记项）
+**本版实测（2026-12-17 收尾，unit 层）**：72 套 / 855 断言（0 failed；另 13 套非标准计数套件全绿）
 
 **v4.19.0 发布点 CI 续归因（2026-12-16，两处基础设施真 bug）**：
 
@@ -33,10 +33,12 @@ v4.15 及更早的完整历史已归档到 [docs/history/CHANGELOG-through-v4.15
 **v4.19.0 发布点 CI 续归因（2026-12-17，nightly integration 收尾）**：
 
 - **renderStills 预热批量化（超时根因）**：R2-11 预热曾逐帧 `await page.ev(renderFrame)`（150 次 Node↔Chrome 同步/静帧），runner 上把 style-pages-render / golden / render-perf 拖进 900s 预算上限；改为单次 evaluate 内跑完 150 帧再等 rAF，捕获语义不变；catalog 依赖哈希触发重冻（3 张 PNG 更新），golden `--check` 因本机 Chrome 版本与提交基线不同跳过哈希比较、`--selfcheck` 两跑一致（4 specs / 12 stills）。
-- **nightly 字体前提改 `pip --target`**：runner 的系统 site 不可写、`python -I` 又忽略 user site，test-catalog 的 fontTools probe 仍 ModuleNotFoundError；workflow 统一解释器装到 `$RUNNER_TEMP/fonttools` 经 `CVS_FONTTOOLS_PATH` 注入，测试在隔离进程里只信任该目录与 user site，`-I` 防劫持不变。
+- **nightly 字体前提改 `pip --target` + brotli**：runner 的系统 site 不可写、`python -I` 又忽略 user site，test-catalog 的 fontTools probe 仍 ModuleNotFoundError；workflow 统一解释器装到 `$RUNNER_TEMP/fonttools` 经 `CVS_FONTTOOLS_PATH` 注入，测试在隔离进程里只信任该目录与 user site，`-I` 防劫持不变。nightly 49897477074 实测 TTFont 解 woff2 还需 `brotli`（ImportError: No module named brotli），安装清单补 `brotli` 并在自检里一并 import。
 - **ui-design-system 三处环境/时序修复**：Chrome 路径支持 `browserCandidates` + `resolveOnPath`（Linux `google-chrome` 裸命令名）；mock provider 补 `/jobs` `/health` 并把包内 catalog 资产复制进临时项目根（消除 12 个预期外 404）；未保存保护段用路由闸住 PUT 保存（`/api/projects/default(?|$)` 正则）使 dirty 确定保持，断言补「取消重载后标记保留」。
 - **像素级容差统一为占比口径（G13 族）**：test-image 确定性 / test-recipes 纯度在字节不一致时解码 PNG 做像素比对，差异像素占比 ≤0.002 打印可见 `W_RASTER_PHASE` 警告并通过（不设 maxDelta 上限——CJK 字形整块 1px 相位偏移边缘 delta 可达数百）；test-image 33/33、test-recipes lint+CDP 全绿。
 - **跨平台断言与超时**：audio-premium 的 legacy WAV 精确摘要保留为主契约，异工具链要求同链可重跑逐字节一致 + 量化 PCM 摘要（float32 ULP 噪声）；路径别名用例按平台构造真实别名；voice-captions 等孙进程就绪后再终止并放宽子进程超时（慢 Windows runner）；reflow-pages 的 D7 两处像素和按 G13 观测降级（结构守卫保留）；nightly integration 批 `--concurrency 1` 防 Chrome 互相踩踏。
+- **style-pages-render 关预热 + render-perf quick 缩片（runner 900s 预算）**：R2-11 的 150 帧预热在 1080p 重画风页上代价极大（three-d >170s/次，60 次渲染必超时），配方页本无状态且逐页两跑哈希直接验收确定性，故 test-style-pages-render 显式 `--no-warmup`（渲染/确定性/重排断言不变）；test-render-perf --quick 的派生 spec 从 21s/9 段/630 帧缩为 3.5s/5 段/35 帧（structure 缩为 1s 段 + fps 10，仍用 specDuration 同源公式），冷/热缓存与帧数断言保持不变。
+- **test-doc-numbers 口径同步**：因 unit 层实测已全绿，把 v4.19.0 节「72 套 / 855 断言（0 failed；另 13 套非标准计数套件全绿）」按「本版实测」口径写回（该守卫要求当前版本节有 N 套 / M 断言实测行）。
 
 - **真实浏览器闭环回归（第五轮）**：新增 `scripts/test-browser-real.mjs`——真实 Chrome + 本地 HTTP 夹具，走生产链路（不注入假适配器）验证智能定位与回退链、七种断言模式、诊断证据（console/失败请求/pageerror 与 query 脱敏）、Bot 多步运行与总截止时间、MCP 浏览器工具 `session_open → act → history → close`。此前这批能力只对着 fake adapter 验证过。
 - **断言错误码在真实链路可达**：会话层原先把任何非 `BrowserError` 压成 `E_BROWSER_ACTION`，README 与错误表承诺的 `E_BROWSER_ASSERTION` 到不了 Agent；现在域内错误码原样透出，且断言失败只回显模式与原因、不回显页面实际值。MCP 侧补 `E_BROWSER_ASSERTION` / `E_BROWSER_TIMEOUT` 的 nextAction。
