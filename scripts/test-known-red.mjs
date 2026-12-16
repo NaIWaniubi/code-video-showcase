@@ -9,7 +9,13 @@ import { loadKnownRed, matchKnownRed, isKnownRedExpired } from './lib/known-red.
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const registry = loadKnownRed({ today: '2026-12-05' });
 assert.equal(registry.entries.length, 4);
-assert.ok(registry.entries.every((entry) => entry.allowedDriftDigests.length === 0), 'no waiver is active without an observed CI digest');
+// 豁免只允许「已观测到的 CI digest」：要么留空（报警不涂绿），要么只含 64 位十六进制实测值。
+// v4.19 nightly run 49672715286 首次为 G13-D7-BIGCARD-CONTENT 记录了实测 digest，故此处
+// 从「全部必须为空」改为「每项要么空、要么全是合法 digest」——守卫本意（不许凭空豁免）不变。
+assert.ok(
+  registry.entries.every((entry) => entry.allowedDriftDigests.every((d) => /^[0-9a-f]{64}$/.test(d))),
+  'waivers may only carry observed 64-hex CI digests',
+);
 
 const digest = 'a'.repeat(64);
 const synthetic = {

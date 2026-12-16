@@ -35,10 +35,12 @@
         "16:9 big-card(带内容) 像素摘要 === D7"
       ],
       "expires": "2027-01-31",
-      "allowedDriftDigests": [],
+      "allowedDriftDigests": [
+        "298ff48cdd9f351c23041ec3ef1b84b7bcb950319470ad0f746de38ec7c8df61"
+      ],
       "owner": "render-core",
       "reason": "The content variant includes CJK title glyphs and inherits the same Skia raster cache history dependency as the bare big-card baseline.",
-      "evidence": "docs/ROADMAP-GAPS-2026-11.md G13; docs/ROADMAP-v4.15.md §2A; nightly run 47266491656",
+      "evidence": "docs/ROADMAP-GAPS-2026-11.md G13; docs/ROADMAP-v4.15.md §2A; nightly run 47266491656; nightly run 49672715286（2026-12-16，实测 digest 298ff48c…）",
       "exitCondition": "Move CJK title rasterization to a pre-baked layer with a stable cross-runner digest, then remove this entry."
     },
     {

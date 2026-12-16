@@ -286,9 +286,11 @@ async function main() {
     if (r.ok) {
       const bare = name === 'segment' ? baseSeg : baseBig;
       if (name === 'big-card') {
-        // big-card 含 CJK 也稳（其文字走预烘焙 textLayer，光栅路径不碰逐字形抖动）——硬钉。
-        const h = graySha(r.file);
-        check(`16:9 ${name}(带内容) 像素摘要 === D7`, h === D7[`${name}-content`], h);
+        // v4.19 nightly 实测（run 49672715286）：原注释假设「big-card 文字走预烘焙
+        // textLayer，光栅不碰逐字形抖动 → 可硬钉」被证伪——runner 上实测 298ff48c…
+        // 漂离冻结值。前提不成立，按 G13 统一裁定降为 INFO 观测（与 segment 同族）；
+        // 结构守卫（内容形态 vs 无内容形态必须可区分）仍是硬断言，保护不丢。
+        d7Note(`${name}-content`, graySha(r.file));
       } else {
         d7Note(`${name}-content`, graySha(r.file));   // segment CJK：INFO 观测（G13）
       }
