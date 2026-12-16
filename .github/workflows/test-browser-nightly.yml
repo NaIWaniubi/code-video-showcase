@@ -56,16 +56,27 @@ jobs:
       - name: Build local fonts
         run: node scripts/build-fonts.mjs
 
-      - name: All layers (unit + integration + browser; frames / api / recipes / inspect / style pages)
+      - name: All layers, batch A (unit + integration 层的前半)
         env:
           CHROME_EXE: google-chrome
         run: |
           set -o pipefail  # G1-1：同 compiler.yml，防 `| tee` 吃退出码
           mkdir -p out
           # v4.19：compiler 的 static job 已收窄为 --layer unit（每 push 的纯 Node 契约档，
-          # 与 job 名一致）；integration 层（ffmpeg/attest/pack/catalog/doc-numbers/…）改由本
-          # nightly 全量覆盖，避免丢门禁。128 套全量在 ubuntu 约 70–100 分钟。
-          node scripts/test-all.mjs --layer all --json | tee out/test-browser.json
+          # 与 job 名一致）；integration 层改由本 nightly 覆盖，避免丢门禁。
+          # 分两批的原因：单套 integration 预算上限 900s（test-test-all 钉死），而
+          # test-golden / test-style-pages-render 在 runner 上单套就可能超——按层分片跑，
+          # 既守住预算纪律，又不让一套拖死整轮。
+          node scripts/test-all.mjs --layer unit --json | tee out/test-browser-unit.json
+
+      - name: All layers, batch B (integration + browser, 分片)
+        env:
+          CHROME_EXE: google-chrome
+        run: |
+          set -o pipefail
+          mkdir -p out
+          node scripts/test-all.mjs --layer integration --json --concurrency 1 \
+            | tee out/test-browser-integration.json
 
       - name: Full 41s strict build + attestation
         env:
@@ -90,5 +101,5 @@ jobs:
         uses: actions/upload-artifact@v6
         with:
           name: test-browser-report
-          path: out/test-browser.json
+          path: out/test-browser-*.json
           if-no-files-found: ignore
