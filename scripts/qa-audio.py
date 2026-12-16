@@ -119,7 +119,11 @@ def load_audio(path: str, sr_expected: int | None = None):
     finally:
         if tmp:
             try:
-                os.unlink(tmp)
+                # v4.19 实测：原写 os.unlink(tmp)——tmp 是 NamedTemporaryFile 包装对象
+                # 而非路径，Python 3.12 抛 TypeError（"path should be string… not
+                # _TemporaryFileWrapper"），而 except OSError 抓不到它，导致整条 41s
+                # 构建 exit 13。必须用 tmp.name。
+                os.unlink(tmp.name)
             except OSError:
                 pass
     decoded_sr = int(sr)
