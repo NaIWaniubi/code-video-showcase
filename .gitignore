@@ -26,6 +26,9 @@ tmp/
 # （审计 G11 实测：直接 git add 会被静默忽略，用户以为提交了）
 !assets/demos/**
 !assets/catalog/**.png
+# v4.19 nightly 实测：CC0 鼓采样是 test-audio-premium 的输入（12 个 wav / 289KB），
+# 被上面的 *.wav 通配静默吞掉 → CI 干净 checkout 报 ENOENT。只豁免采样库，不豁免产物音频。
+!assets/audio/**
 *.log
 
 # local planning scratch (durable roadmap lives in docs/ROADMAP-*.md)

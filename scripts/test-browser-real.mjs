@@ -405,8 +405,10 @@ try {
   });
 
   await test('MCP 浏览器工具在真实 Chrome 上完成 session_open → act → history → close', async () => {
-    const mcpRoot = fs.mkdtempSync(path.join(ROOT, '.cvs', 'browser', 'e2e-mcp-'));
+    // v4.19 nightly 实测：干净 checkout 无 .cvs/browser 父目录，mkdtemp 会 ENOENT
+    // （原顺序把 mkdtemp 写在 mkdir 之前——真 bug，非环境问题）。
     fs.mkdirSync(path.join(ROOT, '.cvs', 'browser'), { recursive: true });
+    const mcpRoot = fs.mkdtempSync(path.join(ROOT, '.cvs', 'browser', 'e2e-mcp-'));
     const child = spawn(process.execPath, ['mcp/server.mjs'], {
       cwd: ROOT,
       stdio: ['pipe', 'pipe', 'pipe'],
