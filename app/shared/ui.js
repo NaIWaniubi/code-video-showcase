@@ -528,6 +528,9 @@
       dialog.setAttribute('open', '');
       dialog.setAttribute('aria-modal', 'true');
       document.body.classList.add('cv-modal-open');
+      // Fallback overlay has no native dialog Esc-cancel: focus synchronously so a keydown
+      // right after open bubbles to the dialog's Esc handler instead of landing on body.
+      input.focus();
     }
     requestAnimationFrame(() => input.focus());
   }

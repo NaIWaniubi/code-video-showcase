@@ -351,6 +351,7 @@ async function runBrowser() {
   await page.evaluate(() => { HTMLDialogElement.prototype.showModal = undefined; });
   await page.click('[data-command-open]');
   check('dialog 不支持时命令面板回退为可访问浮层', await page.locator('#cv-command').evaluate((dialog) => typeof dialog.showModal !== 'function' && dialog.open && dialog.classList.contains('cv-dialog--fallback')));
+  await page.waitForFunction(() => document.activeElement === document.querySelector('#cv-command input'));
   await page.keyboard.press('Escape');
   check('回退浮层可由 Esc 关闭', await page.locator('#cv-command').evaluate((dialog) => !dialog.open));
   await page.evaluate(() => window.CVSUI.toast('设计系统测试', { duration: 80 }));
