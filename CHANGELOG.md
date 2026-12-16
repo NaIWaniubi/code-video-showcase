@@ -22,6 +22,8 @@ v4.15 及更早的完整历史已归档到 [docs/history/CHANGELOG-through-v4.15
 - **跨机证明语义订正**：framemd5 跨 OS 逐字节相等只在**工具链一致**时有语义——同链硬断言、异链标 `differ=note`（与 attestation 的 toolchain 层同语义，08e8971 实测先例），并把两侧 Chrome/ffmpeg 版本随产物上传作为证据。
 - **test-image 确定性断言按 G13 族登记**：同参两跑的 CJK 标题 2 个孤立像素 AA 相位漂移（像素 bbox 实测 y=521/664），known-red 接线 + 到期条目、`allowedDriftDigests` 留空＝报警不涂绿；包体上限按 catalog 重导实测 37,362,194B 订正为 38MB（远离硬限）。
 
+**本版实测（2026-12-16，unit 层）**：72 套 / 857 断言（known-passed 841 + unknown 13 + 1 failed 待修）
+
 **v4.19.0 发布点 CI 续归因（2026-12-16，两处基础设施真 bug）**：
 
 - **`test-all --json` 管道截断**：runner 上 artifact 恰好 65536 字节——`process.exit()` 会丢弃管道 stdout 的未冲刷部分，128 套的 40+ 失败清单读不全（本轮靠修好它才定位到「只剩 1 套红」）。改 `process.exitCode`，让事件循环自然冲刷。
