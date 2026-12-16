@@ -11,6 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { createUiServer } from '../app/ui/serve.mjs';
+import { browserCandidates } from '../templates/cdp.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
@@ -106,14 +107,16 @@ function listen(server) {
   });
 }
 const close = (server) => new Promise((resolve) => server.close(() => resolve()));
+// v4.19 nightly 实测：原候选表硬编码 Windows 绝对路径，Linux runner 上
+// CHROME_EXE=google-chrome（裸命令名）不 existsSync → 永远「找到可用 Chromium (none)」。
+// 复用仓库单一真值 browserCandidates()（含 linux/mac 候选与裸命令名判定）；
+// 显式 CHROME_EXE 仍优先，绝对路径才做存在性检查（裸名交给 PATH）。
 const chromeCandidates = [
   process.env.CHROME_EXE,
-  'C:/Program Files/Google/Chrome/Application/chrome.exe',
-  'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
-  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
-  'C:/Program Files/Microsoft/Edge/Application/msedge.exe',
+  ...browserCandidates(),
 ].filter(Boolean);
-const chromePath = chromeCandidates.find((candidate) => fs.existsSync(candidate));
+const chromePath = chromeCandidates.find((candidate) =>
+  path.isAbsolute(candidate) ? fs.existsSync(candidate) : true);
 
 const browserErrors = [];
 const screenshots = [];
