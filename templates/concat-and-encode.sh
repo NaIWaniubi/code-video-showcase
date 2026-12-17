@@ -320,7 +320,9 @@ LEVEL_ARGS=(-profile:v high -level:v "$LEVEL")
 # R2-11（N04-F1）：固定线程数 + bitexact → 同 spec 同环境逐字节可复现。
 # 旧版 auto 线程数随调度漂移，两次全缓存构建的 master.mp4 sha256 不同，
 # 与 SKILL「确定性」卖点直接矛盾。threads=2 与 xfade 中间层一致。
-X264_PARAMS=(-x264-params "aq-mode=3:deblock=-1,-1:psy-rd=1.0,0.15:keyint=${GOP}:min-keyint=${KEYMIN}:scenecut=40:threads=2:lookahead_threads=1")
+# colourprim/transfer/colormatrix 也写进 x264-params：ffmpeg 8（ubuntu 26.04 runner）上
+# 仅靠 -color_primaries/-color_trc 输出选项时 VUI 只保留 color_space，QA 的 colour tags 成 WARN。
+X264_PARAMS=(-x264-params "aq-mode=3:deblock=-1,-1:psy-rd=1.0,0.15:keyint=${GOP}:min-keyint=${KEYMIN}:scenecut=40:threads=2:lookahead_threads=1:colorprim=bt709:transfer=bt709:colormatrix=bt709")
 # BITEXACT 已上移到 xfade 分支之前（见文件前段注释）。
 # R2-01（N03+N07 交叉实证）：loudnorm 之后接**真峰限幅**——4× 过采样让 alimiter
 # 看见 inter-sample 峰。limit=0.562(-5dBFS)：AAC 重建过冲随码率降低而增大

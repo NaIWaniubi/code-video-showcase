@@ -700,7 +700,9 @@ function encode(scripted, outFile, preset, extraArgs = []) {
     const c = spawnSync(ffmpeg, ['-y', '-threads', '2', '-filter_complex_threads', '1', ...inputs,
       '-filter_complex', graph, '-map', '[vout]',
       '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '12', '-pix_fmt', 'yuv420p',
-      '-x264-params', 'rc-lookahead=8:sync-lookahead=0:threads=2', '-movflags', '+faststart', outFile], {
+      '-x264-params', 'rc-lookahead=8:sync-lookahead=0:threads=2:colorprim=bt709:transfer=bt709:colormatrix=bt709',
+      '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv',
+      '-movflags', '+faststart', outFile], {
       cwd: outDir, stdio: 'inherit', windowsHide: true,
     });
     return spawnStatus(c, 'ffmpeg');
