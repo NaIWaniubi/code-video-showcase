@@ -47,7 +47,13 @@ function readEvidenceFile(file) {
 
 function validateTestsReport(tests, currentHead) {
   if (!tests) return null;
-  if (typeof tests.ok !== 'boolean' || !Number.isFinite(tests.failed) || tests.failed < 0 || !Number.isFinite(tests.passed) || tests.passed < 0) {
+  // 兼容两种报告形态：
+  //  - 旧/合成报告：passed 为数字；
+  //  - test-all --json 原生报告：部分套件用 node:test/自定义输出无法计数时 passed=null，
+  //    改带 knownPassed（可计数断言数）+ unknownPassed（不可计数套件数）。
+  const nativeCounts = Number.isFinite(tests.knownPassed) && Number.isFinite(tests.unknownPassed);
+  const passed = Number.isFinite(tests.passed) ? tests.passed : (nativeCounts ? tests.knownPassed : undefined);
+  if (typeof tests.ok !== 'boolean' || !Number.isFinite(tests.failed) || tests.failed < 0 || !Number.isFinite(passed) || passed < 0) {
     throw new Error('invalid test report: ok/passed/failed are missing or inconsistent');
   }
   if (tests.ok !== (tests.failed === 0)) throw new Error('invalid test report: ok and failed contradict each other');
@@ -58,9 +64,13 @@ function validateTestsReport(tests, currentHead) {
   if (!currentHead) throw new Error('cannot determine current git HEAD for test report binding');
   if (!tests.gitHead) throw new Error('test report has no gitHead; regenerate it with the current test-all');
   if (tests.gitHead !== currentHead) throw new Error(`stale test report: report HEAD ${tests.gitHead} != current HEAD ${currentHead}`);
-  return tests;
+  return {
+    ...tests,
+    passed,
+    unknownSuites: nativeCounts ? tests.unknownPassed : null,
+    total: tests.total != null ? tests.total : (Number.isFinite(tests.passed) ? passed + tests.failed : passed),
+  };
 }
-
 export function collectReleaseEvidence(args = {}) {
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   const head = run('git', ['rev-parse', 'HEAD']);
@@ -99,6 +109,7 @@ export function collectReleaseEvidence(args = {}) {
       passed: tests.passed,
       failed: tests.failed,
       knownRed: tests.knownRed ?? null,
+      unknownSuites: tests.unknownSuites ?? null,
       suites: tests.suites,
       generatedAt: tests.generatedAt || null,
       gitHead: tests.gitHead,
@@ -129,7 +140,7 @@ function markdown(evidence) {
     `- Chrome: ${e.runtime.chrome || 'unavailable'}\n` +
     `- Python: ${e.runtime.python || 'unavailable'}\n` +
     (e.image ? `- Image: \`${e.image.ref}\`${e.image.digest ? ` @ \`${e.image.digest}\`` : ''}\n` : '') +
-    (e.tests ? `- Tests: ok=${e.tests.ok}, passed=${e.tests.passed}, failed=${e.tests.failed}, known-red=${e.tests.knownRed}, suites=${e.tests.suites}, HEAD=${e.tests.gitHead}\n  Source: \`${e.tests.sourcePath}\` sha256=\`${e.tests.sourceSha256}\`\n` : '- Tests: not supplied\n') +
+    (e.tests ? `- Tests: ok=${e.tests.ok}, passed=${e.tests.passed}, failed=${e.tests.failed}, known-red=${e.tests.knownRed}${e.tests.unknownSuites != null ? `, unknown-suites=${e.tests.unknownSuites}` : ''}, suites=${e.tests.suites}, HEAD=${e.tests.gitHead}\n  Source: \`${e.tests.sourcePath}\` sha256=\`${e.tests.sourceSha256}\`\n` : '- Tests: not supplied\n') +
     (e.attestation ? `- Attestation: \`${e.attestation.digest || 'unknown'}\` (${e.attestation.frames} frames, ${e.attestation.planSegments} segments)\n  Source: \`${e.attestation.sourcePath}\` sha256=\`${e.attestation.sourceSha256}\`\n` : '- Attestation: not supplied\n') +
     `\n> This file records evidence; it does not publish or sign a release.\n`;
 }

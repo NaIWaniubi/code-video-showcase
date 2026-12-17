@@ -41,6 +41,20 @@ try {
   assert.match(md, /does not publish or sign a release/);
   assert.match(md, /HEAD=/);
 
+  // test-all --json 原生报告：passed=null 时用 knownPassed + unknownPassed 归一。
+  const nativePath = path.join(tmp, 'test-all-native.json');
+  fs.writeFileSync(nativePath, JSON.stringify({
+    ok: true, suites: 2, passed: null, knownPassed: 42, unknownPassed: 1, failed: 0, knownRed: 0,
+    generatedAt: new Date().toISOString(), gitHead: head, results: [{}, {}],
+  }));
+  const nativeEvidence = collectReleaseEvidence({ tests: nativePath });
+  assert.equal(nativeEvidence.tests.ok, true);
+  assert.equal(nativeEvidence.tests.passed, 42);
+  assert.equal(nativeEvidence.tests.unknownSuites, 1);
+  assert.equal(nativeEvidence.tests.suites, 2);
+  const nativeMd = fs.readFileSync(path.join(writeReleaseEvidence(nativeEvidence, tmp), 'RELEASE-EVIDENCE.md'), 'utf8');
+  assert.match(nativeMd, /unknown-suites=1/);
+
   const stalePath = path.join(tmp, 'stale.json');
   fs.writeFileSync(stalePath, JSON.stringify({
     ok: true, suites: 1, passed: 1, failed: 0, gitHead: '0'.repeat(40), results: [{}],

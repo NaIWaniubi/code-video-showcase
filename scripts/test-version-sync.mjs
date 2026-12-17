@@ -2,8 +2,8 @@
 /**
  * test-version-sync.mjs — 版本一致性回归（R11-W4）。
  *
- * 五方必须同值：package.json / package-lock.json / SKILL.md frontmatter / cvs --version /
- * CHANGELOG 最新条目头。任何一处漂移都算交付事故（用户看到的版本号打架）。
+ * 六方必须同值：package.json / package-lock.json / SKILL.md frontmatter / cvs --version /
+ * CHANGELOG 最新条目头 / Cargo workspace + crate 版本。任何一处漂移都算交付事故。
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -47,6 +47,25 @@ test('CHANGELOG 最新条目头与 package.json 一致', () => {
   const m = cl.match(/^## \[v?([0-9]+\.[0-9]+\.[0-9]+[^\]]*)\]/m);
   assert.ok(m, 'CHANGELOG 没有版本条目头');
   assert.equal(m[1], pkgVersion);
+});
+
+test('Cargo workspace 与 cvs-* crate 版本与 package.json 一致', () => {
+  const cargoToml = fs.readFileSync(path.join(ROOT, 'Cargo.toml'), 'utf8');
+  const wsSection = cargoToml.split('[workspace.package]')[1] || '';
+  const ws = wsSection.match(/version\s*=\s*"([^"]+)"/);
+  assert.ok(ws, 'Cargo.toml 缺少 [workspace.package].version');
+  assert.equal(ws[1], pkgVersion, `Cargo.toml workspace 版本漂移：${ws[1]}`);
+  const lock = fs.readFileSync(path.join(ROOT, 'Cargo.lock'), 'utf8');
+  const versions = new Map();
+  for (const chunk of lock.split('[[package]]').slice(1)) {
+    const name = chunk.match(/name = "([^"]+)"/)?.[1];
+    const ver = chunk.match(/version = "([^"]+)"/)?.[1];
+    if (name && ver) versions.set(name, ver);
+  }
+  for (const name of ['cvs-cdp', 'cvs-cli', 'cvs-core', 'cvs-mcp']) {
+    assert.ok(versions.has(name), `Cargo.lock 缺少 ${name}`);
+    assert.equal(versions.get(name), pkgVersion, `Cargo.lock ${name} 版本漂移：${versions.get(name)}`);
+  }
 });
 
 console.log(`\n${passed} checks passed`);
