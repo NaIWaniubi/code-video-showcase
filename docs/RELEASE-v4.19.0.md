@@ -2,25 +2,25 @@
 
 ## 结论
 
-**v4.19.0 已发布并 CI 全绿**：main `3a21eaa`（收尾 5 个提交：`5afe135` → `e398de0` → `a210d12` → `b7a128a` → `3a21eaa`），fork/gitee `main` 与 tag `v4.19.0` 同指该提交；门面 `cvs-verifiable-video` 孤儿单提交 `2342184`（tree 与 `3a21eaa` 逐字节相同）+ tag `v4.19.0`；Release 正文由 CHANGELOG v4.19.0 节生成，证据附件（`RELEASE-EVIDENCE.md` / `release-evidence.json`）按最终 HEAD 重生成并挂载。Rust 第二实现按计划停在 S0/S1a，S1b 为下一阶段。
+**v4.19.0 已发布并 CI 全绿**：代码修复终态 `3a21eaa`（收尾 5 个提交：`5afe135` → `e398de0` → `a210d12` → `b7a128a` → `3a21eaa`），其后仅文档/证据收尾提交；`main` 最终 HEAD 即 tag `v4.19.0` 所指提交（hash 见 `git rev-parse v4.19.0^{}` / Release evidence）。fork/gitee `main` 与 tag `v4.19.0` 同指最终 HEAD；门面 `cvs-verifiable-video` 孤儿单提交 tree 与最终 HEAD 逐字节相同 + tag `v4.19.0`；Release 正文由 CHANGELOG v4.19.0 节生成，证据附件（`RELEASE-EVIDENCE.md` / `release-evidence.json`）按最终 HEAD 重生成并挂载。Rust 第二实现按计划停在 S0/S1a，S1b 为下一阶段。
 
 ## 一、发版链路
 
 | 端 | 状态 | 指向 |
 |---|---|---|
-| 内部 main | 已推 | `3a21eaa6bc24d413067a0dcf9434c7b33c3df006`，tag `v4.19.0` |
+| 内部 main | 已推 | 代码终态 `3a21eaa` + 文档/证据收尾提交；tag `v4.19.0` 指向最终 HEAD |
 | gitee 镜像 | 已推 | 同 main + tag `v4.19.0` |
-| 门面 NaIWaniubi/cvs-verifiable-video | 孤儿单提交强推 | `2342184e88cfb8e4d624d0e9e4e5f4c306708ad6`（同 tree） |
+| 门面 NaIWaniubi/cvs-verifiable-video | 孤儿单提交强推 | 孤儿提交 tree 与最终 HEAD 逐字节相同（见 `git ls-remote` tag 剥离） |
 | Release | 已上线 | 标题/正文取自 `## [v4.19.0]` 节（含全部 CI 归因） |
-| 附件 | 已挂 | `RELEASE-EVIDENCE.md` + `release-evidence.json`（HEAD=`3a21eaa`，含 unit 层测试摘要） |
+| 附件 | 已挂 | `RELEASE-EVIDENCE.md` + `release-evidence.json`（Git HEAD = 最终 HEAD，含 unit 层测试摘要） |
 | 旧发布点 | 已清 | v4.13.0 指针删除（树与正文保留在 fork 全史） |
 
-## 二、最终 CI（HEAD `3a21eaa`，全部 success）
+## 二、最终 CI（代码终态 `3a21eaa` 与最终 HEAD，全部 success）
 
 | workflow / run | 结果 |
 |---|---|
-| compiler `49948393594` | success — static / windows-static / golden / rust-parity 全过 |
-| nightly `49948766530` | success — batch A（unit，0 failed）、batch B（integration，0 failed）、41s strict build + attestation、video-level cold re-run determinism 全过 |
+| compiler（3a21eaa：`49948393594`，最终 HEAD 同 workflow） | success — static / windows-static / golden / rust-parity 全过 |
+| nightly（3a21eaa：`49948766530`，最终 HEAD 同 workflow） | success — batch A（unit，0 failed）、batch B（integration，0 failed）、41s strict build + attestation、video-level cold re-run determinism 全过 |
 | cross-machine-proof `49948393600` | success（toolchain-aware：同链硬断言 / 异链 note） |
 | render-smoke `49948393519` | success |
 | Sync releases `49948210988` | success |
@@ -69,7 +69,7 @@
 
 ## 四、本机验证（终版）
 
-- unit 层：72 套 / 855 断言（known-passed 855）+ 13 套非标准计数套件全绿，0 failed；
+- unit 层：72 套 / 856 断言（known-passed 856，含 Cargo 版本六方闸）+ 13 套非标准计数套件全绿，0 failed；
 - nightly 终跑（CI）：batch A 0 failed + batch B 56 套 0 failed；
 - 本机复验：ui-design 113/113 · frames 79/0 · recipes 92/0 · image 33/33 · reflow 53/53 · audio-premium 38/38 · voice-captions 51/51 · style-pages-render 75/75（314s）· render-perf quick 6/6（155s）· golden selfcheck 12/12 且篡改清单正确报 MISMATCH · known-red 守卫 · version-sync · release-evidence；
 - 注：`test-catalog` 本机 11/12 仅因慢盘上 `tar` 解包 38MB 超过 300s（同一套件在 CI 全绿）。

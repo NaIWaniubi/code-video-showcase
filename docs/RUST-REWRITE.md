@@ -1,6 +1,6 @@
 # CVS → Rust 重写计划（RUST-REWRITE）
 
-> 制定：2026-12-15；基线更新 2026-12-17：CVS v4.19.0（main `3a21eaa`，门面 `cvs-verifiable-video` 孤儿 `2342184` / tag v4.19.0，CI 全绿）。
+> 制定：2026-12-15；基线更新 2026-12-17：CVS v4.19.0（代码终态 `3a21eaa` + 文档/证据收尾；tag v4.19.0 / 门面 `cvs-verifiable-video` 同指最终 HEAD，CI 全绿）。
 > 纪律：不重启现网 Node 链；Rust 链以「并行第二实现 + 字节级等价断言」增量落地，任一阶段不达标即停在该阶段。
 > 用户常设要求：重大改造先落盘兼容矩阵 / 阶段切片 / 验收断言（本文件即该产物）。
 
@@ -89,7 +89,7 @@
 
 ## 5. 状态与立即下一步
 
-- [x] 收尾 v4.19.0 CI 全绿（compiler `49948393594`、nightly `49948766530` 均 success）。
+- [x] 收尾 v4.19.0 CI 全绿（3a21eaa 的 compiler `49948393594`、nightly `49948766530` 均 success；最终 HEAD 同 workflow 再验证）。
 - [x] `tools/parity/` 差分台 + S0 骨架 + `rust-parity` advisory job（7 fixtures：Node 真值全成功，Rust 7/7 `unimplemented`）。
 - [x] S1a：`cvs_core::numfmt`（`js_round` / `round3` / `fixed3`）对齐 JS 数值格式，15 个 Node 实测样本锁定。
 - [ ] **S1b（下一阶段）**：Rust 实现 C1/C2 —— spec 归一化/校验 + plan 编译 + 依赖哈希/工具链指纹 + 逐字节 plan.json 序列化；验收 = 7 fixtures plan.json sha256 全同 + 错误码矩阵 100%。冻结先做 `plan.mjs` 纯结构与 `round3` 数值、再补 `pageContentHash` 递归依赖哈希与 `toolchainFingerprint`，每步跑 `tools/parity/parity.mjs`。

@@ -65,7 +65,7 @@ v4.15 及更早的完整历史已归档到 [docs/history/CHANGELOG-through-v4.15
 - **真实回归修复**：Provider 跨源重定向剥离 Bearer/Cookie 并拒绝 307/308 body 重放；ComfyUI 真正映射 prompt/negative/尺寸/seed；Studio 资产保留完整 64 位 SHA-256；MCP `cvs_plan` 改为真正只读的 `--check`。
 - **工程门禁**：新增逐段 compiler/manifest、MCP HTTP、评论并发、资产上传、VO/字幕与取消回归；字体子集覆盖全部 UI 文案。
 
-**终版记录（2026-12-17）**：main `3a21eaa` CI 全绿（compiler `49948393594`、nightly `49948766530` 含 strict 41s 构建与 video-level 确定性、cross-machine/render-smoke/Sync releases 均 success）；门面孤儿 `2342184` + tag `v4.19.0`，Release 正文与证据附件按 `3a21eaa` 重生成并含 unit 层报告。`test-version-sync` 扩到六方（Cargo workspace + cvs-* crate 版本），`release-evidence.mjs` 支持 test-all 原生报告（knownPassed/unknownPassed 归一）并更新其单测；`docs/RELEASE-v4.19.0.md` 与 `docs/RUST-REWRITE.md` 基线同步终版。
+**终版记录（2026-12-17）**：代码终态 `3a21eaa` CI 全绿（compiler `49948393594`、nightly `49948766530` 含 strict 41s 构建与 video-level 确定性、cross-machine/render-smoke/Sync releases 均 success），其后文档/证据收尾提交同 workflow 再验证；门面孤儿单提交与 tag `v4.19.0` 对齐最终 HEAD，Release 正文与证据附件按最终 HEAD 重生成并含 unit 层报告。`test-version-sync` 扩到六方（Cargo workspace + cvs-* crate 版本），`release-evidence.mjs` 支持 test-all 原生报告（knownPassed/unknownPassed 归一）并更新其单测；`docs/RELEASE-v4.19.0.md` 与 `docs/RUST-REWRITE.md` 基线同步终版。
 
 ## [v4.18.1] - 2026-11-28 — LUT 资产许可与可追溯导入
 
