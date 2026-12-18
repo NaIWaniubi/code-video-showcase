@@ -41,6 +41,7 @@
 - Rust 实现 C1/C2：serde 严格模式 + 自定义 `round3` 数值格式（`ryu` 输出需与 JS `Number.prototype.toFixed` 对齐，单独裁决）。
 - 验收：全部 fixtures plan.json sha256 相同；错误码矩阵 100% 通过。
 - 回滚：S1 代码不进生产路径。
+- **状态：已完成（S1b）**：`cvs-rs plan` 对 7 个 fixture 的 plan.json 逐字节同 sha256（`cargo test -p cvs-cli --test plan_parity` + `tools/parity/parity.mjs` 严格模式 7/7 matched）；`tools/parity/errors.mjs` 16 个破坏用例退出码/错误码/失败不落盘 16/16 一致；`rust-parity` CI 已去 advisory 变硬门禁（Linux 已实测通过）。JS 兼容序列化 `jsjson`（含 `float_roundtrip` 解析与 JS Number 格式）、`concatList` 与 `--print` 同步落地。
 
 ### S2 — 静态帧渲染调度（CDP 编排）（1 周）
 - Rust 实现 C3 的 still 路径：启动 Chrome（`--remote-debugging-port`）、Target.attach、Runtime.evaluate renderFrame、Page.captureScreenshot、warmUp 150 帧时序、fonts 两段等待。
@@ -92,5 +93,5 @@
 - [x] 收尾 v4.19.0 CI 全绿（3a21eaa 的 compiler `49948393594`、nightly `49948766530` 均 success；最终 HEAD 同 workflow 再验证）。
 - [x] `tools/parity/` 差分台 + S0 骨架 + `rust-parity` advisory job（7 fixtures：Node 真值全成功，Rust 7/7 `unimplemented`）。
 - [x] S1a：`cvs_core::numfmt`（`js_round` / `round3` / `fixed3`）对齐 JS 数值格式，15 个 Node 实测样本锁定。
-- [ ] **S1b（下一阶段）**：Rust 实现 C1/C2 —— spec 归一化/校验 + plan 编译 + 依赖哈希/工具链指纹 + 逐字节 plan.json 序列化；验收 = 7 fixtures plan.json sha256 全同 + 错误码矩阵 100%。冻结先做 `plan.mjs` 纯结构与 `round3` 数值、再补 `pageContentHash` 递归依赖哈希与 `toolchainFingerprint`，每步跑 `tools/parity/parity.mjs`。
-- [ ] S2 CDP still → S3 视频+QA → S4 证书双向 → S5 Bot/MCP → S6 CLI 切换（Node 兜底一版）。
+- [x] **S1b**：Rust 实现 C1/C2 —— spec 归一化/校验 + plan 编译 + 依赖哈希/工具链指纹 + 逐字节 plan.json 序列化；7 fixtures plan.json sha256 全同、错误码矩阵 16/16、CI rust-parity 硬门禁 Linux 通过；`--concat`/`--print` 与 Node 一致。
+- [ ] **S2（下一阶段）**：CDP still 路径 —— 启动 Chrome + Target.attach + renderFrame warmUp 150 帧/fonts 两段收敛 + PNG 捕获，与 Node 同页同 t PNG sha256 逐字节相同（G13 族容忍重渲复核）；→ S3 视频+QA → S4 证书双向 → S5 Bot/MCP → S6 CLI 切换（Node 兜底一版）。

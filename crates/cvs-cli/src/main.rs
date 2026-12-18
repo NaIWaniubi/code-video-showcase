@@ -249,8 +249,106 @@ fn run_plan(argv: &[String]) -> ExitCode {
         eprintln!("[fatal] cannot write {}: {}", plan_path, e);
         return ExitCode::from(1);
     }
-    if args.get("json").map(|v| v == "true").unwrap_or(false) {
+
+    // Node plan CLI 总是同时写 concat 清单（默认 <root>/<outDir>/segments.txt）。
+    let concat_path = match args.get("concat") {
+        Some(v) if v != "true" => cvs_core::pathutil::resolve_cwd(v),
+        _ => cvs_core::pathutil::join_path(&root, &cvs_core::pathutil::join_posix(&out_dir, "segments.txt")),
+    };
+    if let Some(parent) = std::path::Path::new(&concat_path).parent() {
+        if let Err(e) = std::fs::create_dir_all(parent) {
+            eprintln!("[fatal] cannot create {}: {}", parent.display(), e);
+            return ExitCode::from(1);
+        }
+    }
+    let concat = format_concat_list(&plan);
+    if let Err(e) = std::fs::write(&concat_path, concat.as_bytes()) {
+        eprintln!("[fatal] cannot write {}: {}", concat_path, e);
+        return ExitCode::from(1);
+    }
+
+    let is_json = args.get("json").map(|v| v == "true").unwrap_or(false);
+    if is_json {
         println!("{}", cvs_core::jsjson::stringify(&plan));
     }
+    if args.get("print").map(|v| v == "true").unwrap_or(false) && !is_json {
+        println!("{}", format_plan(&plan));
+    }
     ExitCode::SUCCESS
+}
+
+fn format_concat_list(plan: &serde_json::Value) -> String {
+    let root = cvs_core::jsval::js_string(cvs_core::jsval::get_path(plan, &["meta", "root"]));
+    let segments = plan.get("segments").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+    let mut lines = Vec::new();
+    for seg in &segments {
+        let out = cvs_core::jsval::js_string(seg.get("out"));
+        let abs = cvs_core::pathutil::resolve_from(&root, &out).replace('\\', "/");
+        lines.push(format!("file '{}'", abs.replace('\'', "'\\''")));
+    }
+    format!("{}\n", lines.join("\n"))
+}
+
+fn pad_end_js(s: &str, width: usize) -> String {
+    let len = s.chars().count();
+    if len >= width { s.to_string() } else { format!("{}{}", s, " ".repeat(width - len)) }
+}
+
+fn pad_start_js(s: &str, width: usize) -> String {
+    let len = s.chars().count();
+    if len >= width { s.to_string() } else { format!("{}{}", " ".repeat(width - len), s) }
+}
+
+fn fmt_fixed3(v: f64) -> String {
+    cvs_core::numfmt::fixed3(v)
+}
+
+fn format_plan(plan: &serde_json::Value) -> String {
+    use cvs_core::jsval::{get_path, js_string};
+    let meta = plan.get("meta").cloned().unwrap_or(serde_json::Value::Null);
+    let stats = plan.get("stats").cloned().unwrap_or(serde_json::Value::Null);
+    let audio = plan.get("audio").cloned().unwrap_or(serde_json::Value::Null);
+    let num = |v: Option<&serde_json::Value>| v.and_then(|x| x.as_f64()).unwrap_or(0.0);
+    let segments = plan.get("segments").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+    let mut rows = Vec::new();
+    for s in &segments {
+        let id = js_string(s.get("id"));
+        let kind = js_string(s.get("kind"));
+        let start = num(s.get("start"));
+        let end = num(s.get("end"));
+        let span = format!("{}-{}", fmt_fixed3(start), fmt_fixed3(end));
+        let frames = js_string(s.get("frames"));
+        let style = if kind == "style" {
+            format!("t0={} ×{}", js_string(s.get("t0")), js_string(s.get("speed")))
+        } else { String::new() };
+        rows.push(format!(
+            "{}  {}  {}  {}  {}  {}",
+            pad_end_js(&id, 12),
+            pad_end_js(&kind, 8),
+            pad_end_js(&span, 15),
+            pad_start_js(&frames, 5),
+            style,
+            js_string(s.get("page"))
+        ));
+    }
+    let theme = {
+        let t = js_string(get_path(&meta, &["theme"]));
+        if t.is_empty() { "(default)".to_string() } else { t }
+    };
+    let mut out = vec![
+        format!("title   {}   theme={}   {}fps  {}×{}",
+            js_string(meta.get("title")), theme,
+            js_string(get_path(&meta, &["fps"])),
+            js_string(get_path(&meta, &["width"])),
+            js_string(get_path(&meta, &["height"]))),
+        format!("length  {}s = {} frames = {} beats @ {} BPM",
+            fmt_fixed3(num(stats.get("duration"))),
+            js_string(stats.get("frames")),
+            fmt_fixed3(num(stats.get("beats"))),
+            js_string(audio.get("bpm"))),
+        format!("segs    {}", js_string(stats.get("segments"))),
+        "─".repeat(100),
+    ];
+    out.extend(rows);
+    out.join("\n")
 }

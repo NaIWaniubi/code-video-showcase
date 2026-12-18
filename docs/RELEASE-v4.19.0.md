@@ -73,16 +73,18 @@
 - nightly 终跑（CI）：batch A 0 failed + batch B 56 套 0 failed；
 - 本机复验：ui-design 113/113 · frames 79/0 · recipes 92/0 · image 33/33 · reflow 53/53 · audio-premium 38/38 · voice-captions 51/51 · style-pages-render 75/75（314s）· render-perf quick 6/6（155s）· golden selfcheck 12/12 且篡改清单正确报 MISMATCH · known-red 守卫 · version-sync · release-evidence；
 - 注：`test-catalog` 本机 11/12 仅因慢盘上 `tar` 解包 38MB 超过 300s（同一套件在 CI 全绿）。
+- Rust S1b：`cargo test -p cvs-core` 14/14、`cargo test -p cvs-cli --test plan_parity` 1/1、`parity.mjs` 7/7 matched、`errors.mjs` 16/16 identical。
 
 ## 五、Rust 重写（docs/RUST-REWRITE.md）
 
 - **S0 完成**：Cargo workspace + `cvs-core` / `cvs-cli` / `cvs-cdp` / `cvs-mcp` 四 crate 骨架；未实现路径显式 `E_RUST_UNIMPLEMENTED`（exit 2），绝不静默。
 - **差分台就绪**：`tools/parity/parity.mjs` 跑 Node 与 Rust 同一输入，比对 plan.json sha256 / 错误码 / exit code；当前 7 fixtures Node 真值全成功，Rust 7/7 显式计 `unimplemented`（S0/S1a 预期），CI `rust-parity` 为 advisory。
 - **S1a 完成（数值裁决）**：`cvs_core::numfmt` 复刻 JS `js_round`（半值向 +∞）与 `fixed3`（`round3(n).toFixed(3)`），15 个 Node 实测样本全等，`cargo test` 2/2。
-- **下一阶段**：S1b（spec/plan/errors 三等价，全部 fixtures plan.json 逐字节一致）→ S2（CDP still）→ S3（视频 + QA）→ S4（证书双向兼容）→ S5（Bot/MCP）→ S6（CLI 切换，保留 Node 兜底一个版本周期）。
+- **S1b 完成（2026-12-18）**：`cvs-rs plan` 对 7 个 fixture 的 plan.json 逐字节同 sha256（`tools/parity/parity.mjs` 严格 7/7 matched；`cargo test -p cvs-cli --test plan_parity` 绿）；`tools/parity/errors.mjs` 16/16 破坏用例退出码/错误码/失败不落盘一致；JS 兼容 `jsjson`（含 `float_roundtrip` 与 JS Number 格式）、`--concat`/`--print` 对齐；`rust-parity` CI 移除 `continue-on-error` 变硬门禁并在 Linux runner 实测通过。
+- **下一阶段**：S2（CDP still）→ S3（视频 + QA）→ S4（证书双向兼容）→ S5（Bot/MCP）→ S6（CLI 切换，保留 Node 兜底一个版本周期）。
 
 ## 六、边界（如实）
 
 - `test-image` / golden 静帧的 CJK 字形 AA 相位噪声是 SwiftShader 固有，按 G13 口径用解码像素占比容差 + 可见 `W_RASTER_PHASE` 警告处理，不是「修成逐字节永远相等」；`--check` 对已提交/篡改清单仍保持逐字节契约。
 - 本机慢盘上 `test-catalog` 的 `tar` 解包会超 300s（仅本机环境；CI 同一套件已绿）。
-- **Rust 进度**：S0/S1a 为骨架与数值裁决，**尚未产出可比对的 plan.json**；差分台此刻 matched=0 是预期值，不是通过率；Rust 链在 S6 之前不进入生产路径。
+- **Rust 进度**：S0/S1a/S1b 已完成（plan 编译核心与 Node 逐字节等价，rust-parity 硬门禁）；S2–S6 尚未开始，Rust 链在 S6 之前不进入生产路径。
