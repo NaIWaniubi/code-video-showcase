@@ -200,11 +200,11 @@ jobs:
       - name: Plan gates
         run: node bin/cvs.mjs plan fixtures/mini-41s/spec.json --root . --check
 
-  # Rust 第二实现差分台（docs/RUST-REWRITE.md S0）：advisory 起步——
-  # Node 真值失败必红；Rust 侧 unimplemented 计账不判红；一旦 mismatched 必红。
+  # Rust 第二实现差分台（docs/RUST-REWRITE.md S1b）：硬门禁——
+  # 7 fixtures 的 plan.json 必须与 Node 逐字节同 sha256；错误码/退出码差分 16/16 相同；
+  # unimplemented 不再允许过关（parity.mjs 判红）。
   rust-parity:
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v5
 
@@ -227,5 +227,11 @@ jobs:
       - name: Build cvs-rs
         run: cargo build -p cvs-cli
 
-      - name: Parity harness
+      - name: Rust unit tests (numfmt / jsjson / spec-plan slices)
+        run: cargo test -p cvs-core
+
+      - name: Parity harness (plan.json byte equality)
         run: node tools/parity/parity.mjs
+
+      - name: Parity harness (error codes / exit codes)
+        run: node tools/parity/errors.mjs

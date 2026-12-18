@@ -7,11 +7,10 @@
  *   node tools/parity/parity.mjs --json     # 单行 JSON（CI 用）
  *   node tools/parity/parity.mjs --filter mini-41s
  *
- * 判定：
+ * 判定（S1b 起为硬门禁，unimplemented 不再允许过关）：
  *   - Node 侧必须成功（它是真值；Node 失败即 fixture 回归，报告出来）。
- *   - Rust 侧 unimplemented（exit=2 且 stderr 含 E_RUST_UNIMPLEMENTED）→ 计 unimplemented，
- *     不算失败但也不算通过（差分台当前为 advisory）。
- *   - Rust 侧产物与 Node 逐字节不同 → mismatched，退出码 1。
+ *   - Rust 侧必须成功且产物与 Node 逐字节相同 → matched；否则 mismatched，退出码 1。
+ *   - Rust 侧仍返回 E_RUST_UNIMPLEMENTED → 计 unimplemented 并判失败。
  */
 import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -109,7 +108,7 @@ for (const spec of specs) {
     continue;
   }
   if (status === 'matched') report.matched += 1;
-  else if (status === 'unimplemented') report.unimplemented += 1;
+  else if (status === 'unimplemented') { report.unimplemented += 1; report.ok = false; }
   else { report.mismatched += 1; report.ok = false; }
 
   report.results.push({ suite: rel, status, nodeHash, rustHash, detail });
