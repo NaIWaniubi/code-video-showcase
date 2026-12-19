@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * test-studio-agent-live.mjs — 用真实 LLM 端点跑 Studio Agent 全链路（live，非单测）。
+ * live-agent-api.mjs — 用真实 LLM 端点跑 Studio Agent 全链路（live，非单测）。
  *
  * 需要环境变量（缺任一则 SKIP 退出 0）：
  *   CVS_LLM_BASE_URL   例如 http://127.0.0.1:3425（magpie）或任意 OpenAI/Anthropic 兼容网关

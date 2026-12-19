@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * test-studio-agent-ui.mjs — 真浏览器 + 真模型：Studio「AI 助手」面板端到端验收（live）。
+ * live-agent-ui.mjs — 真浏览器 + 真模型：Studio「AI 助手」面板端到端验收（live）。
  *
  * 需要环境变量（缺任一则 SKIP 退出 0）：
  *   CVS_LLM_BASE_URL / CVS_LLM_MODEL / CVS_LLM_API_KEY / CVS_LLM_PROVIDER（可选）

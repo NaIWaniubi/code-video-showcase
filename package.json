@@ -51,8 +51,8 @@
   "scripts": {
     "prepack": "node scripts/build-fonts.mjs",
     "test": "node scripts/test-core.mjs",
-    "test:agent:live": "node scripts/test-studio-agent-live.mjs",
-    "test:agent:live:ui": "node scripts/test-studio-agent-ui.mjs",
+    "test:agent:live": "node scripts/live-agent-api.mjs",
+    "test:agent:live:ui": "node scripts/live-agent-ui.mjs",
     "determinism": "node scripts/determinism-check.mjs",
     "doctor": "node scripts/doctor.mjs",
     "spec:lint": "node scripts/spec-lint.mjs --spec project.spec.json",
