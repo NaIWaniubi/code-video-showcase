@@ -1,0 +1,47 @@
+{
+  "schema": "cvs.block/1",
+  "id": "stat-compare-number",
+  "name": "对比数字",
+  "category": "stat",
+  "description": "「从 0 到 10 万」式量级对比，适合冷启动与里程碑复盘。",
+  "version": "1.0.0",
+  "license": "MIT",
+  "author": "code-video-showcase",
+  "scope": "round",
+  "params": [
+    "card.first",
+    "card.keyword",
+    "style.copy.title",
+    "style.copy.subtitle"
+  ],
+  "tags": [
+    "stat",
+    "compare",
+    "number"
+  ],
+  "patch": {
+    "version": 1,
+    "items": [
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].card.first",
+        "value": "从 0 到"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].card.keyword",
+        "value": "10 万"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].style.copy.title",
+        "value": "0 → 100,000"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].style.copy.subtitle",
+        "value": "90 天冷启动复盘"
+      }
+    ]
+  }
+}

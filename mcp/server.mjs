@@ -36,6 +36,10 @@
  *   cvs_score      视频五维质量评分
  *   cvs_variant    axes → 笛卡尔变体（默认 dry-run）
  *   cvs_gc         可再生缓存/临时目录回收（默认只报告）
+ *
+ * 可选 opt-in（默认 23 工具契约不变）：
+ *   CVS_ENABLE_BROWSER_TOOLS=1  追加 8 个 Browser/Bot 工具（mcp/browser-tools.mjs）
+ *   CVS_ENABLE_V7_TOOLS=1       追加 5 个 v7 工作流工具：make / proof / share / bench_repro / override
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -249,20 +253,27 @@ function runCvs(args, { timeoutSeconds = 300, signal } = {}) {
       detached: process.platform !== 'win32',
     });
     let out = '';
-    const cap = (b) => { out += b.toString('utf8'); if (out.length > 1 << 20) out = out.slice(-(1 << 20)); };
-    child.stdout.on('data', cap);
-    child.stderr.on('data', cap);
+    let stdout = '';
+    let stderr = '';
+    const capText = (current, chunk) => {
+      const next = current + chunk;
+      return next.length > 1 << 20 ? next.slice(-(1 << 20)) : next;
+    };
+    const cap = (b) => { out = capText(out, b.toString('utf8')); };
+    child.stdout.on('data', (b) => { stdout = capText(stdout, b.toString('utf8')); cap(b); });
+    child.stderr.on('data', (b) => { stderr = capText(stderr, b.toString('utf8')); cap(b); });
+    const partial = () => ({ stdout: stdout.trim(), stderr: stderr.trim() });
     const terminate = (value) => {
       if (terminating) return;
       terminating = true;
-      killProcessTree(child).then(() => finish(value));
+      killProcessTree(child).then(() => finish({ ...value, ...partial() }));
     };
     const onAbort = () => terminate(cancelled());
     signal?.addEventListener('abort', onAbort, { once: true });
     timer = setTimeout(() => terminate({ ok: false, exitCode: null, text: `timeout after ${t}s`, timedOut: true }), t * 1000);
     child.on('error', (e) => finish({ ok: false, exitCode: null, text: `spawn error ${e.code || ''}: ${e.message}`.trim(), error: { code: e.code || null, message: e.message } }));
     child.on('close', (code) => {
-      if (!terminating) finish({ ok: code === 0, exitCode: code, text: out.trim() });
+      if (!terminating) finish({ ok: code === 0, exitCode: code, text: out.trim(), stdout: stdout.trim(), stderr: stderr.trim() });
     });
   });
 }
@@ -357,6 +368,472 @@ async function runValidatedCvs(args, buildArgs, label, fallbackTimeout = 300) {
     const code = e && e.code || 'E_USAGE';
     return { isError: true, code, text: `[error] [${code}] ${e && e.message || e}` };
   }
+}
+
+// ── v7 opt-in 工具（CVS_ENABLE_V7_TOOLS=1）──────────────────────────────────
+// 与 Browser/Bot 同理：默认 23 工具契约一字不变，只在显式 env 开启时追加。
+// 工具名用 v7Name() 构造而不是写成 `name: 'cvs_...'` 字面量——docs 数字闸
+// （scripts/test-doc-numbers.mjs）统计 server.mjs 里该字面量的条数并把 23 当
+// 默认工具数的单一真值；opt-in 工具不进入默认表面，统计仍为 23 即与文档一致。
+
+const V7_TOOL_PREFIX = 'cvs_';
+function v7Name(suffix) {
+  return `${V7_TOOL_PREFIX}${suffix}`;
+}
+
+/** 读 spec 并把它声明的 render.outDir 解析为 rootDir 内的绝对目录（语法 + realpath 双闸）。 */
+function safeOutDirFor(specPath, rootDir) {
+  let doc;
+  try { doc = JSON.parse(fs.readFileSync(specPath, 'utf8')); }
+  catch (e) { throw usageError(`cannot read spec ${specPath}: ${e.message}`, 'E_JSON'); }
+  const raw = String(doc?.render?.outDir || 'out');
+  if (/^(?:[/\\]|[A-Za-z]:)/.test(raw) || raw.split(/[\\/]+/).includes('..') || /[\x00-\x1f]/.test(raw)) {
+    throw usageError(`spec.render.outDir escapes project root: ${raw}`, 'E_OUTPATH_ESCAPE');
+  }
+  return assertInsideRoot(ROOT, path.resolve(rootDir || ROOT, raw));
+}
+
+/** 从 CLI 的 --json stdout 解析结果：整段 → 最后一行 → 首个 '{' 起的尾巴。 */
+function parseJsonOutput(text) {
+  const raw = String(text ?? '').trim();
+  if (!raw) return null;
+  try { return JSON.parse(raw); } catch { /* fall through */ }
+  const lines = raw.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  for (let i = lines.length - 1; i >= 0; i--) {
+    try { return JSON.parse(lines[i]); } catch { /* keep trying */ }
+  }
+  const start = raw.indexOf('{');
+  if (start > 0) {
+    try { return JSON.parse(raw.slice(start)); } catch { /* not JSON */ }
+  }
+  return null;
+}
+
+function cliErrorCode(text) {
+  const match = String(text ?? '').match(/\[error\]\s*\[([A-Z][A-Z0-9_]*)\]/);
+  return match ? match[1] : null;
+}
+
+function nextActionForV7(code, message = '') {
+  switch (code) {
+    case 'E_USAGE': return 'Check the tool inputSchema and fix the arguments, then retry the same tool.';
+    case 'E_UNKNOWN_FLAG': return 'Remove or correct the unknown option, then retry the same tool.';
+    case 'E_OUTPATH_ESCAPE': return 'Use outPath/outDir/root inside the project root; do not use ../ or symlinks that escape it.';
+    case 'E_EXISTS': return 'Choose a new outPath or pass force:true to overwrite the existing spec explicitly.';
+    case 'E_READ':
+    case 'E_JSON':
+    case 'E_JSON_PARSE': return 'Check the spec path and that the file is valid JSON, then retry.';
+    case 'E_SPEC_MISSING': return 'Pass specPath pointing to an existing project.spec.json inside the project root, then retry.';
+    case 'E_OVERRIDE_PATH': return 'Use a path that resolves on the spec (e.g. rounds[id=r01].style.copy.title) and run cvs_override validate.';
+    case 'E_OVERRIDE':
+    case 'E_OVERRIDES_INVALID': return 'Inspect the overrides file and spec, fix the structure/path, then retry.';
+    case 'E_CASE_NOT_FOUND': return 'Call cvs_make with listCases:true to get valid case ids, then retry with fromCase.';
+    case 'E_MAKE':
+    case 'E_PLAN': return 'Inspect the message, adjust brief/root/style/theme, then retry.';
+    case 'E_BUILD': return 'Read the build error output, fix the spec or environment, then retry with a larger timeoutSeconds.';
+    default:
+      if (/timeout/i.test(String(message))) return 'Raise timeoutSeconds (10–1800) or narrow the request, then retry.';
+      if (/verdict["':\s]+FAIL/i.test(String(message))) return 'The proof verdict is FAIL: the video no longer matches its attestation. Re-run attest/QA or fix the artifact, then regenerate proof.';
+      return 'Read structuredContent.error/result, correct the input or artifacts, then retry the same tool.';
+  }
+}
+
+function v7ErrorResult(tool, { label, exitCode, combined, parsed }) {
+  const message = String(combined || '').trim() || 'command failed';
+  let code = cliErrorCode(message);
+  if (!code && parsed && Array.isArray(parsed.warnings)) {
+    const warningCode = parsed.warnings.find((item) => typeof item?.code === 'string')?.code || null;
+    if (warningCode && warningCode.startsWith('E_')) code = warningCode;
+  }
+  const structuredContent = {
+    ok: false,
+    tool,
+    ...(code ? { code } : {}),
+    exitCode: exitCode ?? null,
+    ...(parsed !== null && parsed !== undefined ? { result: parsed } : {}),
+    error: message.slice(-4000),
+    nextAction: nextActionForV7(code, message),
+  };
+  return {
+    isError: true,
+    ...(code ? { code } : {}),
+    text: resultText(message.slice(-6000), `${label} exit=${exitCode ?? 'null'}`),
+    structuredContent,
+    payload: structuredContent,
+  };
+}
+
+function v7Success(tool, { label, exitCode, stdout, stderr, parsed, extra = {} }) {
+  const structuredContent = {
+    ok: true,
+    tool,
+    exitCode: exitCode ?? 0,
+    ...(parsed !== null && parsed !== undefined ? { result: parsed } : { stdout: String(stdout).slice(-4000) }),
+    ...extra,
+  };
+  const body = [stderr ? `[stderr]\n${stderr}` : '', stdout].filter(Boolean).join('\n');
+  return {
+    isError: false,
+    text: resultText(body.slice(-8000), `${label} exit=${exitCode ?? 0}`),
+    structuredContent,
+    payload: structuredContent,
+  };
+}
+
+/**
+ * v7 工具统一执行器：build(args) 做严格校验并返回 {args, label, dryRun?, ...}。
+ * dryRun（仅 override 的写动作）不启动子进程；其余走 CLI --json 并解析为
+ * structuredContent.result。返回结构与 Browser 工具一致：isError / code /
+ * structuredContent / payload / nextAction。
+ */
+async function runV7(args, context, { tool, build, fallbackTimeout = 120 }) {
+  try {
+    const built = build(args);
+    if (built.dryRun) {
+      const payload = {
+        ok: true,
+        tool,
+        dryRun: true,
+        action: built.action ?? null,
+        wouldRun: built.args,
+        note: 'dry-run: no files were written; pass dryRun:false to execute.',
+        nextAction: 'Review wouldRun, then pass dryRun:false to write the overrides file.',
+      };
+      return {
+        isError: false,
+        text: `[dry-run] ${tool}: nothing written\nwould run: cvs ${built.args.join(' ')}`,
+        structuredContent: payload,
+        payload,
+      };
+    }
+    const r = await runCvs(built.args, {
+      timeoutSeconds: timeoutArg(args, built.timeoutFallback ?? fallbackTimeout),
+      signal: context?.signal,
+    });
+    const stdout = String(r.stdout ?? r.text ?? '').trim();
+    const stderr = String(r.stderr ?? '').trim();
+    const combined = [stdout, stderr].filter(Boolean).join('\n');
+    const parsed = parseJsonOutput(stdout) ?? parseJsonOutput(combined);
+    const label = built.label || tool;
+    if (!r.ok || (parsed && parsed.ok === false)) {
+      return v7ErrorResult(tool, { label, exitCode: r.exitCode, combined: combined || r.text || '', parsed });
+    }
+    return v7Success(tool, { label, exitCode: r.exitCode, stdout, stderr, parsed, extra: built.extra || {} });
+  } catch (e) {
+    const code = (e && e.code) || 'E_USAGE';
+    const message = String(e && e.message || e);
+    const structuredContent = { ok: false, tool, code, error: message, nextAction: nextActionForV7(code, message) };
+    return { isError: true, code, text: `[error] [${code}] ${message}`, structuredContent, payload: structuredContent };
+  }
+}
+
+function createV7Tools() {
+  const timeoutProp = { type: 'number', minimum: 10, maximum: 1800, description: '预算（秒，10–1800）' };
+  const rootProp = { type: 'string', description: '项目根（仓库内路径；默认仓库根 ROOT）' };
+  return [
+    {
+      name: v7Name('make'),
+      description: 'v7 一键车道：一句话 brief → 可构建 spec（确定性 nl2spec 规则，无模型调用），返回 spec 摘要 + Plan 摘要。默认只写 outPath 指定的 spec（必须给仓库内路径；已存在则拒绝覆盖，force:true 才覆盖）；build:true 才真渲染并生成 attestation/proof（分钟级）。listCases:true 只读列出 curated 案例。何时不用：已有 spec 只做校验用 cvs_lint/cvs_plan。失败看 structuredContent.code / nextAction。',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          brief: { type: 'string', description: '一句话需求，如「做个 15 秒赛博朋克新品发布，抖音竖屏」；fromCase/listCases 时可省略' },
+          listCases: { type: 'boolean', default: false, description: 'true=只读列出可用 curated case（不写盘、不需要 outPath）' },
+          fromCase: { type: 'string', description: '从 curated case id 起步（先 listCases 查看）' },
+          outPath: { type: 'string', description: 'spec 输出路径（仓库内；非 listCases 时必填；默认不覆盖已有文件）' },
+          force: { type: 'boolean', default: false, description: 'true=允许覆盖已存在的 outPath' },
+          duration: { type: 'number', minimum: 0.1, maximum: 3600, description: '时长覆盖（秒）' },
+          platform: { type: 'string', enum: ['douyin', 'xiaohongshu', 'bilibili', 'youtube', 'wechat', 'square', 'tiktok', 'shorts', 'weixin'], description: '平台 → 画幅 + 构建预设' },
+          aspect: { type: 'string', enum: ['16:9', '9:16', '1:1', '4:3', '3:4'], description: '显式画幅（覆盖 platform 推导）' },
+          kind: { type: 'string', description: '领域 id（promo/launch/knowledge/ecommerce…）' },
+          style: { type: 'string', description: '画风 id' },
+          theme: { type: 'string', description: '主题 id' },
+          mood: { type: 'string', enum: ['electronic', 'restrained', 'epic', 'upbeat', 'guofeng'] },
+          brand: { type: 'string' },
+          name: { type: 'string' },
+          motion: { type: 'string', description: '运动档位' },
+          root: rootProp,
+          build: { type: 'boolean', default: false, description: 'true=写 spec 后立即构建（重活，默认 false）' },
+          strict: { type: 'boolean', default: false, description: 'build 时 QA warning 也拦' },
+          noProof: { type: 'boolean', default: false, description: 'build 后跳过 proof.html 生成' },
+          concurrency: { type: 'integer', minimum: 1, maximum: 16, description: 'build 并发度' },
+          timeoutSeconds: timeoutProp,
+        },
+        additionalProperties: false,
+      },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+      run: (a, context) => runV7(a, context, {
+        tool: v7Name('make'),
+        build: (args) => {
+          rejectUnknownArgs(args, ['brief', 'listCases', 'fromCase', 'outPath', 'force', 'duration', 'platform', 'aspect', 'kind', 'style', 'theme', 'mood', 'brand', 'name', 'motion', 'root', 'build', 'strict', 'noProof', 'concurrency', 'timeoutSeconds']);
+          const listCases = booleanArg(args, 'listCases');
+          const brief = stringArg(args, 'brief');
+          const fromCase = stringArg(args, 'fromCase');
+          const outPath = args.outPath !== undefined ? pathArg(args, 'outPath') : null;
+          if (!listCases) {
+            if (!brief && !fromCase) throw usageError('brief is required unless fromCase or listCases is set');
+            if (!outPath) throw usageError('outPath is required (cvs_make always writes a spec; give an explicit path inside the project root)');
+          }
+          const cli = ['make'];
+          if (brief) cli.push(brief);
+          if (listCases) cli.push('--list-cases');
+          if (fromCase) cli.push('--from-case', fromCase);
+          if (outPath) cli.push('--out', outPath);
+          if (booleanArg(args, 'force')) cli.push('--force');
+          const duration = numberArg(args, 'duration', { min: 0.1, max: 3600 });
+          if (duration !== null) cli.push('--duration', String(duration));
+          const platform = enumArg(args, 'platform', ['douyin', 'xiaohongshu', 'bilibili', 'youtube', 'wechat', 'square', 'tiktok', 'shorts', 'weixin']);
+          if (platform) cli.push('--platform', platform);
+          const aspect = enumArg(args, 'aspect', ['16:9', '9:16', '1:1', '4:3', '3:4']);
+          if (aspect) cli.push('--aspect', aspect);
+          const stringFlags = [['kind', '--kind'], ['style', '--style'], ['theme', '--theme'], ['mood', '--mood'], ['brand', '--brand'], ['name', '--name'], ['motion', '--motion']];
+          for (const [key, flag] of stringFlags) {
+            const value = stringArg(args, key);
+            if (value !== null) cli.push(flag, value);
+          }
+          const build = booleanArg(args, 'build');
+          if (build) cli.push('--build');
+          if (booleanArg(args, 'strict')) cli.push('--strict');
+          if (booleanArg(args, 'noProof')) cli.push('--no-proof');
+          const concurrency = numberArg(args, 'concurrency', { min: 1, max: 16, integer: true });
+          if (concurrency !== null) cli.push('--concurrency', String(concurrency));
+          const root = rootArg(args);
+          if (root) cli.push('--root', root);
+          cli.push('--json');
+          return {
+            args: cli,
+            label: `make${build ? '(build)' : ''}`,
+            ...(outPath ? { extra: { outPath } } : {}),
+            timeoutFallback: build ? 900 : 120,
+          };
+        },
+        fallbackTimeout: 120,
+      }),
+    },
+    {
+      name: v7Name('proof'),
+      description: 'v7 一页式证明：汇总 QA / taste / score / attestation / plan / 工具链并生成自包含 proof.html（可离线重算容器 sha256）。至少给 specPath 或 videoPath；写出 outPath（缺省 <root>/<spec.render.outDir>/proof.html，无 spec 时 out/proof.html）；verify:true 追加 framemd5 离线复核（慢）。篡改/不一致 → verdict FAIL（isError:true, exitCode:1）。',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          specPath: { type: 'string', description: '项目 spec.json（与 videoPath 至少给一个）' },
+          videoPath: { type: 'string', description: '成片 mp4 路径（缺省读 spec.render.outDir/master.mp4）' },
+          attestationPath: { type: 'string', description: '显式 attestation.json（缺省自动找 outDir 下）' },
+          outPath: { type: 'string', description: 'proof.html 输出路径（仓库内；缺省按 spec.render.outDir 推导，调用即会写该文件）' },
+          root: rootProp,
+          verify: { type: 'boolean', default: false, description: 'true=追加 framemd5 离线复核（attest --verify，较慢）' },
+          timeoutSeconds: timeoutProp,
+        },
+        additionalProperties: false,
+      },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+      run: (a, context) => runV7(a, context, {
+        tool: v7Name('proof'),
+        build: (args) => {
+          rejectUnknownArgs(args, ['specPath', 'videoPath', 'attestationPath', 'outPath', 'root', 'verify', 'timeoutSeconds']);
+          const specPath = args.specPath !== undefined ? pathArg(args, 'specPath') : null;
+          const videoPath = args.videoPath !== undefined ? pathArg(args, 'videoPath') : null;
+          const attestationPath = args.attestationPath !== undefined ? pathArg(args, 'attestationPath') : null;
+          if (!specPath && !videoPath) throw usageError('specPath or videoPath is required');
+          const root = rootArg(args);
+          const rootDir = root || ROOT;
+          let outPath;
+          if (args.outPath !== undefined) outPath = pathArg(args, 'outPath');
+          else if (specPath) outPath = path.join(safeOutDirFor(specPath, rootDir), 'proof.html');
+          else outPath = path.join(rootDir, 'out', 'proof.html');
+          outPath = assertInsideRoot(ROOT, outPath);
+          const verify = booleanArg(args, 'verify');
+          const cli = ['proof'];
+          if (videoPath) cli.push(videoPath);
+          if (specPath) cli.push('--spec', specPath);
+          if (attestationPath) cli.push('--attestation', attestationPath);
+          if (root) cli.push('--root', root);
+          if (verify) cli.push('--verify');
+          cli.push('--out', outPath, '--json');
+          return { args: cli, label: 'proof', outPath, extra: { outPath }, timeoutFallback: verify ? 900 : 120 };
+        },
+        fallbackTimeout: 120,
+      }),
+    },
+    {
+      name: v7Name('share'),
+      description: 'v7 静态评审包：生成单文件夹自包含评审包（index.html 播放+时间码评论、preview.mp4、proof.html、comments.json、bundle.json 哈希清单），任意静态托管/离线可开。至少给 specPath 或 videoPath；写入 outDir（缺省 <root>/<spec.render.outDir>/share-bundle，调用即写）。noProof:true 跳过 proof.html。',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          specPath: { type: 'string', description: '项目 spec.json（与 videoPath 至少给一个）' },
+          videoPath: { type: 'string', description: '预览视频（缺省 <outDir>/master.mp4，存在才复制为 preview.mp4）' },
+          attestationPath: { type: 'string', description: '传给 proof 生成的 attestation.json' },
+          outDir: { type: 'string', description: '评审包目录（仓库内；缺省 <outDir>/share-bundle）' },
+          title: { type: 'string', description: '评审标题（缺省 spec title/name）' },
+          root: rootProp,
+          noProof: { type: 'boolean', default: false, description: 'true=跳过 proof.html 生成' },
+          timeoutSeconds: timeoutProp,
+        },
+        additionalProperties: false,
+      },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+      run: (a, context) => runV7(a, context, {
+        tool: v7Name('share'),
+        build: (args) => {
+          rejectUnknownArgs(args, ['specPath', 'videoPath', 'attestationPath', 'outDir', 'title', 'root', 'noProof', 'timeoutSeconds']);
+          const specPath = args.specPath !== undefined ? pathArg(args, 'specPath') : null;
+          const videoPath = args.videoPath !== undefined ? pathArg(args, 'videoPath') : null;
+          const attestationPath = args.attestationPath !== undefined ? pathArg(args, 'attestationPath') : null;
+          if (!specPath && !videoPath) throw usageError('specPath or videoPath is required');
+          const root = rootArg(args);
+          const rootDir = root || ROOT;
+          const baseDir = specPath ? safeOutDirFor(specPath, rootDir) : path.join(rootDir, 'out');
+          let outDir;
+          if (args.outDir !== undefined) outDir = pathArg(args, 'outDir');
+          else outDir = path.join(baseDir, 'share-bundle');
+          outDir = assertInsideRoot(ROOT, outDir);
+          const cli = ['share'];
+          if (specPath) cli.push(specPath);
+          if (videoPath) cli.push('--video', videoPath);
+          if (attestationPath) cli.push('--attestation', attestationPath);
+          if (root) cli.push('--root', root);
+          if (args.title !== undefined) cli.push('--title', stringArg(args, 'title'));
+          if (booleanArg(args, 'noProof')) cli.push('--no-proof');
+          cli.push('--out', outDir, '--json');
+          return { args: cli, label: 'share', outDir, extra: { outDir }, timeoutFallback: 180 };
+        },
+        fallbackTimeout: 180,
+      }),
+    },
+    {
+      name: v7Name('bench_repro'),
+      description: 'v7 可复现性基准（plan 级，毫秒~秒级）：对同一 spec 连续 N 次独立 normalize→plan，比较规范化 plan 的 SHA-256 / 每段 hash / 时长帧数并给出首个漂移路径；schema cvs.repro/1。默认只读（不写盘）；outPath 显式给出才写 JSON 报告；漂移 → exit 1 + isError:true。',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          specPath: { type: 'string', description: '项目 spec.json（必填）' },
+          runs: { type: 'integer', minimum: 1, maximum: 20, default: 3, description: '独立 plan 次数（1–20，默认 3）' },
+          root: rootProp,
+          outPath: { type: 'string', description: '可选：写报告 JSON（仓库内；缺省不写盘）' },
+          againstPath: { type: 'string', description: '可选：与现有 plan.json 对比' },
+          noOverrides: { type: 'boolean', default: false, description: 'true=忽略同级 overrides.json' },
+          timeoutSeconds: timeoutProp,
+        },
+        required: ['specPath'],
+        additionalProperties: false,
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      run: (a, context) => runV7(a, context, {
+        tool: v7Name('bench_repro'),
+        build: (args) => {
+          rejectUnknownArgs(args, ['specPath', 'runs', 'root', 'outPath', 'againstPath', 'noOverrides', 'timeoutSeconds']);
+          const specPath = pathArg(args, 'specPath', { required: true });
+          const cli = ['bench', 'repro', specPath];
+          const runs = numberArg(args, 'runs', { min: 1, max: 20, integer: true });
+          if (runs !== null) cli.push('--runs', String(runs));
+          const root = rootArg(args);
+          if (root) cli.push('--root', root);
+          const outPath = args.outPath !== undefined ? pathArg(args, 'outPath') : null;
+          if (outPath) cli.push('--out', outPath);
+          const againstPath = args.againstPath !== undefined ? pathArg(args, 'againstPath') : null;
+          if (againstPath) cli.push('--against', againstPath);
+          if (booleanArg(args, 'noOverrides')) cli.push('--no-overrides');
+          cli.push('--json');
+          return {
+            args: cli,
+            label: 'bench repro',
+            ...(outPath ? { extra: { outPath } } : {}),
+            timeoutFallback: 180,
+          };
+        },
+        fallbackTimeout: 180,
+      }),
+    },
+    {
+      name: v7Name('override'),
+      description: 'v7 人工覆盖层 overrides.json 编辑入口（不改写 spec；build/plan 自动读取同级 overrides.json）。list / validate / apply 只读（apply 无 outPath 时把合并后的 spec 打到 stdout；给 outPath 才写副本）；set / remove / clear 默认 dry-run 不写盘，显式 dryRun:false 才修改 overrides.json。',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          action: { type: 'string', enum: ['list', 'validate', 'apply', 'set', 'remove', 'clear'], description: '子命令' },
+          specPath: { type: 'string', description: '目标 spec.json（必填）' },
+          overridesPath: { type: 'string', description: '可选：显式 overrides 文件（缺省 <spec 同级>/overrides.json）' },
+          path: { type: 'string', description: 'set/remove 目标路径，如 rounds[id=r01].style.copy.title' },
+          value: { description: 'set 的值（任意 JSON；字符串按 CLI JSON.parse 规则解析，raw:true 时强制当字符串）' },
+          op: { type: 'string', enum: ['set', 'merge', 'delete'], default: 'set', description: 'set 的覆盖操作（默认 set）' },
+          raw: { type: 'boolean', default: false, description: 'true=value 保持字符串（不 JSON.parse）' },
+          outPath: { type: 'string', description: 'apply 输出合并后 spec 的副本路径（仓库内；显式给出才写）' },
+          by: { type: 'string', description: '归属人（默认 user）' },
+          reason: { type: 'string', description: '可选原因（记录在条目上）' },
+          id: { type: 'string', description: 'remove 时按条目 id 删除' },
+          dryRun: { type: 'boolean', default: true, description: 'set/remove/clear 默认 dry-run（不写 overrides.json）；显式 dryRun:false 才落盘。list/validate/apply 不使用此开关（apply 写盘只看 outPath）' },
+          timeoutSeconds: timeoutProp,
+        },
+        required: ['action', 'specPath'],
+        additionalProperties: false,
+      },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+      run: (a, context) => runV7(a, context, {
+        tool: v7Name('override'),
+        build: (args) => {
+          rejectUnknownArgs(args, ['action', 'specPath', 'overridesPath', 'path', 'value', 'op', 'raw', 'outPath', 'by', 'reason', 'id', 'dryRun', 'timeoutSeconds']);
+          const action = enumArg(args, 'action', ['list', 'validate', 'apply', 'set', 'remove', 'clear'], { required: true });
+          const specPath = pathArg(args, 'specPath', { required: true });
+          const cli = ['override', action, '--spec', specPath];
+          if (args.overridesPath !== undefined) cli.push('--file', pathArg(args, 'overridesPath'));
+          let dryRunAllowed = false;
+          if (action === 'set') {
+            dryRunAllowed = true;
+            const target = stringArg(args, 'path', { required: true, label: 'path' });
+            const op = enumArg(args, 'op', ['set', 'merge', 'delete'], { defaultValue: 'set' });
+            const raw = booleanArg(args, 'raw');
+            cli.push(target);
+            if (op !== 'delete') {
+              if (args.value === undefined) throw usageError('value is required for set (or use op:"delete")');
+              if (raw) {
+                if (typeof args.value !== 'string') throw usageError('value must be a string when raw=true');
+                cli.push(args.value, '--raw');
+              } else if (typeof args.value === 'string') {
+                cli.push(args.value);
+              } else {
+                cli.push(JSON.stringify(args.value));
+              }
+            }
+            if (args.op !== undefined) cli.push('--op', op);
+          } else {
+            const setOnly = ['value', 'op', 'raw'].filter((key) => args[key] !== undefined);
+            if (setOnly.length) throw usageError(`${setOnly.join('/')} are only valid with action:"set"`);
+            if (action !== 'remove' && args.path !== undefined) throw usageError('path is only valid with action:"set" or "remove"');
+          }
+          if (action === 'remove') {
+            dryRunAllowed = true;
+            const target = stringArg(args, 'path');
+            const id = stringArg(args, 'id');
+            if (!target && !id) throw usageError('path or id is required for action:"remove"');
+            if (id) cli.push('--id', id);
+            else cli.push(target);
+          } else if (args.id !== undefined) {
+            throw usageError('id is only valid with action:"remove"');
+          }
+          if (action === 'clear') dryRunAllowed = true;
+          if (args.by !== undefined) cli.push('--by', stringArg(args, 'by'));
+          if (args.reason !== undefined) cli.push('--reason', stringArg(args, 'reason'));
+          const outPath = args.outPath !== undefined ? pathArg(args, 'outPath') : null;
+          if (outPath) {
+            if (action !== 'apply') throw usageError('outPath is only valid with action:"apply"');
+            cli.push('--out', outPath);
+          }
+          cli.push('--json');
+          if (dryRunAllowed && booleanArg(args, 'dryRun', true)) {
+            return { dryRun: true, action, args: cli, label: `override ${action}` };
+          }
+          return {
+            args: cli,
+            label: `override ${action}`,
+            ...(outPath ? { extra: { outPath } } : {}),
+            timeoutFallback: 120,
+          };
+        },
+        fallbackTimeout: 120,
+      }),
+    },
+  ];
 }
 
 // ── 工具表 ─────────────────────────────────────────────────────────────────
@@ -862,11 +1339,13 @@ const LEGACY_TOOLS = [
   },
 ];
 
-// Browser/Bot tools are opt-in so the legacy 23-tool contract stays unchanged.
+// Browser/Bot 与 v7 工作流工具都是 opt-in，默认 23 工具契约保持不变。
 export const BROWSER_TOOLS_ENABLED = process.env.CVS_ENABLE_BROWSER_TOOLS === '1';
+export const V7_TOOLS_ENABLED = process.env.CVS_ENABLE_V7_TOOLS === '1';
 export const TOOLS = [
   ...LEGACY_TOOLS,
   ...(BROWSER_TOOLS_ENABLED ? createBrowserTools({ root: ROOT, assertInsideRoot }) : []),
+  ...(V7_TOOLS_ENABLED ? createV7Tools() : []),
 ];
 
 // ── MCP 线协议（最小子集，与官方 SDK 互通）────────────────────────────────

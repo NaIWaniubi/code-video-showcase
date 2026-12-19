@@ -1,0 +1,47 @@
+{
+  "schema": "cvs.block/1",
+  "id": "comparison-before-after",
+  "name": "前后对比",
+  "category": "comparison",
+  "description": "改造前 / 改造后对照卡，突出变化幅度。",
+  "version": "1.0.0",
+  "license": "MIT",
+  "author": "code-video-showcase",
+  "scope": "round",
+  "params": [
+    "card.first",
+    "card.keyword",
+    "style.copy.title",
+    "style.copy.subtitle"
+  ],
+  "tags": [
+    "comparison",
+    "before",
+    "after"
+  ],
+  "patch": {
+    "version": 1,
+    "items": [
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].card.first",
+        "value": "之前"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].card.keyword",
+        "value": "之后"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].style.copy.title",
+        "value": "改造前 / 改造后"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].style.copy.subtitle",
+        "value": "耗时 -80% · 质量 +2 档"
+      }
+    ]
+  }
+}

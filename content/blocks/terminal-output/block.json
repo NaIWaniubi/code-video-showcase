@@ -1,0 +1,46 @@
+{
+  "schema": "cvs.block/1",
+  "id": "terminal-output",
+  "name": "终端输出",
+  "category": "terminal",
+  "description": "终端输出结果卡，用 ✓ 展示各阶段通过。",
+  "version": "1.0.0",
+  "license": "MIT",
+  "author": "code-video-showcase",
+  "scope": "round",
+  "params": [
+    "card.first",
+    "card.keyword",
+    "style.copy.title",
+    "style.copy.subtitle"
+  ],
+  "tags": [
+    "terminal",
+    "output"
+  ],
+  "patch": {
+    "version": 1,
+    "items": [
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].card.first",
+        "value": "输出"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].card.keyword",
+        "value": "全部通过 ✓"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].style.copy.title",
+        "value": "✓ plan  ✓ render  ✓ qa"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].style.copy.subtitle",
+        "value": "耗时 42.6s · 0 错误"
+      }
+    ]
+  }
+}

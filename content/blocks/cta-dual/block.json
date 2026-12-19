@@ -1,0 +1,34 @@
+{
+  "schema": "cvs.block/1",
+  "id": "cta-dual",
+  "name": "双入口 CTA",
+  "category": "cta",
+  "description": "关注 + 领取双动作 CTA，适合引流私域与资料包。",
+  "version": "1.0.0",
+  "license": "MIT",
+  "author": "code-video-showcase",
+  "scope": "global",
+  "params": [
+    "meta.cta",
+    "ending.capsule"
+  ],
+  "tags": [
+    "cta",
+    "dual"
+  ],
+  "patch": {
+    "version": 1,
+    "items": [
+      {
+        "op": "set",
+        "path": "meta.cta",
+        "value": "关注公众号 · 回复「模板」领取"
+      },
+      {
+        "op": "set",
+        "path": "ending.capsule",
+        "value": "关注 + 领取模板"
+      }
+    ]
+  }
+}

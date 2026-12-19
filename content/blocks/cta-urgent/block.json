@@ -1,0 +1,34 @@
+{
+  "schema": "cvs.block/1",
+  "id": "cta-urgent",
+  "name": "强行动 CTA",
+  "category": "cta",
+  "description": "带截止时间的强行动号召，结尾角标同步强化紧迫感。",
+  "version": "1.0.0",
+  "license": "MIT",
+  "author": "code-video-showcase",
+  "scope": "global",
+  "params": [
+    "meta.cta",
+    "ending.capsule"
+  ],
+  "tags": [
+    "cta",
+    "urgent"
+  ],
+  "patch": {
+    "version": 1,
+    "items": [
+      {
+        "op": "set",
+        "path": "meta.cta",
+        "value": "今天最后一天 · 立即预约"
+      },
+      {
+        "op": "set",
+        "path": "ending.capsule",
+        "value": "立即预约"
+      }
+    ]
+  }
+}

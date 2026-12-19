@@ -1,0 +1,47 @@
+{
+  "schema": "cvs.block/1",
+  "id": "stat-big-number",
+  "name": "数据大数字",
+  "category": "stat",
+  "description": "用超大数字（120%）做视觉锤，副标题给出同比口径。",
+  "version": "1.0.0",
+  "license": "MIT",
+  "author": "code-video-showcase",
+  "scope": "round",
+  "params": [
+    "card.first",
+    "card.keyword",
+    "style.copy.title",
+    "style.copy.subtitle"
+  ],
+  "tags": [
+    "stat",
+    "big",
+    "number"
+  ],
+  "patch": {
+    "version": 1,
+    "items": [
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].card.first",
+        "value": "增长"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].card.keyword",
+        "value": "120%"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].style.copy.title",
+        "value": "120%"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].style.copy.subtitle",
+        "value": "同比增长 · 季度数据"
+      }
+    ]
+  }
+}

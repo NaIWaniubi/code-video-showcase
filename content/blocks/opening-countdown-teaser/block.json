@@ -1,0 +1,41 @@
+{
+  "schema": "cvs.block/1",
+  "id": "opening-countdown-teaser",
+  "name": "开场倒计时预告",
+  "category": "opening",
+  "description": "以「倒计时 3 秒」造势，适合发布会、活动与上新前的短预告开场。",
+  "version": "1.0.0",
+  "license": "MIT",
+  "author": "code-video-showcase",
+  "scope": "global",
+  "params": [
+    "meta.title",
+    "opening.sub",
+    "opening.capsule"
+  ],
+  "tags": [
+    "opening",
+    "countdown",
+    "teaser"
+  ],
+  "patch": {
+    "version": 1,
+    "items": [
+      {
+        "op": "set",
+        "path": "meta.title",
+        "value": "倒计时 3 秒开始"
+      },
+      {
+        "op": "set",
+        "path": "opening.sub",
+        "value": "准备好，马上进入正片"
+      },
+      {
+        "op": "set",
+        "path": "opening.capsule",
+        "value": "COUNTDOWN · 03"
+      }
+    ]
+  }
+}

@@ -95,6 +95,12 @@ export const UNIT_SUITES = [
   'ingest/test-edl.mjs',
   'scripts/test-test-all.mjs',
   'scripts/test-ref-video-harness.mjs',
+  'scripts/test-blocks.mjs',
+  'scripts/test-theme-tokens.mjs',
+  'scripts/test-batch.mjs',
+  'scripts/test-import-otio.mjs',
+  'scripts/test-version-diff.mjs',
+  'scripts/test-mcp-v7.mjs',
   // v7: override layer / new CLI surface / Studio BYO-LLM agent / Skills 2.0 / adoption surface
   'scripts/test-overrides.mjs',
   'scripts/test-v7-cli.mjs',
@@ -141,6 +147,7 @@ export const INTEGRATION_SUITES = [
   'scripts/test-cache-identity.mjs',
   'scripts/test-audio-premium.mjs',
   'scripts/test-voice-captions.mjs',
+  'scripts/test-qa-metrics.mjs',
 ];
 
 /** Real Chrome/render suites; part of the integration layer. */

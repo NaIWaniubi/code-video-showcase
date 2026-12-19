@@ -1,0 +1,46 @@
+{
+  "schema": "cvs.block/1",
+  "id": "terminal-install",
+  "name": "终端安装",
+  "category": "terminal",
+  "description": "终端安装命令卡，突出「3 秒完成」的低门槛。",
+  "version": "1.0.0",
+  "license": "MIT",
+  "author": "code-video-showcase",
+  "scope": "round",
+  "params": [
+    "card.first",
+    "card.keyword",
+    "style.copy.title",
+    "style.copy.subtitle"
+  ],
+  "tags": [
+    "terminal",
+    "install"
+  ],
+  "patch": {
+    "version": 1,
+    "items": [
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].card.first",
+        "value": "$ 安装"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].card.keyword",
+        "value": "3 秒完成"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].style.copy.title",
+        "value": "$ npm i -g code-video-showcase"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].style.copy.subtitle",
+        "value": "安装完成后即可出片"
+      }
+    ]
+  }
+}

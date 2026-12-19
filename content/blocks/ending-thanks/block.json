@@ -1,0 +1,34 @@
+{
+  "schema": "cvs.block/1",
+  "id": "ending-thanks",
+  "name": "结尾致谢",
+  "category": "ending",
+  "description": "克制的致谢收尾，配一句关注引导，适合系列片与栏目化内容。",
+  "version": "1.0.0",
+  "license": "MIT",
+  "author": "code-video-showcase",
+  "scope": "global",
+  "params": [
+    "ending.capsule",
+    "meta.cta"
+  ],
+  "tags": [
+    "ending",
+    "thanks"
+  ],
+  "patch": {
+    "version": 1,
+    "items": [
+      {
+        "op": "set",
+        "path": "ending.capsule",
+        "value": "感谢观看"
+      },
+      {
+        "op": "set",
+        "path": "meta.cta",
+        "value": "关注我们 · 下期见"
+      }
+    ]
+  }
+}

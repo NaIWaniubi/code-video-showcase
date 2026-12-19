@@ -169,6 +169,13 @@ node bin/cvs.mjs proof --spec project.spec.json           # out/proof.html：自
 node bin/cvs.mjs bench repro project.spec.json --runs 3   # 可复现基准：N 次 plan 逐字节一致率 + 首漂移路径
 node bin/cvs.mjs share project.spec.json --out review-bundle/   # 静态评审包：播放 + 时间码评论 + Proof + sha256 清单
 node bin/cvs.mjs make --list-cases            # 24 领域已验证 starter 案例；--from-case <id> 一键起步
+node bin/cvs.mjs blocks list --json             # 50 积木 registry（21 分类）+ 自包含画廊 assets/blocks.html
+node bin/cvs.mjs add <block-id> --spec project.spec.json --round r01 --out project.block.spec.json
+node bin/cvs.mjs theme import tokens.json --spec project.spec.json --apply   # DTCG/平铺 design tokens → accent override patch
+node bin/cvs.mjs batch data.csv --template project.spec.json --out out/batch # CSV → 每行一份 spec + manifest + failures
+node bin/cvs.mjs import otio timeline.otio --spec project.spec.json --out patch.json   # OTIO 导入/结构 patch
+node bin/cvs.mjs diff a.json b.json --out diff.html   # spec/plan 版本差异报告（自包含 HTML）
+node bin/cvs.mjs metrics out/master.mp4 --json        # pHash 重复帧 + 闪变筛查（advisory）
 ```
 
 - **Studio AI 助手（BYO-LLM，默认关闭零外连）**：`/api/studio/agent` 只产出 typed spec ops（`set`/`merge`/`delete`，白名单根字段），先显示 before→after diff，再应用到项目（走自动保存 + 撤销栈），不直接写文件。配置 `CVS_LLM_BASE_URL`、`CVS_LLM_MODEL`（`CVS_LLM_API_KEY`；`CVS_LLM_PROVIDER=anthropic|ollama` 可选）后重启 `cvs ui` 生效。
@@ -210,7 +217,7 @@ cp -r cvs-verifiable-video .agents/skills/code-video-showcase
 
 资源包括 spec Schema、v6 路线图、Agent Skill 与错误码契约；提示词模板覆盖创建、审片与构建排障。需要网络接入时可启用 `node mcp/server.mjs --http --host 127.0.0.1 --port 8765`；非 loopback 必须提供 bearer token。
 
-Browser/Bot 工具默认关闭，保持旧客户端契约；设置 `CVS_ENABLE_BROWSER_TOOLS=1` 后追加 Profile、会话、历史、动作与 Bot 运行工具。`cvs_browser_act` / `cvs_bot_run` 默认 dry-run，只有 `dryRun:false` 才执行；`cvs_browser_save_state` 显式调用即写 0600 state。
+Browser/Bot 工具默认关闭，保持旧客户端契约；设置 `CVS_ENABLE_BROWSER_TOOLS=1` 后追加 Profile、会话、历史、动作与 Bot 运行工具。v7 新增 opt-in 组 `CVS_ENABLE_V7_TOOLS=1`：追加 `cvs_make`、`cvs_proof`、`cvs_share`、`cvs_bench_repro`、`cvs_override` 五项（与 Browser 同开共 36 项，默认 23 项逐字段不变）。`cvs_browser_act` / `cvs_bot_run` 默认 dry-run，只有 `dryRun:false` 才执行；`cvs_browser_save_state` 显式调用即写 0600 state。
 
 ### Agent 接入（Browser/Bot 最短路径）
 

@@ -1,0 +1,41 @@
+{
+  "schema": "cvs.block/1",
+  "id": "opening-hero-title",
+  "name": "开场大标题",
+  "category": "opening",
+  "description": "开场黄金三件套：主标题 + 副标题 + 顶部胶囊角标，一句话讲清主题、利益点与场合。",
+  "version": "1.0.0",
+  "license": "MIT",
+  "author": "code-video-showcase",
+  "scope": "global",
+  "params": [
+    "meta.title",
+    "opening.sub",
+    "opening.capsule"
+  ],
+  "tags": [
+    "opening",
+    "hero",
+    "title"
+  ],
+  "patch": {
+    "version": 1,
+    "items": [
+      {
+        "op": "set",
+        "path": "meta.title",
+        "value": "纯代码卡点视频"
+      },
+      {
+        "op": "set",
+        "path": "opening.sub",
+        "value": "6 种画风 · 120 BPM · 逐帧可复现"
+      },
+      {
+        "op": "set",
+        "path": "opening.capsule",
+        "value": "2026 · 新品发布"
+      }
+    ]
+  }
+}

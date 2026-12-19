@@ -1,0 +1,41 @@
+{
+  "schema": "cvs.block/1",
+  "id": "opening-question-hook",
+  "name": "开场提问钩子",
+  "category": "opening",
+  "description": "用一句与观众切身相关的问题开场，配短副标题制造好奇与停留。",
+  "version": "1.0.0",
+  "license": "MIT",
+  "author": "code-video-showcase",
+  "scope": "global",
+  "params": [
+    "meta.title",
+    "opening.sub",
+    "opening.capsule"
+  ],
+  "tags": [
+    "opening",
+    "question",
+    "hook"
+  ],
+  "patch": {
+    "version": 1,
+    "items": [
+      {
+        "op": "set",
+        "path": "meta.title",
+        "value": "为什么你的视频总差一口气？"
+      },
+      {
+        "op": "set",
+        "path": "opening.sub",
+        "value": "3 个问题，找到卡点密码"
+      },
+      {
+        "op": "set",
+        "path": "opening.capsule",
+        "value": "开场 · 提问"
+      }
+    ]
+  }
+}

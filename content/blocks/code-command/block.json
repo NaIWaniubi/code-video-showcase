@@ -1,0 +1,46 @@
+{
+  "schema": "cvs.block/1",
+  "id": "code-command",
+  "name": "命令行",
+  "category": "code",
+  "description": "命令行演示卡，副标题用箭头串起执行链路。",
+  "version": "1.0.0",
+  "license": "MIT",
+  "author": "code-video-showcase",
+  "scope": "round",
+  "params": [
+    "card.first",
+    "card.keyword",
+    "style.copy.title",
+    "style.copy.subtitle"
+  ],
+  "tags": [
+    "code",
+    "command"
+  ],
+  "patch": {
+    "version": 1,
+    "items": [
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].card.first",
+        "value": "命令"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].card.keyword",
+        "value": "一键运行"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].style.copy.title",
+        "value": "cvs build --strict"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].style.copy.subtitle",
+        "value": "校验 → 渲染 → 合成 → QA"
+      }
+    ]
+  }
+}

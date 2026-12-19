@@ -1,0 +1,46 @@
+{
+  "schema": "cvs.block/1",
+  "id": "social-users",
+  "name": "用户口碑",
+  "category": "social",
+  "description": "用「10 万+ 创作者在用」做从众背书，配星级口碑。",
+  "version": "1.0.0",
+  "license": "MIT",
+  "author": "code-video-showcase",
+  "scope": "round",
+  "params": [
+    "card.first",
+    "card.keyword",
+    "style.copy.title",
+    "style.copy.subtitle"
+  ],
+  "tags": [
+    "social",
+    "users"
+  ],
+  "patch": {
+    "version": 1,
+    "items": [
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].card.first",
+        "value": "口碑"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].card.keyword",
+        "value": "10 万+"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].style.copy.title",
+        "value": "10 万+ 创作者在用"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].style.copy.subtitle",
+        "value": "平均 4.9 星好评"
+      }
+    ]
+  }
+}

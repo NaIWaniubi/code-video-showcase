@@ -1,0 +1,46 @@
+{
+  "schema": "cvs.block/1",
+  "id": "steps-timeline",
+  "name": "时间线步骤",
+  "category": "steps",
+  "description": "用时间节点组织步骤（第 1 天 / 第 7 天 / 第 30 天），适合计划与陪跑。",
+  "version": "1.0.0",
+  "license": "MIT",
+  "author": "code-video-showcase",
+  "scope": "round",
+  "params": [
+    "card.first",
+    "card.keyword",
+    "style.copy.title",
+    "style.copy.subtitle"
+  ],
+  "tags": [
+    "steps",
+    "timeline"
+  ],
+  "patch": {
+    "version": 1,
+    "items": [
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].card.first",
+        "value": "0→1"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].card.keyword",
+        "value": "时间线"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].style.copy.title",
+        "value": "第 1 天 · 第 7 天 · 第 30 天"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].style.copy.subtitle",
+        "value": "每个节点都有明确产出"
+      }
+    ]
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "schema": "cvs.block/1",
+  "id": "countdown-deadline",
+  "name": "截止倒计时",
+  "category": "countdown",
+  "description": "倒计时天数 + 精确时间，制造报名截止的紧迫感。",
+  "version": "1.0.0",
+  "license": "MIT",
+  "author": "code-video-showcase",
+  "scope": "round",
+  "params": [
+    "card.first",
+    "card.keyword",
+    "style.copy.title",
+    "style.copy.subtitle"
+  ],
+  "tags": [
+    "countdown",
+    "deadline"
+  ],
+  "patch": {
+    "version": 1,
+    "items": [
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].card.first",
+        "value": "距截止"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].card.keyword",
+        "value": "还剩 3 天"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].style.copy.title",
+        "value": "03 天 12:00:00"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].style.copy.subtitle",
+        "value": "报名通道即将关闭"
+      }
+    ]
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "schema": "cvs.block/1",
+  "id": "social-logos",
+  "name": "客户见证",
+  "category": "social",
+  "description": "客户数量 + 行业覆盖的社交证明卡。",
+  "version": "1.0.0",
+  "license": "MIT",
+  "author": "code-video-showcase",
+  "scope": "round",
+  "params": [
+    "card.first",
+    "card.keyword",
+    "style.copy.title",
+    "style.copy.subtitle"
+  ],
+  "tags": [
+    "social",
+    "logos"
+  ],
+  "patch": {
+    "version": 1,
+    "items": [
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].card.first",
+        "value": "合作"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].card.keyword",
+        "value": "200+ 品牌"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].style.copy.title",
+        "value": "200+ 品牌的选择"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].style.copy.subtitle",
+        "value": "科技 · 教育 · 电商 · 本地生活"
+      }
+    ]
+  }
+}

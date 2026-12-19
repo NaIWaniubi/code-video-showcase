@@ -1,0 +1,46 @@
+{
+  "schema": "cvs.block/1",
+  "id": "chart-trend",
+  "name": "趋势图",
+  "category": "chart",
+  "description": "12 个月趋势线卡，用数字范围概括曲线走势。",
+  "version": "1.0.0",
+  "license": "MIT",
+  "author": "code-video-showcase",
+  "scope": "round",
+  "params": [
+    "card.first",
+    "card.keyword",
+    "style.copy.title",
+    "style.copy.subtitle"
+  ],
+  "tags": [
+    "chart",
+    "trend"
+  ],
+  "patch": {
+    "version": 1,
+    "items": [
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].card.first",
+        "value": "趋势"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].card.keyword",
+        "value": "一路上扬"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].style.copy.title",
+        "value": "12 个月趋势线"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].style.copy.subtitle",
+        "value": "从 0 到 100 万"
+      }
+    ]
+  }
+}

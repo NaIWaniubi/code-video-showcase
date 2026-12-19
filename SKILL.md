@@ -69,6 +69,10 @@ MCP 配置加 `env:{"CVS_ENABLE_BROWSER_TOOLS":"1"}`，启用：`cvs_browser_pro
 - **`cvs taste <spec>`** — 14 条确定性审美规则：error 硬拦 / warning 扣分（100−Σw）/ advisory 永不拦；数据 `schema/taste-rules.json` × 实现 `scripts/taste.mjs`；豁免 `.cvs/waivers.json`（error 不可豁免）。`build --strict` 语境下是 ship 前置闸。
 - **`cvs attest <out.mp4> [--verify]`** — 四层哈希证书（容器 / 帧 / 工具链 / 段哈希），`--verify` 离线分层复核；帧同容器异 = mux 抖动，帧异 = FAIL。浏览器快速入口 `cvs ui` → `/app/verify/`，帧层仍须 CLI 重算。
 
+## v7 新增动词
+
+`cvs setup` · `cvs make` · `cvs override` · `cvs proof` · `cvs bench repro` · `cvs share` · `cvs blocks list|show|add|gallery` · `cvs add <id>` · `cvs theme import` · `cvs batch` · `cvs import otio` · `cvs diff` · `cvs metrics`。
+
 ## Skills 2.0（子技能包，按需加载）
 
 | Skill | 何时用 |

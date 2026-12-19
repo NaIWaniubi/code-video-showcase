@@ -1,0 +1,46 @@
+{
+  "schema": "cvs.block/1",
+  "id": "price-discount",
+  "name": "限时优惠",
+  "category": "price",
+  "description": "原价 + 优惠价对比，配首发限时限量文案。",
+  "version": "1.0.0",
+  "license": "MIT",
+  "author": "code-video-showcase",
+  "scope": "round",
+  "params": [
+    "card.first",
+    "card.keyword",
+    "style.copy.title",
+    "style.copy.subtitle"
+  ],
+  "tags": [
+    "price",
+    "discount"
+  ],
+  "patch": {
+    "version": 1,
+    "items": [
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].card.first",
+        "value": "限时"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].card.keyword",
+        "value": "立减 ¥80"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].style.copy.title",
+        "value": "¥199 → ¥119"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].style.copy.subtitle",
+        "value": "首发 7 天 · 仅限前 100 名"
+      }
+    ]
+  }
+}

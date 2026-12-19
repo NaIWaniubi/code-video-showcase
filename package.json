@@ -43,7 +43,8 @@
     "hooks",
     "plugin-skills",
     "skills",
-    "packages"
+    "packages",
+    "assets/blocks.html"
   ],
   "engines": {
     "node": ">=22"
@@ -176,7 +177,13 @@
     "test:browser-features": "node scripts/test-browser-session.mjs && node scripts/test-browser-locator.mjs && node scripts/test-browser-assertion.mjs && node scripts/test-browser-observability.mjs && node scripts/test-browser-secrets.mjs && node scripts/test-browser-interactions.mjs && node scripts/test-browser-executable.mjs && node scripts/test-browser-bot.mjs && node scripts/test-mcp-browser.mjs && node scripts/test-bot-api.mjs && node scripts/test-browser-ui.mjs && node scripts/test-http-guard.mjs",
     "browser": "node bin/cvs-browser.mjs",
     "bot": "node bin/cvs-bot.mjs",
-    "bot-server": "node bin/cvs-bot-server.mjs"
+    "bot-server": "node bin/cvs-bot-server.mjs",
+    "test:blocks": "node scripts/blocks.mjs --help >/dev/null && node scripts/test-blocks.mjs",
+    "test:theme-tokens": "node scripts/test-theme-tokens.mjs",
+    "test:batch": "node scripts/test-batch.mjs",
+    "test:import-otio": "node scripts/test-import-otio.mjs",
+    "test:version-diff": "node scripts/test-version-diff.mjs",
+    "test:mcp-v7": "node scripts/test-mcp-v7.mjs"
   },
   "dependencies": {
     "@fontsource/inter": "^5.3.0",

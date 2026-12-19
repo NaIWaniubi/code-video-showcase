@@ -1,0 +1,46 @@
+{
+  "schema": "cvs.block/1",
+  "id": "quote-author",
+  "name": "署名引用",
+  "category": "quote",
+  "description": "带作者或机构署名的引用卡，适合观点、访谈与播客金句。",
+  "version": "1.0.0",
+  "license": "MIT",
+  "author": "code-video-showcase",
+  "scope": "round",
+  "params": [
+    "card.first",
+    "card.keyword",
+    "style.copy.title",
+    "style.copy.subtitle"
+  ],
+  "tags": [
+    "quote",
+    "author"
+  ],
+  "patch": {
+    "version": 1,
+    "items": [
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].card.first",
+        "value": "引用"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].card.keyword",
+        "value": "节奏"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].style.copy.title",
+        "value": "「节奏，是视频的呼吸。」"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].style.copy.subtitle",
+        "value": "—— 青瓷实验室 · 主理人"
+      }
+    ]
+  }
+}

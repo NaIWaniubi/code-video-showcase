@@ -1,0 +1,46 @@
+{
+  "schema": "cvs.block/1",
+  "id": "rating-stars",
+  "name": "星级评分",
+  "category": "rating",
+  "description": "五星评分卡，副标题给出评分人数背书。",
+  "version": "1.0.0",
+  "license": "MIT",
+  "author": "code-video-showcase",
+  "scope": "round",
+  "params": [
+    "card.first",
+    "card.keyword",
+    "style.copy.title",
+    "style.copy.subtitle"
+  ],
+  "tags": [
+    "rating",
+    "stars"
+  ],
+  "patch": {
+    "version": 1,
+    "items": [
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].card.first",
+        "value": "评分"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].card.keyword",
+        "value": "★★★★★"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].style.copy.title",
+        "value": "★★★★★ 4.9 / 5.0"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].style.copy.subtitle",
+        "value": "来自 2,300 位创作者"
+      }
+    ]
+  }
+}

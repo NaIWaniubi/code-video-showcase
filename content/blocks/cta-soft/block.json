@@ -1,0 +1,28 @@
+{
+  "schema": "cvs.block/1",
+  "id": "cta-soft",
+  "name": "软性 CTA",
+  "category": "cta",
+  "description": "低压力关注引导，适合内容型与科普型视频的结尾。",
+  "version": "1.0.0",
+  "license": "MIT",
+  "author": "code-video-showcase",
+  "scope": "global",
+  "params": [
+    "meta.cta"
+  ],
+  "tags": [
+    "cta",
+    "soft"
+  ],
+  "patch": {
+    "version": 1,
+    "items": [
+      {
+        "op": "set",
+        "path": "meta.cta",
+        "value": "想看更多，点个关注"
+      }
+    ]
+  }
+}

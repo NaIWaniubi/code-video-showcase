@@ -1,0 +1,46 @@
+{
+  "schema": "cvs.block/1",
+  "id": "rating-score",
+  "name": "评分数字",
+  "category": "rating",
+  "description": "10 分制口碑评分卡，突出榜单与编辑推荐背书。",
+  "version": "1.0.0",
+  "license": "MIT",
+  "author": "code-video-showcase",
+  "scope": "round",
+  "params": [
+    "card.first",
+    "card.keyword",
+    "style.copy.title",
+    "style.copy.subtitle"
+  ],
+  "tags": [
+    "rating",
+    "score"
+  ],
+  "patch": {
+    "version": 1,
+    "items": [
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].card.first",
+        "value": "口碑"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].card.keyword",
+        "value": "9.2 分"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].style.copy.title",
+        "value": "9.2 / 10"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].style.copy.subtitle",
+        "value": "年度工具榜 · 编辑推荐"
+      }
+    ]
+  }
+}

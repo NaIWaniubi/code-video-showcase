@@ -1,0 +1,46 @@
+{
+  "schema": "cvs.block/1",
+  "id": "comparison-vs",
+  "name": "对比 PK",
+  "category": "comparison",
+  "description": "左右对比结构（传统做法 vs 代码生成），副标题给出量化差距。",
+  "version": "1.0.0",
+  "license": "MIT",
+  "author": "code-video-showcase",
+  "scope": "round",
+  "params": [
+    "card.first",
+    "card.keyword",
+    "style.copy.title",
+    "style.copy.subtitle"
+  ],
+  "tags": [
+    "comparison",
+    "vs"
+  ],
+  "patch": {
+    "version": 1,
+    "items": [
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].card.first",
+        "value": "对比"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].card.keyword",
+        "value": "A vs B"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].style.copy.title",
+        "value": "传统做法 vs 代码生成"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].style.copy.subtitle",
+        "value": "3 天 → 3 分钟"
+      }
+    ]
+  }
+}

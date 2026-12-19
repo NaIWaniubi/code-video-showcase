@@ -2261,6 +2261,108 @@
       "exit": 10,
       "meaning": "cvs make --from-case 指定的案例 id 不在 content/cases/index.json 中",
       "action": "运行 cvs make --list-cases 查看 24 个可用案例 id"
+    },
+    "E_QA_METRICS": {
+      "phase": "qa",
+      "exit": 14,
+      "meaning": "cvs qa-metrics 输入/ffmpeg 不可用，无法采样灰度帧",
+      "action": "检查视频路径与 ffmpeg/FFMPEG_EXE"
+    },
+    "E_QA_METRICS_FFMPEG": {
+      "phase": "qa",
+      "exit": 14,
+      "meaning": "ffmpeg 采样失败（视频损坏或缩放滤镜不可用）",
+      "action": "先用 ffprobe 验证视频可解码，再重试"
+    },
+    "E_BLOCK_NOT_FOUND": {
+      "phase": "blocks",
+      "exit": 10,
+      "meaning": "cvs blocks show/add 指定的积木 id 不在 content/blocks/index.json",
+      "action": "运行 cvs blocks list 查看 50 个积木 id"
+    },
+    "E_BLOCK_INDEX": {
+      "phase": "blocks",
+      "exit": 10,
+      "meaning": "index.json / block.json 缺失、损坏、schema 不识别或内容 hash 漂移",
+      "action": "恢复 block 文件或重算 index hash（重跑 gallery 会复核全部 block）"
+    },
+    "E_BLOCK_ROUND": {
+      "phase": "blocks",
+      "exit": 10,
+      "meaning": "--round 非法（不符 SAFE_ID_RE）或 rounds[id=<round>] 不在 spec",
+      "action": "省略 --round 用默认 r01，或传 spec 中存在的轮次 id"
+    },
+    "E_BLOCK_PATCH": {
+      "phase": "blocks",
+      "exit": 10,
+      "meaning": "patch 形状非法或路径失效/0 op/scope 与 {{round}} 不一致",
+      "action": "cvs blocks show <id> 核对路径与 params"
+    },
+    "E_BLOCK_VALIDATE": {
+      "phase": "blocks",
+      "exit": 10,
+      "meaning": "套用后的 spec 过不了 normalizeSpec/validateSpec",
+      "action": "按 issue path 修目标 spec 基础错误后重试；失败时不写盘"
+    },
+    "E_BLOCK_SPEC": {
+      "phase": "blocks",
+      "exit": 10,
+      "meaning": "--spec 文件不是合法 JSON 或不是 spec 对象",
+      "action": "确认 --spec 指向可解析的 project.spec.json"
+    },
+    "E_BLOCK_OUT": {
+      "phase": "blocks",
+      "exit": 10,
+      "meaning": "--out 指向输入 spec 却未带 --apply，或写盘失败",
+      "action": "用 --apply 原地回写，或 --out 换目标文件"
+    },
+    "E_BLOCK": {
+      "phase": "blocks",
+      "exit": 10,
+      "meaning": "blocks 命令未预期失败（兜底）",
+      "action": "运行 cvs blocks list --json 复现并上报 stderr"
+    },
+    "E_THEME_READ": {
+      "phase": "spec",
+      "exit": 10,
+      "meaning": "theme import 读/解析 tokens 或 --spec 文件失败",
+      "action": "确认 tokens.json 与 --spec 路径存在且是合法 JSON"
+    },
+    "E_THEME_TOKEN": {
+      "phase": "spec",
+      "exit": 10,
+      "meaning": "tokens 无识别 accent 或 accent 不是 #rgb/#rrggbb",
+      "action": "提供 DTCG color.accent.$value 或平铺 {\"accent\":\"#hex\"}"
+    },
+    "E_THEME_APPLY": {
+      "phase": "spec",
+      "exit": 10,
+      "meaning": "theme patch 应用产生 override warning 或引入 validateSpec error",
+      "action": "先修 spec 自身 normalizeSpec/validateSpec 错误"
+    },
+    "E_BATCH_READ": {
+      "phase": "spec",
+      "exit": 10,
+      "meaning": "batch 读/解析 CSV 或模板失败",
+      "action": "检查 CSV 引号与表头、模板路径；坏行明细见 failures.json"
+    },
+    "E_BATCH_TEMPLATE": {
+      "phase": "spec",
+      "exit": 10,
+      "meaning": "batch 模板 spec 未通过 normalizeSpec + validateSpec",
+      "action": "先用 cvs lint / plan 修好模板 spec 再批产"
+    },
+    "E_OTIO_READ": {
+      "phase": "spec",
+      "exit": 10,
+      "meaning": "OTIO 文件读不到或不是合法 JSON",
+      "action": "检查路径/JSON 语法或重新 cvs edit --otio 导出"
+    },
+    "E_OTIO_FORMAT": {
+      "phase": "spec",
+      "exit": 10,
+      "meaning": "OTIO 结构缺失或不合法（tracks/clips/source_range/轮次/时长/帧率/>24 轮/patch 自检）",
+      "action": "用标准 OTIO 工具或 cvs edit --otio 重新导出"
     }
   }
 }

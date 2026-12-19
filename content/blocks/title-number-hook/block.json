@@ -1,0 +1,29 @@
+{
+  "schema": "cvs.block/1",
+  "id": "title-number-hook",
+  "name": "标题数字承诺",
+  "category": "title",
+  "description": "「数字 + 结果」结构的标题，承诺可感知的收益，适合教程与工具类内容。",
+  "version": "1.0.0",
+  "license": "MIT",
+  "author": "code-video-showcase",
+  "scope": "global",
+  "params": [
+    "meta.title"
+  ],
+  "tags": [
+    "title",
+    "number",
+    "hook"
+  ],
+  "patch": {
+    "version": 1,
+    "items": [
+      {
+        "op": "set",
+        "path": "meta.title",
+        "value": "3 步做出爆款卡点视频"
+      }
+    ]
+  }
+}

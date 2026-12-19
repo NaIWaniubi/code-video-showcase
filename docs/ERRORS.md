@@ -18,7 +18,7 @@
 
 脚本可以用退出码做粗分流，用 `--json` / `error.json` 的 `code` 做精确重试。
 
-## 已注册错误码（365）
+## 已注册错误码（382）
 
 | 错误码 | 阶段 | 退出码 | 含义 | 唯一动作 |
 |---|---|---|---|---|
@@ -39,6 +39,8 @@
 | `E_ACCENT` | spec | 10 | accentOverride 非法 | #rgb/#rrggbb 或 {accent,accentInk,accentSoft} |
 | `E_APCA` | spec | 10 | 主题对比度不足 | 换主题或设置 look.accentOverride |
 | `E_ARG` | spec | 10 | E_ARG：该模块的校验/运行错误（自动登记） | 按报错位置修正；无法判断时运行 `cvs doctor` 并附 out/error.json |
+| `E_BATCH_READ` | spec | 10 | batch 读/解析 CSV 或模板失败 | 检查 CSV 引号与表头、模板路径；坏行明细见 failures.json |
+| `E_BATCH_TEMPLATE` | spec | 10 | batch 模板 spec 未通过 normalizeSpec + validateSpec | 先用 cvs lint / plan 修好模板 spec 再批产 |
 | `E_BPM` | spec | 10 | bpm ≤ 0 | 改成 > 0 |
 | `E_BRAND_CHECK` | spec | 10 | 品牌检查有 error（禁用词/logo/对比度） | 按提示改文案或 brand kit；brand apply 也会返回 1 |
 | `E_BRAND_MISSING` | spec | 10 | meta.brand 为空 | 填品牌名 |
@@ -78,6 +80,8 @@
 | `E_NOT_DIR` | spec | 10 | E_NOT_DIR：该模块的校验/运行错误（自动登记） | 按报错位置修正；无法判断时运行 `cvs doctor` 并附 out/error.json |
 | `E_NOT_FILE` | spec | 10 | E_NOT_FILE：该模块的校验/运行错误（自动登记） | 按报错位置修正；无法判断时运行 `cvs doctor` 并附 out/error.json |
 | `E_NOT_FOUND` | spec | 10 | E_NOT_FOUND：该模块的校验/运行错误（自动登记） | 按报错位置修正；无法判断时运行 `cvs doctor` 并附 out/error.json |
+| `E_OTIO_FORMAT` | spec | 10 | OTIO 结构缺失或不合法（tracks/clips/source_range/轮次/时长/帧率/>24 轮/patch 自检） | 用标准 OTIO 工具或 cvs edit --otio 重新导出 |
+| `E_OTIO_READ` | spec | 10 | OTIO 文件读不到或不是合法 JSON | 检查路径/JSON 语法或重新 cvs edit --otio 导出 |
 | `E_OUTDIR` | spec | 10 | render.outDir 越出项目根 | 改为不带 .. 的相对路径 |
 | `E_PAGE_ABS` | spec | 10 | 页面用了绝对路径 | 改成相对项目根的路径 |
 | `E_PAGE_EXT` | spec | 10 | 页面不是 .html/.htm 文件，渲染器无法打开 | page 必须指向 HTML 文档；模板/依赖文件不要填进 page |
@@ -107,6 +111,9 @@
 | `E_STRUCTURE_MAX` | spec | 10 | 单段超过 600s | 缩短该段 |
 | `E_STYLE_PAGE` | spec | 10 | style 缺 page/recipe | 补 style.page 或 style.recipe |
 | `E_THEME` | spec | 10 | 缺 look.theme | 填主题 id |
+| `E_THEME_APPLY` | spec | 10 | theme patch 应用产生 override warning 或引入 validateSpec error | 先修 spec 自身 normalizeSpec/validateSpec 错误 |
+| `E_THEME_READ` | spec | 10 | theme import 读/解析 tokens 或 --spec 文件失败 | 确认 tokens.json 与 --spec 路径存在且是合法 JSON |
+| `E_THEME_TOKEN` | spec | 10 | tokens 无识别 accent 或 accent 不是 #rgb/#rrggbb | 提供 DTCG color.accent.$value 或平铺 {"accent":"#hex"} |
 | `E_THEME_UNKNOWN` | spec | 10 | 主题 id 不存在 | 从报错列出的主题 id 中选（当前 17 个） |
 | `E_TITLE_MISSING` | spec | 10 | 片名为空/untitled | 填 meta.title |
 | `E_TRANSITION` | spec | 10 | render.transition / --transition 名字非法 | 见 templates/transitions.mjs TRANSITIONS（fade/dissolve/wipeleft/slideleft/circleopen/zoomin…），或 none 关闭 |
@@ -153,6 +160,8 @@
 | `E_NO_MASTER` | qa | 13 | 快照要求 master.mp4 存在 | 先跑 cvs build |
 | `E_NO_OUTPUT` | qa | 13 | deliver 找不到成片 | 先 `cvs build` |
 | `E_QA_AUDIO` | qa | 13 | 音频质检失败 | 看 out/qa/qa-audio.json 的 cue alignment |
+| `E_QA_METRICS` | qa | 14 | cvs qa-metrics 输入/ffmpeg 不可用，无法采样灰度帧 | 检查视频路径与 ffmpeg/FFMPEG_EXE |
+| `E_QA_METRICS_FFMPEG` | qa | 14 | ffmpeg 采样失败（视频损坏或缩放滤镜不可用） | 先用 ffprobe 验证视频可解码，再重试 |
 | `E_QA_VIDEO` | qa | 13 | 视频质检失败 | 看 out/qa/qa-video.json 的 FAIL 项 |
 | `E_ROLLBACK_HASH` | qa | 13 | 回滚后 master 哈希与记录不一致 | 检查磁盘写入；不要手工改 versions/ |
 | `E_SCORE` | qa | 13 | cvs score：评分报告写出失败（磁盘/权限/路径）。plan 缺失不再触发本码——相应维度标 skipped 照常出分 | 换 --out 目录或检查磁盘；其余维度证据看 stderr 各行 |
@@ -266,6 +275,14 @@
 | `E_ATTEST_INPUT` | attest | 2 | G9 证书入口用法/输入错误：缺成片路径、mp4 不可读、--verify/--manifest/--plan 指向的文件不存在或不可解析、attestation schema 不识别 | 按提示补路径；`cvs attest --help` 看四层语义 |
 | `E_BACKUP` | edit | 13 | --apply 写回前备份原 spec 失败（磁盘只读/权限等）——已中止写回，原文件未动 | 修复磁盘/权限后重试；dry-run 验证不涉及备份 |
 | `E_BAD_REQUEST` | preview | 0 | 帧 API 请求参数缺失/非法 | 补齐 id/n 查询参数 |
+| `E_BLOCK` | blocks | 10 | blocks 命令未预期失败（兜底） | 运行 cvs blocks list --json 复现并上报 stderr |
+| `E_BLOCK_INDEX` | blocks | 10 | index.json / block.json 缺失、损坏、schema 不识别或内容 hash 漂移 | 恢复 block 文件或重算 index hash（重跑 gallery 会复核全部 block） |
+| `E_BLOCK_NOT_FOUND` | blocks | 10 | cvs blocks show/add 指定的积木 id 不在 content/blocks/index.json | 运行 cvs blocks list 查看 50 个积木 id |
+| `E_BLOCK_OUT` | blocks | 10 | --out 指向输入 spec 却未带 --apply，或写盘失败 | 用 --apply 原地回写，或 --out 换目标文件 |
+| `E_BLOCK_PATCH` | blocks | 10 | patch 形状非法或路径失效/0 op/scope 与 {{round}} 不一致 | cvs blocks show <id> 核对路径与 params |
+| `E_BLOCK_ROUND` | blocks | 10 | --round 非法（不符 SAFE_ID_RE）或 rounds[id=<round>] 不在 spec | 省略 --round 用默认 r01，或传 spec 中存在的轮次 id |
+| `E_BLOCK_SPEC` | blocks | 10 | --spec 文件不是合法 JSON 或不是 spec 对象 | 确认 --spec 指向可解析的 project.spec.json |
+| `E_BLOCK_VALIDATE` | blocks | 10 | 套用后的 spec 过不了 normalizeSpec/validateSpec | 按 issue path 修目标 spec 基础错误后重试；失败时不写盘 |
 | `E_BOT_CANCELLED` | bot | 130 | Bot 运行被用户或关闭流程取消 | 使用 resume 或 retry 继续任务 |
 | `E_BOT_EVENT_WRITE` | bot | 14 | Bot 事件日志无法写入 | 检查 .cvs/bot 目录权限与磁盘空间 |
 | `E_BOT_INTERRUPTED` | bot | 130 | Bot 运行因进程中断而未完成 | 查看 journal，使用 resume 或 retry 恢复 |
@@ -390,8 +407,8 @@
 
 ## 覆盖情况
 
-- 代码中出现的 `E_*`：311
-- 已注册且被使用：311
+- 代码中出现的 `E_*`：328
+- 已注册且被使用：328
 - 未注册：0
 
 - 已注册但当前未使用：54（E_AGENT_NETWORK, E_AGENT_OP, E_AGENT_PARSE, E_AGENT_TIMEOUT, E_AGENT_UPSTREAM, E_AGENT_VALIDATE, E_BOT_CANCELLED, E_BOT_EVENT_WRITE, E_BOT_INTERRUPTED, E_BOT_JOURNAL_WRITE, E_BOT_OPTIONS, E_BOT_PATH, E_BOT_RUN_FAILED, E_BOT_RUN_NOT_FOUND, E_BOT_RUN_STATE, E_BOT_SHUTDOWN, E_BOT_TASK_INVALID, E_BOT_TASK_MISSING, E_BOT_TASK_PATH, E_BOT_UNAVAILABLE, E_BROWSER_ACTIONS, E_BROWSER_ACTION_FAILED, E_BROWSER_ASSERTION, E_BROWSER_CLI_INTERNAL, E_BROWSER_CLI_USAGE, E_BROWSER_ERROR, E_BROWSER_HISTORY, E_BROWSER_LOCK, E_BROWSER_PRIVATE_NETWORK, E_BROWSER_PROFILE_NAME, E_BROWSER_SESSION_NOT_FOUND, E_BROWSER_STATE, E_BROWSER_TASK_INVALID, E_BROWSER_TASK_READ, E_BROWSER_UNAVAILABLE, E_BROWSER_UNSUPPORTED, E_LUT_DATA, E_LUT_METADATA, E_MCP_BUSY, E_MCP_DUPLICATE_ID, E_OUTPATH_ESCAPE, E_OVERRIDES_READ, E_PAYLOAD_TOO_LARGE, E_PROVIDER_REDIRECT, E_PROVIDER_WORKFLOW_INPUT, W_COPY_CAPTION_UNCONSUMED, W_FLASH_DEAD, W_FLASH_WORDS_REUSE, W_FLASH_WORDS_UNUSED, W_SEAM_DIRECTION, W_TEXTS_COVERAGE_UNVERIFIED, W_TEXTS_DWELL, W_TEXTS_GATE_SKIPPED, W_TEXTS_NO_CONTRACT）

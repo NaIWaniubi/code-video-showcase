@@ -1,0 +1,34 @@
+{
+  "schema": "cvs.block/1",
+  "id": "card-number",
+  "name": "卡片数字",
+  "category": "card",
+  "description": "用序号卡片（第 1 步 · 定选题）标记轮次进度，适合步骤型叙事。",
+  "version": "1.0.0",
+  "license": "MIT",
+  "author": "code-video-showcase",
+  "scope": "round",
+  "params": [
+    "card.first",
+    "card.keyword"
+  ],
+  "tags": [
+    "card",
+    "number"
+  ],
+  "patch": {
+    "version": 1,
+    "items": [
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].card.first",
+        "value": "第 1 步"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].card.keyword",
+        "value": "定选题"
+      }
+    ]
+  }
+}

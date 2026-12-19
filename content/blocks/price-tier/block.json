@@ -1,0 +1,46 @@
+{
+  "schema": "cvs.block/1",
+  "id": "price-tier",
+  "name": "价格档位",
+  "category": "price",
+  "description": "单档价格卡：¥199/年 + 个人版权益，适合工具订阅。",
+  "version": "1.0.0",
+  "license": "MIT",
+  "author": "code-video-showcase",
+  "scope": "round",
+  "params": [
+    "card.first",
+    "card.keyword",
+    "style.copy.title",
+    "style.copy.subtitle"
+  ],
+  "tags": [
+    "price",
+    "tier"
+  ],
+  "patch": {
+    "version": 1,
+    "items": [
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].card.first",
+        "value": "定价"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].card.keyword",
+        "value": "¥199/年"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].style.copy.title",
+        "value": "¥199 / 年"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].style.copy.subtitle",
+        "value": "个人版 · 无限出片"
+      }
+    ]
+  }
+}

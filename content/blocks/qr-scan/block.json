@@ -1,0 +1,34 @@
+{
+  "schema": "cvs.block/1",
+  "id": "qr-scan",
+  "name": "扫码引导",
+  "category": "qr",
+  "description": "结尾扫码引导：CTA + 角标双重提示扫码领取，适合私域转化。",
+  "version": "1.0.0",
+  "license": "MIT",
+  "author": "code-video-showcase",
+  "scope": "global",
+  "params": [
+    "meta.cta",
+    "ending.capsule"
+  ],
+  "tags": [
+    "qr",
+    "scan"
+  ],
+  "patch": {
+    "version": 1,
+    "items": [
+      {
+        "op": "set",
+        "path": "meta.cta",
+        "value": "扫码关注 · 回复「模板」领取"
+      },
+      {
+        "op": "set",
+        "path": "ending.capsule",
+        "value": "扫码领取模板"
+      }
+    ]
+  }
+}

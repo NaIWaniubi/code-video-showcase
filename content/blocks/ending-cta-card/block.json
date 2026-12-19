@@ -1,0 +1,35 @@
+{
+  "schema": "cvs.block/1",
+  "id": "ending-cta-card",
+  "name": "结尾行动卡",
+  "category": "ending",
+  "description": "结尾页角标 + 行动号召双落位，让观众在最后一屏知道下一步做什么。",
+  "version": "1.0.0",
+  "license": "MIT",
+  "author": "code-video-showcase",
+  "scope": "global",
+  "params": [
+    "ending.capsule",
+    "meta.cta"
+  ],
+  "tags": [
+    "ending",
+    "cta",
+    "card"
+  ],
+  "patch": {
+    "version": 1,
+    "items": [
+      {
+        "op": "set",
+        "path": "ending.capsule",
+        "value": "现在就开始"
+      },
+      {
+        "op": "set",
+        "path": "meta.cta",
+        "value": "立即预约 · 限时开放"
+      }
+    ]
+  }
+}

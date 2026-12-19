@@ -18,10 +18,12 @@ v4.15 及更早的完整历史已归档到 [docs/history/CHANGELOG-through-v4.15
 - **AI 助手真浏览器 e2e（live）**：`npm run test:agent:live:ui` 用真 Chrome + 真模型走通 Studio 面板：启用态 → 输入提示 → diff 预览（标题/主题/时长）→ 应用 → 自动保存落盘（标题/主题/24s 结构总和精确匹配）→ 快捷指令 chip 再生成 15 秒预览 → 丢弃不改盘 → console error / HTTP≥400 为 0（12/12）；顺带修复固定轮数下 `fitStructure` 夹轮数导致 E_DURATION 的边界（`fitForFixedRounds`）。
 - **make --build 全链路实测**：6s/1080p/5 段/180 帧真渲染 → QA（视频 21P/1W/0F、音频 7P/0W/2A）→ 自动 attest（四层容器 9e86d0ff…/180 帧）→ proof PASS；修复 proof 路径按 `--root` 解析与 build 后自动生成 attestation 的顺序。冷缓存耗时 616s（既有 150 帧预热成本；暖缓存/后续优化在 P6 性能线）。
 - **体验者视角走查修复**：`proof` 质量分 `score.total.total` 渲染（不再 `[object Object]`）、证据新鲜度门禁（旧的 `taste.json`/`score.json` 标 stale 不冒充当前证据）、显式视频目标不再误用 `out/master.attestation.json`、工具链指纹人类可读摘要；AI 助手 diff 去 no-op（同值 set 不再显示为修改）、自动重排 op 标「自动重排」、长 diff 限高滚动使「应用/丢弃」始终可见；`make --build` 后自动 attest 再生成 proof（PASS）。
+- **集群第二批（2026-12-19）**：`cvs blocks`/`cvs add`（50 积木/21 分类 + 内容哈希 + 自包含画廊 assets/blocks.html + `test-blocks` 19/0）；`cvs theme import`（DTCG/平铺/别名 token → accent override patch，`--apply` 合并 overrides；16/0）；`cvs batch`（纯 Node CSV 引号/BOM/坏行隔离 + manifest/failures + `set:<path>`；13/0）；`cvs import otio`（OTIO 往返/标准 Stack/Track 兼容/结构 patch；15/0）；`cvs diff`（spec/plan 字段级与段哈希差异 + 自包含 HTML；13/0）；`cvs qa-metrics`（aHash 重复帧 + 闪变筛查，advisory；5/0）；MCP opt-in v7 工具见下。新错误码 E_BLOCK_* / E_THEME_* / E_BATCH_* / E_OTIO_* / E_QA_METRICS* 统一注册。
+- **MCP v7 opt-in 工具**：`CVS_ENABLE_V7_TOOLS=1` 追加 `cvs_make`/`cvs_proof`/`cvs_share`/`cvs_bench_repro`/`cvs_override`（默认 23 工具契约逐字段不变；与 Browser 组同开共 36 项）；写动作默认 dry-run/拒绝覆盖，路径走项目根 realpath 闸；`test-mcp-v7` 9/0，既有 `test-mcp-server` 22/0、`test-mcp-http` 32/0、`test-mcp-sdk` 6/0、`test-mcp-browser` 23/0。
 - **Skills 2.0**：`skills/cvs-{create,edit,review,attest,reverse,import,studio,deliver}/SKILL.md` 八个可安装子技能；根 `SKILL.md` 增补路由表；`test-skills` 含 10 条 brief 脚本化评测（≤10 工具调用全过）。
 - **采纳面**：`README.en.md` + `docs/en/QUICKSTART.md`；`.github/actions/cvs/action.yml` + `examples/pr-preview.yml`（lint→plan→可选 build→QA→attest→proof→artifact→PR 评论）；`packages/create-cvs` 脚手架（模板 spec 过 lint）。
 - **错误码注册**：新增 `E_AGENT_*` / `E_OVERRIDE*` / `E_MAKE` / `E_EXISTS` / `E_CASE_NOT_FOUND` 等 20 个码并重生成 `docs/ERRORS.md`。
-- **本版实测**：UNIT 77 套 / 897 断言 / 0 失败（另 13 套非标准计数套件全绿；`test-cases` 3 项单跑 3/0）；新增 `test-overrides` 12、`test-v7-cli` 9、`test-studio-agent` 10、`test-skills` 5、`test-v7-adopt` 5、`test-cases` 3。
+- **本版实测**：UNIT 84 套 / 987 断言 / 0 失败（另 13 套非标准计数套件全绿）；新增 test-overrides 12、test-v7-cli 9、test-studio-agent 12、test-skills 5、test-v7-adopt 5、test-cases 3、test-blocks 19、test-theme-tokens 16、test-batch 13、test-import-otio 15、test-version-diff 13、test-qa-metrics 5、test-mcp-v7 9。
 
 ## [v4.19.0] - 2026-12-15 — 真实浏览器闭环、慢盘治理与收尾加固（v6 可验证创作工作台）
 

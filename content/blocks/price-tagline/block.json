@@ -1,0 +1,46 @@
+{
+  "schema": "cvs.block/1",
+  "id": "price-tagline",
+  "name": "价格口号",
+  "category": "price",
+  "description": "把价格换算成日常消费（每天不到 1 块钱），降低决策门槛。",
+  "version": "1.0.0",
+  "license": "MIT",
+  "author": "code-video-showcase",
+  "scope": "round",
+  "params": [
+    "card.first",
+    "card.keyword",
+    "style.copy.title",
+    "style.copy.subtitle"
+  ],
+  "tags": [
+    "price",
+    "tagline"
+  ],
+  "patch": {
+    "version": 1,
+    "items": [
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].card.first",
+        "value": "只要"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].card.keyword",
+        "value": "一杯咖啡钱"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].style.copy.title",
+        "value": "每天不到 1 块钱"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].style.copy.subtitle",
+        "value": "把时间留给创意"
+      }
+    ]
+  }
+}

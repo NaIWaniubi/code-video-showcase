@@ -1,0 +1,35 @@
+{
+  "schema": "cvs.block/1",
+  "id": "subtitle-three-tags",
+  "name": "副标题三关键词",
+  "category": "subtitle",
+  "description": "三个关键词组成的副标题，节奏感强，适合清单式与总结式短片。",
+  "version": "1.0.0",
+  "license": "MIT",
+  "author": "code-video-showcase",
+  "scope": "global",
+  "params": [
+    "meta.description",
+    "opening.sub"
+  ],
+  "tags": [
+    "subtitle",
+    "three",
+    "tags"
+  ],
+  "patch": {
+    "version": 1,
+    "items": [
+      {
+        "op": "set",
+        "path": "meta.description",
+        "value": "快 · 准 · 稳"
+      },
+      {
+        "op": "set",
+        "path": "opening.sub",
+        "value": "快 · 准 · 稳 · 三步出片"
+      }
+    ]
+  }
+}

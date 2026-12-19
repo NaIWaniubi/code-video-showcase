@@ -1,0 +1,80 @@
+{
+  "schema": "cvs.block/1",
+  "id": "pacing-dense",
+  "name": "高密度快节奏",
+  "category": "pacing",
+  "description": "压缩各段时长并加密快闪（6 段 × 0.25s），同步重算总时长，适合 30 秒以内的紧凑片。",
+  "version": "1.0.0",
+  "license": "MIT",
+  "author": "code-video-showcase",
+  "scope": "global",
+  "params": [
+    "structure.opening",
+    "structure.round",
+    "structure.card",
+    "structure.ending",
+    "structure.moreCard",
+    "structure.flash",
+    "flash.words",
+    "format.duration"
+  ],
+  "tags": [
+    "pacing",
+    "dense"
+  ],
+  "patch": {
+    "version": 1,
+    "items": [
+      {
+        "op": "set",
+        "path": "structure.opening",
+        "value": 5
+      },
+      {
+        "op": "set",
+        "path": "structure.round",
+        "value": 3
+      },
+      {
+        "op": "set",
+        "path": "structure.card",
+        "value": 0.8
+      },
+      {
+        "op": "set",
+        "path": "structure.ending",
+        "value": 4
+      },
+      {
+        "op": "set",
+        "path": "structure.moreCard",
+        "value": 0.8
+      },
+      {
+        "op": "set",
+        "path": "structure.flash",
+        "value": {
+          "count": 6,
+          "each": 0.25
+        }
+      },
+      {
+        "op": "set",
+        "path": "flash.words",
+        "value": [
+          "更快",
+          "更密",
+          "更燃",
+          "更短",
+          "更准",
+          "更强"
+        ]
+      },
+      {
+        "op": "set",
+        "path": "format.duration",
+        "value": 29.3
+      }
+    ]
+  }
+}

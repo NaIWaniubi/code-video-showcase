@@ -1,0 +1,34 @@
+{
+  "schema": "cvs.block/1",
+  "id": "card-promise",
+  "name": "卡片承诺",
+  "category": "card",
+  "description": "「三步 / 做出成片」式承诺卡片，告诉观众这一轮能得到什么。",
+  "version": "1.0.0",
+  "license": "MIT",
+  "author": "code-video-showcase",
+  "scope": "round",
+  "params": [
+    "card.first",
+    "card.keyword"
+  ],
+  "tags": [
+    "card",
+    "promise"
+  ],
+  "patch": {
+    "version": 1,
+    "items": [
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].card.first",
+        "value": "三步"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].card.keyword",
+        "value": "做出成片"
+      }
+    ]
+  }
+}

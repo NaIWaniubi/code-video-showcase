@@ -1,0 +1,46 @@
+{
+  "schema": "cvs.block/1",
+  "id": "steps-three",
+  "name": "三步流程",
+  "category": "steps",
+  "description": "标准步骤卡：卡片点题 + 风格页标题/副标题展开三步流程。",
+  "version": "1.0.0",
+  "license": "MIT",
+  "author": "code-video-showcase",
+  "scope": "round",
+  "params": [
+    "card.first",
+    "card.keyword",
+    "style.copy.title",
+    "style.copy.subtitle"
+  ],
+  "tags": [
+    "steps",
+    "three"
+  ],
+  "patch": {
+    "version": 1,
+    "items": [
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].card.first",
+        "value": "三步"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].card.keyword",
+        "value": "学会手冲"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].style.copy.title",
+        "value": "步骤 01 · 准备"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].style.copy.subtitle",
+        "value": "磨豆 → 注水 → 闷蒸"
+      }
+    ]
+  }
+}

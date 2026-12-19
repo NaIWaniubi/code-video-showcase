@@ -115,6 +115,12 @@ const commands = {
     return { status: a.includes('--help') || a.includes('-h') ? 0 : 2 };
   },
   share:   (a) => node('scripts/share.mjs', a),
+  blocks:  (a) => node('scripts/blocks.mjs', a.length ? a : ['--help']),
+  add:     (a) => node('scripts/blocks.mjs', ['add', ...a]),
+  theme:   (a) => node('scripts/theme.mjs', a.length ? a : ['--help']),
+  batch:   (a) => node('scripts/batch.mjs', a.length ? a : ['--help']),
+  import:  (a) => node('scripts/import-otio.mjs', a[0] === 'otio' ? a.slice(1) : a),
+  diff:    (a) => node('scripts/version-diff.mjs', a),
   film:    (a) => node('scripts/film.mjs', a.length && !a[0].startsWith('--') ? a : ['--help']),
   score:   (a) => node('scripts/score.mjs', a.length && !a[0].startsWith('--') ? a : ['--help']),
   // S1：cvs taste — 审美裁判机（规则表驱动、纯确定性、error 硬闸 / warning 扣分 / advisory 只列示）。
@@ -127,6 +133,8 @@ const commands = {
   // G9：cvs attest — 产物哈希证书 + 跨机重放验证器（容器/帧/工具链/段哈希四层，
   // 帧同容器异=mux 抖动，帧异=真像素漂移 FAIL）。
   attest:  (a) => node('scripts/attest.mjs', a.length && !a[0].startsWith('--') ? a : ['--help']),
+  metrics: (a) => node('scripts/qa-metrics.mjs', a.length ? a : ['--help']),
+  'qa-metrics': (a) => node('scripts/qa-metrics.mjs', a.length ? a : ['--help']),
   // G6-4：cvs gc — 内容寻址段缓存回收（21GB out/.cache 的运维止血）。只删 .cache 下的
   // <hash>.mp4/.json 对，永不碰成片与非 .cache 内容；--dry-run 只报将释放字节。
   gc:      (a) => node('scripts/gc.mjs', a),
@@ -200,12 +208,22 @@ usage: cvs <command> [args]
                                         one-page self-contained proof: QA + taste + score + attestation + offline hash check
   bench repro <spec> [--runs N] [--json] [--out f]   reproducibility benchmark (N independent plan passes, sha256 identity + drift path)
   share [spec] [--out dir] [--video f] [--attestation f] [--json]   static self-contained review bundle (video + proof + comments)
+  blocks list|show <id>|add <id> --spec f [--out f|--apply] [--round r01]|gallery
+                                        installable block registry (50 deterministic spec patches; content/blocks/)
+  add <block-id> --spec f [--out f|--apply] [--round r01] [--json]   alias of cvs blocks add
+  theme import <tokens.json> --spec <spec> [--out f] [--apply] [--json]
+                                        DTCG / flat design tokens -> look.accentOverride patch (overrides v1)
+  batch <data.csv> --template <spec> --out <dir> [--limit N] [--dry-run] [--json]
+                                        CSV -> one spec per row (<out>/<slug>/project.spec.json) + manifest.json + failures.json
+  import otio <timeline.otio> [--spec f] [--out f] [--json]   OTIO -> new spec or structural patch suggestions
+  diff <a.json> <b.json> [--out diff.html] [--json]   spec/plan version diff report (self-contained HTML)
   film <spec> [--out dir] [--overrides f]
                                         export an OpenFilm-IR timeline (film.html + pages/)
   score <video> [--plan f] [--qa-audio f]   subjective quality score (5 parts, A-D grade)
   taste <spec> [--strict] [--waivers f]  deterministic aesthetic gate (rules table, error/warning/advisory)
   beat <audio> [--out f]               freeze BPM/offset/subdiv/confidence into audio.beats JSON
   master <mix> [--out f] [--json f]    FFmpeg two-pass loudnorm + true-peak/LRA metrics
+  metrics <video.mp4> [--sample-fps n] [--out f] [--json]   pHash duplicate-frame + flicker screening (advisory)
   attest <out.mp4> [--verify attestation.json] [--manifest f] [--plan f] [--out f] [--json]
                                         产物哈希证书（container sha + framemd5 逐帧 + toolchain + 段哈希，
                                         digest 无时间戳可跨机重算）；--verify 离线分层复核

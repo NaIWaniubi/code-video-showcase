@@ -1,0 +1,34 @@
+{
+  "schema": "cvs.block/1",
+  "id": "card-question",
+  "name": "卡片反问",
+  "category": "card",
+  "description": "反问式卡片引出下文，适合观点输出与问题拆解。",
+  "version": "1.0.0",
+  "license": "MIT",
+  "author": "code-video-showcase",
+  "scope": "round",
+  "params": [
+    "card.first",
+    "card.keyword"
+  ],
+  "tags": [
+    "card",
+    "question"
+  ],
+  "patch": {
+    "version": 1,
+    "items": [
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].card.first",
+        "value": "为什么"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].card.keyword",
+        "value": "没人看完？"
+      }
+    ]
+  }
+}

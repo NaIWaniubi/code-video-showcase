@@ -5,7 +5,7 @@
 > 本轮重新取证：**2026-12-18**（GitHub 仓库页 / Releases 页、官方文档页；GitHub REST API 匿名限额本轮已耗尽，星数取仓库页四舍五入值，标注“页显”）。
 > 纪律：不 commit / push / tag / release；旧 spec 默认语义与 golden 不变；新能力只走可选字段 / 新 profile / 新命令；不放宽任何已有 FAIL 阈值；新错误码统一登记 `schema/errors.json` 并生成 `docs/ERRORS.md`。
 
-> **实现进度（2026-12-18 第一批，工作树）**：已落地 `cvs setup`（D1 轻量版）、`cvs make`（E4 基础版）、Override 层 `overrides.json` + `cvs override`（A3）、`cvs proof`（V1）、`cvs bench repro`（V4 plan 级）、`cvs share` 静态评审包（R1 基础版）、Studio BYO-LLM Agent（A2，typed ops + diff + 应用/撤销 + 真模型 live API/浏览器 e2e 12/12）、Skills 2.0 八个子技能 + 10 brief 脚本化评测（A1）、英文 README/Quickstart（D3）、GitHub Action 骨架（R2）、create-cvs 脚手架（D2 前置）、24 领域 starter 案例 `content/cases/index.json` + `cvs make --from-case/--list-cases`（C2-lite）。未动：npm 发布（外部动作）、Rust D4、内容 blocks/cases（C1/C2）、时间轴 2.0/字幕工作台（E1/E2）、locale/批量（E3）、OTIO 导入（R3）、签名/C2PA/pHash（V2/V3）。
+> **实现进度（2026-12-18 第一批，工作树）**：已落地 `cvs setup`（D1 轻量版）、`cvs make`（E4 基础版）、Override 层 `overrides.json` + `cvs override`（A3）、`cvs proof`（V1）、`cvs bench repro`（V4 plan 级）、`cvs share` 静态评审包（R1 基础版）、Studio BYO-LLM Agent（A2，typed ops + diff + 应用/撤销 + 真模型 live API/浏览器 e2e 12/12）、Skills 2.0 八个子技能 + 10 brief 脚本化评测（A1）、英文 README/Quickstart（D3）、GitHub Action 骨架（R2）、create-cvs 脚手架（D2 前置）、24 领域 starter 案例 `content/cases/index.json` + `cvs make --from-case/--list-cases`（C2-lite）。**集群第二批（2026-12-19）**：50 积木 registry + 画廊（C1，golden still 未做）、DTCG 主题 token 导入 + CSV 批产（C3/E3 轻量版）、OTIO 导入 + spec/plan 版本 diff（R3/R4 轻量版）、pHash 重复帧/闪变 `qa-metrics`（V2 轻量版）、MCP v7 opt-in 工具（A5）。仍待做：npm 发布（外部动作）、Rust S2–S6 与 D4 单二进制、时间轴 2.0/字幕工作台（E1/E2）、locale 翻译轴、OTIO/Gap/Transition 完整映射、签名/C2PA 与 VMAF 校准、旗舰 1080p demo。
 
 
 ---

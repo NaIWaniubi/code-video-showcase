@@ -1,0 +1,46 @@
+{
+  "schema": "cvs.block/1",
+  "id": "terminal-run",
+  "name": "终端运行",
+  "category": "terminal",
+  "description": "终端运行命令卡，副标题展示 brief → 成片的流水线。",
+  "version": "1.0.0",
+  "license": "MIT",
+  "author": "code-video-showcase",
+  "scope": "round",
+  "params": [
+    "card.first",
+    "card.keyword",
+    "style.copy.title",
+    "style.copy.subtitle"
+  ],
+  "tags": [
+    "terminal",
+    "run"
+  ],
+  "patch": {
+    "version": 1,
+    "items": [
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].card.first",
+        "value": "$ 运行"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].card.keyword",
+        "value": "立即出片"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].style.copy.title",
+        "value": "$ cvs make \"30 秒新品短片\""
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].style.copy.subtitle",
+        "value": "brief → spec → plan → 成片"
+      }
+    ]
+  }
+}

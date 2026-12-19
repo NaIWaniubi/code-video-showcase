@@ -1,0 +1,34 @@
+{
+  "schema": "cvs.block/1",
+  "id": "card-problem",
+  "name": "卡片提问",
+  "category": "card",
+  "description": "轮次卡片用「总是 / 没灵感？」式提问，承接开场钩子。",
+  "version": "1.0.0",
+  "license": "MIT",
+  "author": "code-video-showcase",
+  "scope": "round",
+  "params": [
+    "card.first",
+    "card.keyword"
+  ],
+  "tags": [
+    "card",
+    "problem"
+  ],
+  "patch": {
+    "version": 1,
+    "items": [
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].card.first",
+        "value": "总是"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].card.keyword",
+        "value": "没灵感？"
+      }
+    ]
+  }
+}

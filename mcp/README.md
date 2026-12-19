@@ -2,7 +2,7 @@
 
 `npm run mcp`（= `node mcp/server.mjs`）启动一个 **MCP stdio 服务**：把 `cvs`
 全链路的语义级能力暴露为默认 23 个工具、4 个资源与 3 个提示词模板（含参考图/片反推、交付、工作流、素材摄入、评分、变体、缓存回收、taste 审美闸、caption 词级字幕、attest 可验证证书、diff 复刻对拍），任意支持 MCP 的 agent（Claude Desktop、
-Cursor、Claude Code、ZCode…）零端口、零 token、零常驻地直调。设置 `CVS_ENABLE_BROWSER_TOOLS=1` 可额外启用 8 个 Browser/Bot 工具（总数 31）。
+Cursor、Claude Code、ZCode…）零端口、零 token、零常驻地直调。设置 `CVS_ENABLE_BROWSER_TOOLS=1` 可额外启用 8 个 Browser/Bot 工具（总数 31）；设置 `CVS_ENABLE_V7_TOOLS=1` 可额外启用 5 个 v7 工作流工具（总数 28）；两者同时开启共 36 个工具。
 
 ## 接入配置（一行 command，无需网络）
 
@@ -93,7 +93,23 @@ node mcp/server.mjs --http --host 0.0.0.0 --port 8765 --token "$CVS_MCP_TOKEN"
 
 普通 `extract` 动作可调用；普通 `value/text` 会返回给 Agent，敏感 selector 或 secret-like value 脱敏为 `[redacted]`，URL 移除 query/fragment。`selector` 支持 CSS 或 role/label/placeholder/testId/title/alt/text 对象与 `fallbackSelectors`；`assert` 可自证 visible/text/value/attribute/url/count 等结果；`inspect` 返回有界网络、控制台与 pageerror 元数据，不采 header/body/cookie；`select`/`press` 覆盖下拉与键盘交互。`type.text` 可用 `{env:"CVS_PASSWORD"}`，值只在执行时解析且永不返回；env 引用任务可 retry，resume 仅拒绝剩余副作用步骤。失败响应带 `isError:true`，并给出 `structuredContent.code`、`error` 与 `nextAction`；`E_BOT_TASK` 的 `error.errors[]` 用于逐项修正任务，`E_BROWSER_ASSERTION` 表示页面断言未通过。
 
-所有写路径参数（`out`、`outPath`、`outDir`、`emitSpec`、`manifestPath`、`cache`、`dir` 等）在子进程启动前经过项目根目录的语法与 realpath 双重封闭检查；越界返回 `E_OUTPATH_ESCAPE`，不会写到仓库外。
+所有写路径参数（`out`、`outPath`、`outDir`、`emitSpec`、`manifestPath`、`cache`、`dir` 等）在子进程启动前经过项目根目录的语法与 realpath 双重封闭检查；越界返回 `E_OUTPATH_ESCAPE`，不会写到仓库外。v7 工具的 `root`、`overridesPath`、`againstPath` 与缺省输出推导同样受该闸约束。
+
+### v7 工作流（opt-in）
+
+设置 `CVS_ENABLE_V7_TOOLS=1` 后追加以下 5 个 v7 工具；默认不改变旧 23 工具契约，工具名/顺序/描述/schema 与默认关闭时逐字段一致。每个工具都是对应 v7 CLI 的薄封装（`--json` 解析进 `structuredContent.result`），参数严格校验（未知参数即 `E_USAGE`），返回结构与 Browser 工具一致：`isError`、已知时带 `code`、`content[0].text`，以及 `structuredContent/payload`（错误含 `ok:false`、`error`、`nextAction`；成功含 `ok:true`、`tool`、`exitCode`、`result` 与输出路径）。
+
+| 工具 | 对应 CLI | 语义 | 安全默认 |
+|---|---|---|---|
+| `cvs_make` | `cvs make "<brief>" --json` | 一句话 brief → 可构建 spec（确定性规则，无模型）+ Plan 摘要；可 `fromCase`/`listCases` | `outPath` 必填且必须在仓库内；已存在拒绝覆盖（`E_EXISTS`），`force:true` 才覆盖；`build` 默认 `false` |
+| `cvs_proof` | `cvs proof --json` | 一页式自包含证明（QA/taste/score/attest/工具链 + 离线哈希校验） | 需 `specPath` 或 `videoPath`；写 `outPath`（缺省 `<outDir>/proof.html`）；篡改 → `verdict:"FAIL"` 且 `isError:true`（exit 1） |
+| `cvs_share` | `cvs share --json` | 静态自包含评审包（index/preview/proof/comments/bundle.json） | 需 `specPath` 或 `videoPath`；写 `outDir`（缺省 `<outDir>/share-bundle`）；`noProof:true` 可跳过 proof |
+| `cvs_bench_repro` | `cvs bench repro --json` | plan 级可复现性基准（N 次独立 plan 的 SHA-256 / 段哈希 / 漂移路径，schema `cvs.repro/1`） | 只读；仅显式 `outPath` 才写报告 JSON；漂移 → `isError:true`（exit 1） |
+| `cvs_override` | `cvs override <sub> --json` | 人工覆盖层 `overrides.json` 编辑（`list/validate/apply/set/remove/clear`），不改写 spec | `list/validate/apply` 只读（`apply` 无 `outPath` 只打 stdout）；`set/remove/clear` 默认 **dry-run**（返回 `wouldRun`，不写盘），显式 `dryRun:false` 才落盘；`apply` 仅显式 `outPath` 才写合并副本 |
+
+参数速查：`cvs_make` 支持 `brief/listCases/fromCase/outPath/force/duration/platform/aspect/kind/style/theme/mood/brand/name/motion/root/build/strict/noProof/concurrency/timeoutSeconds`；`cvs_proof` 支持 `specPath/videoPath/attestationPath/outPath/root/verify/timeoutSeconds`；`cvs_share` 支持 `specPath/videoPath/attestationPath/outDir/title/root/noProof/timeoutSeconds`；`cvs_bench_repro` 支持 `specPath/runs/root/outPath/againstPath/noOverrides/timeoutSeconds`；`cvs_override` 支持 `action/specPath/overridesPath/path/value/op/raw/outPath/by/reason/id/dryRun/timeoutSeconds`。全部 schema 设 `additionalProperties:false` 并带 `annotations`（`readOnlyHint` / `destructiveHint` / `idempotentHint` / `openWorldHint`）。
+
+v7 工具不新增错误码：直接透传对应 CLI 的既有 `code`（`E_USAGE`、`E_UNKNOWN_FLAG`、`E_OUTPATH_ESCAPE`、`E_EXISTS`、`E_READ`、`E_JSON`、`E_SPEC_MISSING`、`E_OVERRIDE_PATH`、`E_OVERRIDES_INVALID`、`E_CASE_NOT_FOUND`、`E_MAKE`、`E_PLAN`、`E_BUILD` 等）；proof 的 FAIL 判定通过 `structuredContent.result.verdict === "FAIL"` 与 `exitCode:1` 表达并给出 `nextAction`。
 
 ## agent 使用范式（示例）
 
@@ -125,6 +141,13 @@ EOF 干净退出，以及 HTTP transport 的鉴权、同源、Content-Type 与 2
 
 `CVS_ENABLE_BROWSER_TOOLS=1 npm run test:mcp-browser` —— opt-in 31 工具、annotations、
 structuredContent、dry-run/apply 门禁与敏感信息脱敏。
+
+`node scripts/test-mcp-v7.mjs` —— v7 opt-in 契约：默认关闭仍 23 工具且 v7 工具不可见
+（`tools/call` 返回 `-32602`）；`CVS_ENABLE_V7_TOOLS=1` 后 28 工具（旧 23 逐字段不变）+
+5 个新工具 schema 与真实调用（临时产物写入 gitignored 的 `out/` 并清理）、`E_USAGE`/
+`E_OUTPATH_ESCAPE`/`E_EXISTS`/`E_OVERRIDE_PATH` 与 proof FAIL 路径；
+`CVS_ENABLE_BROWSER_TOOLS=1 CVS_ENABLE_V7_TOOLS=1` 组合 36 工具无重名；HTTP transport
+同样暴露 28 工具并通过真实调用。
 
 `node scripts/test-mcp-sdk.mjs` —— 使用官方 MCP SDK 的 stdio 客户端做互操作测试，
 验证握手、`tools/list` 与 `tools/call` 能被标准 SDK 正常消费。

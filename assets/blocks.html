@@ -1,0 +1,534 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CVS Blocks · 可安装积木库</title>
+<style>
+:root { color-scheme: light; --bg: #f5f3ee; --card: #fffdf8; --ink: #1e1b16; --muted: #6b6459; --line: #ddd6c8; --accent: #c8553d; --accent-soft: #f6e3dc; }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 32px 24px 64px; background: var(--bg); color: var(--ink); font: 15px/1.6 "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif; }
+header, nav, main, footer { max-width: 1180px; margin: 0 auto; }
+header h1 { margin: 0 0 4px; font-size: 30px; letter-spacing: .02em; }
+header p { margin: 0; color: var(--muted); }
+.stats { display: flex; flex-wrap: wrap; gap: 10px; margin: 16px 0 0; }
+.stats span { background: var(--accent-soft); color: var(--accent); border-radius: 999px; padding: 3px 12px; font-size: 13px; font-weight: 600; }
+nav { display: flex; flex-wrap: wrap; gap: 8px; margin: 22px auto 30px; padding: 14px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+nav a { color: var(--ink); text-decoration: none; font-size: 13px; padding: 5px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
+nav a:hover { border-color: var(--accent); color: var(--accent); }
+.count { color: var(--muted); font-weight: 400; font-size: .82em; }
+.category { margin: 0 0 38px; }
+.category h2 { font-size: 21px; margin: 0 0 14px; padding-left: 10px; border-left: 4px solid var(--accent); }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 14px; }
+.block { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }
+.meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; }
+.id { font-size: 12px; color: var(--accent); background: var(--accent-soft); padding: 2px 7px; border-radius: 5px; }
+.pill { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; }
+.block h3 { margin: 0 0 6px; font-size: 17px; }
+.desc { margin: 0 0 10px; color: var(--muted); font-size: 13.5px; }
+.params { font-size: 11.5px; color: var(--muted); margin-bottom: 8px; word-break: break-all; }
+.params code { background: #f0ece2; border-radius: 4px; padding: 1px 5px; margin-right: 3px; }
+.patch { list-style: none; margin: 0; padding: 10px 0 0; border-top: 1px dashed var(--line); font-size: 12px; }
+.patch li { padding: 2px 0; word-break: break-all; }
+.op { display: inline-block; min-width: 38px; text-align: center; font-weight: 700; border-radius: 4px; padding: 0 5px; margin-right: 4px; }
+.op-set { background: #e3f1e5; color: #2f6b3a; }
+.op-merge { background: #e6eef7; color: #2c5480; }
+.op-delete { background: #f7e3e3; color: #8a2f2f; }
+.path { color: var(--ink); }
+.val { color: #4b4237; background: #f2eee5; border-radius: 4px; padding: 0 4px; }
+.arrow { color: var(--muted); }
+.muted { color: var(--muted); }
+footer { margin-top: 40px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12.5px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>CVS Blocks · 可安装积木库</h1>
+  <p>确定性 spec 补丁积木：每块自带 id / 分类 / 描述 / 版本 / 许可 / 内容哈希，用 <code>cvs blocks show &lt;id&gt;</code> 查看，<code>cvs add &lt;id&gt;</code> 安装到 spec。</p>
+  <div class="stats"><span>50 blocks</span><span>21 categories</span><span>schema cvs.blocks/1</span><span>license MIT</span></div>
+</header>
+<nav>
+      <a href="#cat-opening">开场 <span class="count">3</span></a>
+      <a href="#cat-ending">结尾 <span class="count">2</span></a>
+      <a href="#cat-title">标题 <span class="count">3</span></a>
+      <a href="#cat-subtitle">副标题 <span class="count">2</span></a>
+      <a href="#cat-badge">角标 <span class="count">1</span></a>
+      <a href="#cat-cta">行动号召 <span class="count">3</span></a>
+      <a href="#cat-card">卡片文案 <span class="count">4</span></a>
+      <a href="#cat-steps">步骤 <span class="count">3</span></a>
+      <a href="#cat-quote">引用 <span class="count">2</span></a>
+      <a href="#cat-stat">数据卡 <span class="count">4</span></a>
+      <a href="#cat-comparison">对比 <span class="count">2</span></a>
+      <a href="#cat-code">代码 <span class="count">3</span></a>
+      <a href="#cat-terminal">终端 <span class="count">3</span></a>
+      <a href="#cat-price">价格 <span class="count">3</span></a>
+      <a href="#cat-rating">评级 <span class="count">2</span></a>
+      <a href="#cat-countdown">倒计时 <span class="count">2</span></a>
+      <a href="#cat-progress">进度 <span class="count">2</span></a>
+      <a href="#cat-social">社交证明 <span class="count">2</span></a>
+      <a href="#cat-chart">图表 <span class="count">2</span></a>
+      <a href="#cat-qr">扫码引导 <span class="count">1</span></a>
+      <a href="#cat-pacing">节奏结构 <span class="count">1</span></a>
+</nav>
+<main>
+      <section class="category" id="cat-opening">
+        <h2>开场 <span class="count">3</span></h2>
+        <div class="grid">
+        <article class="block" id="block-opening-hero-title">
+          <div class="meta"><code class="id">opening-hero-title</code><span class="pill">opening</span><span class="pill">v1.0.0</span><span class="pill">MIT</span></div>
+          <h3>开场大标题</h3>
+          <p class="desc">开场黄金三件套：主标题 + 副标题 + 顶部胶囊角标，一句话讲清主题、利益点与场合。</p>
+          <div class="params">params: <code>meta.title</code> <code>opening.sub</code> <code>opening.capsule</code></div>
+          <ul class="patch"><li><span class="op op-set">set</span> <code class="path">meta.title</code> <span class="arrow">←</span> <code class="val">&quot;纯代码卡点视频&quot;</code></li><li><span class="op op-set">set</span> <code class="path">opening.sub</code> <span class="arrow">←</span> <code class="val">&quot;6 种画风 · 120 BPM · 逐帧可复现&quot;</code></li><li><span class="op op-set">set</span> <code class="path">opening.capsule</code> <span class="arrow">←</span> <code class="val">&quot;2026 · 新品发布&quot;</code></li></ul>
+        </article>
+        <article class="block" id="block-opening-question-hook">
+          <div class="meta"><code class="id">opening-question-hook</code><span class="pill">opening</span><span class="pill">v1.0.0</span><span class="pill">MIT</span></div>
+          <h3>开场提问钩子</h3>
+          <p class="desc">用一句与观众切身相关的问题开场，配短副标题制造好奇与停留。</p>
+          <div class="params">params: <code>meta.title</code> <code>opening.sub</code> <code>opening.capsule</code></div>
+          <ul class="patch"><li><span class="op op-set">set</span> <code class="path">meta.title</code> <span class="arrow">←</span> <code class="val">&quot;为什么你的视频总差一口气？&quot;</code></li><li><span class="op op-set">set</span> <code class="path">opening.sub</code> <span class="arrow">←</span> <code class="val">&quot;3 个问题，找到卡点密码&quot;</code></li><li><span class="op op-set">set</span> <code class="path">opening.capsule</code> <span class="arrow">←</span> <code class="val">&quot;开场 · 提问&quot;</code></li></ul>
+        </article>
+        <article class="block" id="block-opening-countdown-teaser">
+          <div class="meta"><code class="id">opening-countdown-teaser</code><span class="pill">opening</span><span class="pill">v1.0.0</span><span class="pill">MIT</span></div>
+          <h3>开场倒计时预告</h3>
+          <p class="desc">以「倒计时 3 秒」造势，适合发布会、活动与上新前的短预告开场。</p>
+          <div class="params">params: <code>meta.title</code> <code>opening.sub</code> <code>opening.capsule</code></div>
+          <ul class="patch"><li><span class="op op-set">set</span> <code class="path">meta.title</code> <span class="arrow">←</span> <code class="val">&quot;倒计时 3 秒开始&quot;</code></li><li><span class="op op-set">set</span> <code class="path">opening.sub</code> <span class="arrow">←</span> <code class="val">&quot;准备好，马上进入正片&quot;</code></li><li><span class="op op-set">set</span> <code class="path">opening.capsule</code> <span class="arrow">←</span> <code class="val">&quot;COUNTDOWN · 03&quot;</code></li></ul>
+        </article>
+        </div>
+      </section>
+      <section class="category" id="cat-ending">
+        <h2>结尾 <span class="count">2</span></h2>
+        <div class="grid">
+        <article class="block" id="block-ending-cta-card">
+          <div class="meta"><code class="id">ending-cta-card</code><span class="pill">ending</span><span class="pill">v1.0.0</span><span class="pill">MIT</span></div>
+          <h3>结尾行动卡</h3>
+          <p class="desc">结尾页角标 + 行动号召双落位，让观众在最后一屏知道下一步做什么。</p>
+          <div class="params">params: <code>ending.capsule</code> <code>meta.cta</code></div>
+          <ul class="patch"><li><span class="op op-set">set</span> <code class="path">ending.capsule</code> <span class="arrow">←</span> <code class="val">&quot;现在就开始&quot;</code></li><li><span class="op op-set">set</span> <code class="path">meta.cta</code> <span class="arrow">←</span> <code class="val">&quot;立即预约 · 限时开放&quot;</code></li></ul>
+        </article>
+        <article class="block" id="block-ending-thanks">
+          <div class="meta"><code class="id">ending-thanks</code><span class="pill">ending</span><span class="pill">v1.0.0</span><span class="pill">MIT</span></div>
+          <h3>结尾致谢</h3>
+          <p class="desc">克制的致谢收尾，配一句关注引导，适合系列片与栏目化内容。</p>
+          <div class="params">params: <code>ending.capsule</code> <code>meta.cta</code></div>
+          <ul class="patch"><li><span class="op op-set">set</span> <code class="path">ending.capsule</code> <span class="arrow">←</span> <code class="val">&quot;感谢观看&quot;</code></li><li><span class="op op-set">set</span> <code class="path">meta.cta</code> <span class="arrow">←</span> <code class="val">&quot;关注我们 · 下期见&quot;</code></li></ul>
+        </article>
+        </div>
+      </section>
+      <section class="category" id="cat-title">
+        <h2>标题 <span class="count">3</span></h2>
+        <div class="grid">
+        <article class="block" id="block-title-short-punch">
+          <div class="meta"><code class="id">title-short-punch</code><span class="pill">title</span><span class="pill">v1.0.0</span><span class="pill">MIT</span></div>
+          <h3>短标题冲击</h3>
+          <p class="desc">5 字以内强动词短标题，适合信息流首屏与快节奏卡点片。</p>
+          <div class="params">params: <code>meta.title</code></div>
+          <ul class="patch"><li><span class="op op-set">set</span> <code class="path">meta.title</code> <span class="arrow">←</span> <code class="val">&quot;三秒抓住你&quot;</code></li></ul>
+        </article>
+        <article class="block" id="block-title-question-hook">
+          <div class="meta"><code class="id">title-question-hook</code><span class="pill">title</span><span class="pill">v1.0.0</span><span class="pill">MIT</span></div>
+          <h3>标题提问钩子</h3>
+          <p class="desc">疑问句式标题，把痛点摆进标题里，提升点击与完播动机。</p>
+          <div class="params">params: <code>meta.title</code></div>
+          <ul class="patch"><li><span class="op op-set">set</span> <code class="path">meta.title</code> <span class="arrow">←</span> <code class="val">&quot;你也遇到过这种问题吗？&quot;</code></li></ul>
+        </article>
+        <article class="block" id="block-title-number-hook">
+          <div class="meta"><code class="id">title-number-hook</code><span class="pill">title</span><span class="pill">v1.0.0</span><span class="pill">MIT</span></div>
+          <h3>标题数字承诺</h3>
+          <p class="desc">「数字 + 结果」结构的标题，承诺可感知的收益，适合教程与工具类内容。</p>
+          <div class="params">params: <code>meta.title</code></div>
+          <ul class="patch"><li><span class="op op-set">set</span> <code class="path">meta.title</code> <span class="arrow">←</span> <code class="val">&quot;3 步做出爆款卡点视频&quot;</code></li></ul>
+        </article>
+        </div>
+      </section>
+      <section class="category" id="cat-subtitle">
+        <h2>副标题 <span class="count">2</span></h2>
+        <div class="grid">
+        <article class="block" id="block-subtitle-value-prop">
+          <div class="meta"><code class="id">subtitle-value-prop</code><span class="pill">subtitle</span><span class="pill">v1.0.0</span><span class="pill">MIT</span></div>
+          <h3>副标题卖点</h3>
+          <p class="desc">一句式副标题补充核心卖点，不抢主标题风头。</p>
+          <div class="params">params: <code>meta.description</code></div>
+          <ul class="patch"><li><span class="op op-set">set</span> <code class="path">meta.description</code> <span class="arrow">←</span> <code class="val">&quot;一分钟看懂 · 零基础也能上手&quot;</code></li></ul>
+        </article>
+        <article class="block" id="block-subtitle-three-tags">
+          <div class="meta"><code class="id">subtitle-three-tags</code><span class="pill">subtitle</span><span class="pill">v1.0.0</span><span class="pill">MIT</span></div>
+          <h3>副标题三关键词</h3>
+          <p class="desc">三个关键词组成的副标题，节奏感强，适合清单式与总结式短片。</p>
+          <div class="params">params: <code>meta.description</code> <code>opening.sub</code></div>
+          <ul class="patch"><li><span class="op op-set">set</span> <code class="path">meta.description</code> <span class="arrow">←</span> <code class="val">&quot;快 · 准 · 稳&quot;</code></li><li><span class="op op-set">set</span> <code class="path">opening.sub</code> <span class="arrow">←</span> <code class="val">&quot;快 · 准 · 稳 · 三步出片&quot;</code></li></ul>
+        </article>
+        </div>
+      </section>
+      <section class="category" id="cat-badge">
+        <h2>角标 <span class="count">1</span></h2>
+        <div class="grid">
+        <article class="block" id="block-badge-category-tag">
+          <div class="meta"><code class="id">badge-category-tag</code><span class="pill">badge</span><span class="pill">v1.0.0</span><span class="pill">MIT</span></div>
+          <h3>角标分类标签</h3>
+          <p class="desc">在开场页顶部胶囊角标贴上栏目标签，建立系列感与分类预期。</p>
+          <div class="params">params: <code>opening.capsule</code></div>
+          <ul class="patch"><li><span class="op op-set">set</span> <code class="path">opening.capsule</code> <span class="arrow">←</span> <code class="val">&quot;分类 · 知识科普&quot;</code></li></ul>
+        </article>
+        </div>
+      </section>
+      <section class="category" id="cat-cta">
+        <h2>行动号召 <span class="count">3</span></h2>
+        <div class="grid">
+        <article class="block" id="block-cta-soft">
+          <div class="meta"><code class="id">cta-soft</code><span class="pill">cta</span><span class="pill">v1.0.0</span><span class="pill">MIT</span></div>
+          <h3>软性 CTA</h3>
+          <p class="desc">低压力关注引导，适合内容型与科普型视频的结尾。</p>
+          <div class="params">params: <code>meta.cta</code></div>
+          <ul class="patch"><li><span class="op op-set">set</span> <code class="path">meta.cta</code> <span class="arrow">←</span> <code class="val">&quot;想看更多，点个关注&quot;</code></li></ul>
+        </article>
+        <article class="block" id="block-cta-urgent">
+          <div class="meta"><code class="id">cta-urgent</code><span class="pill">cta</span><span class="pill">v1.0.0</span><span class="pill">MIT</span></div>
+          <h3>强行动 CTA</h3>
+          <p class="desc">带截止时间的强行动号召，结尾角标同步强化紧迫感。</p>
+          <div class="params">params: <code>meta.cta</code> <code>ending.capsule</code></div>
+          <ul class="patch"><li><span class="op op-set">set</span> <code class="path">meta.cta</code> <span class="arrow">←</span> <code class="val">&quot;今天最后一天 · 立即预约&quot;</code></li><li><span class="op op-set">set</span> <code class="path">ending.capsule</code> <span class="arrow">←</span> <code class="val">&quot;立即预约&quot;</code></li></ul>
+        </article>
+        <article class="block" id="block-cta-dual">
+          <div class="meta"><code class="id">cta-dual</code><span class="pill">cta</span><span class="pill">v1.0.0</span><span class="pill">MIT</span></div>
+          <h3>双入口 CTA</h3>
+          <p class="desc">关注 + 领取双动作 CTA，适合引流私域与资料包。</p>
+          <div class="params">params: <code>meta.cta</code> <code>ending.capsule</code></div>
+          <ul class="patch"><li><span class="op op-set">set</span> <code class="path">meta.cta</code> <span class="arrow">←</span> <code class="val">&quot;关注公众号 · 回复「模板」领取&quot;</code></li><li><span class="op op-set">set</span> <code class="path">ending.capsule</code> <span class="arrow">←</span> <code class="val">&quot;关注 + 领取模板&quot;</code></li></ul>
+        </article>
+        </div>
+      </section>
+      <section class="category" id="cat-card">
+        <h2>卡片文案 <span class="count">4</span></h2>
+        <div class="grid">
+        <article class="block" id="block-card-problem">
+          <div class="meta"><code class="id">card-problem</code><span class="pill">card</span><span class="pill">v1.0.0</span><span class="pill">MIT</span></div>
+          <h3>卡片提问</h3>
+          <p class="desc">轮次卡片用「总是 / 没灵感？」式提问，承接开场钩子。</p>
+          <div class="params">params: <code>card.first</code> <code>card.keyword</code></div>
+          <ul class="patch"><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.first</code> <span class="arrow">←</span> <code class="val">&quot;总是&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.keyword</code> <span class="arrow">←</span> <code class="val">&quot;没灵感？&quot;</code></li></ul>
+        </article>
+        <article class="block" id="block-card-promise">
+          <div class="meta"><code class="id">card-promise</code><span class="pill">card</span><span class="pill">v1.0.0</span><span class="pill">MIT</span></div>
+          <h3>卡片承诺</h3>
+          <p class="desc">「三步 / 做出成片」式承诺卡片，告诉观众这一轮能得到什么。</p>
+          <div class="params">params: <code>card.first</code> <code>card.keyword</code></div>
+          <ul class="patch"><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.first</code> <span class="arrow">←</span> <code class="val">&quot;三步&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.keyword</code> <span class="arrow">←</span> <code class="val">&quot;做出成片&quot;</code></li></ul>
+        </article>
+        <article class="block" id="block-card-number">
+          <div class="meta"><code class="id">card-number</code><span class="pill">card</span><span class="pill">v1.0.0</span><span class="pill">MIT</span></div>
+          <h3>卡片数字</h3>
+          <p class="desc">用序号卡片（第 1 步 · 定选题）标记轮次进度，适合步骤型叙事。</p>
+          <div class="params">params: <code>card.first</code> <code>card.keyword</code></div>
+          <ul class="patch"><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.first</code> <span class="arrow">←</span> <code class="val">&quot;第 1 步&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.keyword</code> <span class="arrow">←</span> <code class="val">&quot;定选题&quot;</code></li></ul>
+        </article>
+        <article class="block" id="block-card-question">
+          <div class="meta"><code class="id">card-question</code><span class="pill">card</span><span class="pill">v1.0.0</span><span class="pill">MIT</span></div>
+          <h3>卡片反问</h3>
+          <p class="desc">反问式卡片引出下文，适合观点输出与问题拆解。</p>
+          <div class="params">params: <code>card.first</code> <code>card.keyword</code></div>
+          <ul class="patch"><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.first</code> <span class="arrow">←</span> <code class="val">&quot;为什么&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.keyword</code> <span class="arrow">←</span> <code class="val">&quot;没人看完？&quot;</code></li></ul>
+        </article>
+        </div>
+      </section>
+      <section class="category" id="cat-steps">
+        <h2>步骤 <span class="count">3</span></h2>
+        <div class="grid">
+        <article class="block" id="block-steps-three">
+          <div class="meta"><code class="id">steps-three</code><span class="pill">steps</span><span class="pill">v1.0.0</span><span class="pill">MIT</span></div>
+          <h3>三步流程</h3>
+          <p class="desc">标准步骤卡：卡片点题 + 风格页标题/副标题展开三步流程。</p>
+          <div class="params">params: <code>card.first</code> <code>card.keyword</code> <code>style.copy.title</code> <code>style.copy.subtitle</code></div>
+          <ul class="patch"><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.first</code> <span class="arrow">←</span> <code class="val">&quot;三步&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.keyword</code> <span class="arrow">←</span> <code class="val">&quot;学会手冲&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].style.copy.title</code> <span class="arrow">←</span> <code class="val">&quot;步骤 01 · 准备&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].style.copy.subtitle</code> <span class="arrow">←</span> <code class="val">&quot;磨豆 → 注水 → 闷蒸&quot;</code></li></ul>
+        </article>
+        <article class="block" id="block-steps-checklist">
+          <div class="meta"><code class="id">steps-checklist</code><span class="pill">steps</span><span class="pill">v1.0.0</span><span class="pill">MIT</span></div>
+          <h3>清单步骤</h3>
+          <p class="desc">发布前检查清单式步骤，用 √ 列出关键项，适合运营与 QA 主题。</p>
+          <div class="params">params: <code>card.first</code> <code>card.keyword</code> <code>style.copy.title</code> <code>style.copy.subtitle</code></div>
+          <ul class="patch"><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.first</code> <span class="arrow">←</span> <code class="val">&quot;清单&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.keyword</code> <span class="arrow">←</span> <code class="val">&quot;逐项打勾&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].style.copy.title</code> <span class="arrow">←</span> <code class="val">&quot;发布前检查清单&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].style.copy.subtitle</code> <span class="arrow">←</span> <code class="val">&quot;标题 √ 封面 √ 节奏 √ 字幕 √&quot;</code></li></ul>
+        </article>
+        <article class="block" id="block-steps-timeline">
+          <div class="meta"><code class="id">steps-timeline</code><span class="pill">steps</span><span class="pill">v1.0.0</span><span class="pill">MIT</span></div>
+          <h3>时间线步骤</h3>
+          <p class="desc">用时间节点组织步骤（第 1 天 / 第 7 天 / 第 30 天），适合计划与陪跑。</p>
+          <div class="params">params: <code>card.first</code> <code>card.keyword</code> <code>style.copy.title</code> <code>style.copy.subtitle</code></div>
+          <ul class="patch"><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.first</code> <span class="arrow">←</span> <code class="val">&quot;0→1&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.keyword</code> <span class="arrow">←</span> <code class="val">&quot;时间线&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].style.copy.title</code> <span class="arrow">←</span> <code class="val">&quot;第 1 天 · 第 7 天 · 第 30 天&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].style.copy.subtitle</code> <span class="arrow">←</span> <code class="val">&quot;每个节点都有明确产出&quot;</code></li></ul>
+        </article>
+        </div>
+      </section>
+      <section class="category" id="cat-quote">
+        <h2>引用 <span class="count">2</span></h2>
+        <div class="grid">
+        <article class="block" id="block-quote-single">
+          <div class="meta"><code class="id">quote-single</code><span class="pill">quote</span><span class="pill">v1.0.0</span><span class="pill">MIT</span></div>
+          <h3>单句引用</h3>
+          <p class="desc">大号金句引用卡：风格页整句引文 + 署名行，卡片点题。</p>
+          <div class="params">params: <code>card.first</code> <code>card.keyword</code> <code>style.copy.title</code> <code>style.copy.subtitle</code></div>
+          <ul class="patch"><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.first</code> <span class="arrow">←</span> <code class="val">&quot;金句&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.keyword</code> <span class="arrow">←</span> <code class="val">&quot;引一句&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].style.copy.title</code> <span class="arrow">←</span> <code class="val">&quot;「把复杂留给自己，把简单留给观众。」&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].style.copy.subtitle</code> <span class="arrow">←</span> <code class="val">&quot;—— 创作者手记&quot;</code></li></ul>
+        </article>
+        <article class="block" id="block-quote-author">
+          <div class="meta"><code class="id">quote-author</code><span class="pill">quote</span><span class="pill">v1.0.0</span><span class="pill">MIT</span></div>
+          <h3>署名引用</h3>
+          <p class="desc">带作者或机构署名的引用卡，适合观点、访谈与播客金句。</p>
+          <div class="params">params: <code>card.first</code> <code>card.keyword</code> <code>style.copy.title</code> <code>style.copy.subtitle</code></div>
+          <ul class="patch"><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.first</code> <span class="arrow">←</span> <code class="val">&quot;引用&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.keyword</code> <span class="arrow">←</span> <code class="val">&quot;节奏&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].style.copy.title</code> <span class="arrow">←</span> <code class="val">&quot;「节奏，是视频的呼吸。」&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].style.copy.subtitle</code> <span class="arrow">←</span> <code class="val">&quot;—— 青瓷实验室 · 主理人&quot;</code></li></ul>
+        </article>
+        </div>
+      </section>
+      <section class="category" id="cat-stat">
+        <h2>数据卡 <span class="count">4</span></h2>
+        <div class="grid">
+        <article class="block" id="block-stat-big-number">
+          <div class="meta"><code class="id">stat-big-number</code><span class="pill">stat</span><span class="pill">v1.0.0</span><span class="pill">MIT</span></div>
+          <h3>数据大数字</h3>
+          <p class="desc">用超大数字（120%）做视觉锤，副标题给出同比口径。</p>
+          <div class="params">params: <code>card.first</code> <code>card.keyword</code> <code>style.copy.title</code> <code>style.copy.subtitle</code></div>
+          <ul class="patch"><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.first</code> <span class="arrow">←</span> <code class="val">&quot;增长&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.keyword</code> <span class="arrow">←</span> <code class="val">&quot;120%&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].style.copy.title</code> <span class="arrow">←</span> <code class="val">&quot;120%&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].style.copy.subtitle</code> <span class="arrow">←</span> <code class="val">&quot;同比增长 · 季度数据&quot;</code></li></ul>
+        </article>
+        <article class="block" id="block-stat-growth">
+          <div class="meta"><code class="id">stat-growth</code><span class="pill">stat</span><span class="pill">v1.0.0</span><span class="pill">MIT</span></div>
+          <h3>增长曲线</h3>
+          <p class="desc">增长类数字卡，适合季度复盘与增长故事。</p>
+          <div class="params">params: <code>card.first</code> <code>card.keyword</code> <code>style.copy.title</code> <code>style.copy.subtitle</code></div>
+          <ul class="patch"><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.first</code> <span class="arrow">←</span> <code class="val">&quot;同比&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.keyword</code> <span class="arrow">←</span> <code class="val">&quot;+38%&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].style.copy.title</code> <span class="arrow">←</span> <code class="val">&quot;+38%&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].style.copy.subtitle</code> <span class="arrow">←</span> <code class="val">&quot;连续 3 个季度增长&quot;</code></li></ul>
+        </article>
+        <article class="block" id="block-stat-percent">
+          <div class="meta"><code class="id">stat-percent</code><span class="pill">stat</span><span class="pill">v1.0.0</span><span class="pill">MIT</span></div>
+          <h3>百分比数据</h3>
+          <p class="desc">占比型数据卡（73%），副标题交代样本与口径。</p>
+          <div class="params">params: <code>card.first</code> <code>card.keyword</code> <code>style.copy.title</code> <code>style.copy.subtitle</code></div>
+          <ul class="patch"><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.first</code> <span class="arrow">←</span> <code class="val">&quot;占比&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.keyword</code> <span class="arrow">←</span> <code class="val">&quot;73%&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].style.copy.title</code> <span class="arrow">←</span> <code class="val">&quot;73%&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].style.copy.subtitle</code> <span class="arrow">←</span> <code class="val">&quot;用户选择复购&quot;</code></li></ul>
+        </article>
+        <article class="block" id="block-stat-compare-number">
+          <div class="meta"><code class="id">stat-compare-number</code><span class="pill">stat</span><span class="pill">v1.0.0</span><span class="pill">MIT</span></div>
+          <h3>对比数字</h3>
+          <p class="desc">「从 0 到 10 万」式量级对比，适合冷启动与里程碑复盘。</p>
+          <div class="params">params: <code>card.first</code> <code>card.keyword</code> <code>style.copy.title</code> <code>style.copy.subtitle</code></div>
+          <ul class="patch"><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.first</code> <span class="arrow">←</span> <code class="val">&quot;从 0 到&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.keyword</code> <span class="arrow">←</span> <code class="val">&quot;10 万&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].style.copy.title</code> <span class="arrow">←</span> <code class="val">&quot;0 → 100,000&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].style.copy.subtitle</code> <span class="arrow">←</span> <code class="val">&quot;90 天冷启动复盘&quot;</code></li></ul>
+        </article>
+        </div>
+      </section>
+      <section class="category" id="cat-comparison">
+        <h2>对比 <span class="count">2</span></h2>
+        <div class="grid">
+        <article class="block" id="block-comparison-vs">
+          <div class="meta"><code class="id">comparison-vs</code><span class="pill">comparison</span><span class="pill">v1.0.0</span><span class="pill">MIT</span></div>
+          <h3>对比 PK</h3>
+          <p class="desc">左右对比结构（传统做法 vs 代码生成），副标题给出量化差距。</p>
+          <div class="params">params: <code>card.first</code> <code>card.keyword</code> <code>style.copy.title</code> <code>style.copy.subtitle</code></div>
+          <ul class="patch"><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.first</code> <span class="arrow">←</span> <code class="val">&quot;对比&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.keyword</code> <span class="arrow">←</span> <code class="val">&quot;A vs B&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].style.copy.title</code> <span class="arrow">←</span> <code class="val">&quot;传统做法 vs 代码生成&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].style.copy.subtitle</code> <span class="arrow">←</span> <code class="val">&quot;3 天 → 3 分钟&quot;</code></li></ul>
+        </article>
+        <article class="block" id="block-comparison-before-after">
+          <div class="meta"><code class="id">comparison-before-after</code><span class="pill">comparison</span><span class="pill">v1.0.0</span><span class="pill">MIT</span></div>
+          <h3>前后对比</h3>
+          <p class="desc">改造前 / 改造后对照卡，突出变化幅度。</p>
+          <div class="params">params: <code>card.first</code> <code>card.keyword</code> <code>style.copy.title</code> <code>style.copy.subtitle</code></div>
+          <ul class="patch"><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.first</code> <span class="arrow">←</span> <code class="val">&quot;之前&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.keyword</code> <span class="arrow">←</span> <code class="val">&quot;之后&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].style.copy.title</code> <span class="arrow">←</span> <code class="val">&quot;改造前 / 改造后&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].style.copy.subtitle</code> <span class="arrow">←</span> <code class="val">&quot;耗时 -80% · 质量 +2 档&quot;</code></li></ul>
+        </article>
+        </div>
+      </section>
+      <section class="category" id="cat-code">
+        <h2>代码 <span class="count">3</span></h2>
+        <div class="grid">
+        <article class="block" id="block-code-snippet">
+          <div class="meta"><code class="id">code-snippet</code><span class="pill">code</span><span class="pill">v1.0.0</span><span class="pill">MIT</span></div>
+          <h3>代码片段</h3>
+          <p class="desc">代码片段展示卡：卡片点题，风格页显示命令与注释。</p>
+          <div class="params">params: <code>card.first</code> <code>card.keyword</code> <code>style.copy.title</code> <code>style.copy.subtitle</code></div>
+          <ul class="patch"><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.first</code> <span class="arrow">←</span> <code class="val">&quot;代码&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.keyword</code> <span class="arrow">←</span> <code class="val">&quot;一屏看懂&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].style.copy.title</code> <span class="arrow">←</span> <code class="val">&quot;cvs plan spec.json&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].style.copy.subtitle</code> <span class="arrow">←</span> <code class="val">&quot;// 一行命令生成分镜计划&quot;</code></li></ul>
+        </article>
+        <article class="block" id="block-code-command">
+          <div class="meta"><code class="id">code-command</code><span class="pill">code</span><span class="pill">v1.0.0</span><span class="pill">MIT</span></div>
+          <h3>命令行</h3>
+          <p class="desc">命令行演示卡，副标题用箭头串起执行链路。</p>
+          <div class="params">params: <code>card.first</code> <code>card.keyword</code> <code>style.copy.title</code> <code>style.copy.subtitle</code></div>
+          <ul class="patch"><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.first</code> <span class="arrow">←</span> <code class="val">&quot;命令&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.keyword</code> <span class="arrow">←</span> <code class="val">&quot;一键运行&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].style.copy.title</code> <span class="arrow">←</span> <code class="val">&quot;cvs build --strict&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].style.copy.subtitle</code> <span class="arrow">←</span> <code class="val">&quot;校验 → 渲染 → 合成 → QA&quot;</code></li></ul>
+        </article>
+        <article class="block" id="block-code-diff">
+          <div class="meta"><code class="id">code-diff</code><span class="pill">code</span><span class="pill">v1.0.0</span><span class="pill">MIT</span></div>
+          <h3>代码对比</h3>
+          <p class="desc">diff 风格改动卡，用「+新增 / −删除」量化变更。</p>
+          <div class="params">params: <code>card.first</code> <code>card.keyword</code> <code>style.copy.title</code> <code>style.copy.subtitle</code></div>
+          <ul class="patch"><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.first</code> <span class="arrow">←</span> <code class="val">&quot;改动&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.keyword</code> <span class="arrow">←</span> <code class="val">&quot;+12 −3&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].style.copy.title</code> <span class="arrow">←</span> <code class="val">&quot;diff 前 / 后&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].style.copy.subtitle</code> <span class="arrow">←</span> <code class="val">&quot;删除 12 行 · 新增 3 行&quot;</code></li></ul>
+        </article>
+        </div>
+      </section>
+      <section class="category" id="cat-terminal">
+        <h2>终端 <span class="count">3</span></h2>
+        <div class="grid">
+        <article class="block" id="block-terminal-install">
+          <div class="meta"><code class="id">terminal-install</code><span class="pill">terminal</span><span class="pill">v1.0.0</span><span class="pill">MIT</span></div>
+          <h3>终端安装</h3>
+          <p class="desc">终端安装命令卡，突出「3 秒完成」的低门槛。</p>
+          <div class="params">params: <code>card.first</code> <code>card.keyword</code> <code>style.copy.title</code> <code>style.copy.subtitle</code></div>
+          <ul class="patch"><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.first</code> <span class="arrow">←</span> <code class="val">&quot;$ 安装&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.keyword</code> <span class="arrow">←</span> <code class="val">&quot;3 秒完成&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].style.copy.title</code> <span class="arrow">←</span> <code class="val">&quot;$ npm i -g code-video-showcase&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].style.copy.subtitle</code> <span class="arrow">←</span> <code class="val">&quot;安装完成后即可出片&quot;</code></li></ul>
+        </article>
+        <article class="block" id="block-terminal-run">
+          <div class="meta"><code class="id">terminal-run</code><span class="pill">terminal</span><span class="pill">v1.0.0</span><span class="pill">MIT</span></div>
+          <h3>终端运行</h3>
+          <p class="desc">终端运行命令卡，副标题展示 brief → 成片的流水线。</p>
+          <div class="params">params: <code>card.first</code> <code>card.keyword</code> <code>style.copy.title</code> <code>style.copy.subtitle</code></div>
+          <ul class="patch"><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.first</code> <span class="arrow">←</span> <code class="val">&quot;$ 运行&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.keyword</code> <span class="arrow">←</span> <code class="val">&quot;立即出片&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].style.copy.title</code> <span class="arrow">←</span> <code class="val">&quot;$ cvs make \&quot;30 秒新品短片\&quot;&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].style.copy.subtitle</code> <span class="arrow">←</span> <code class="val">&quot;brief → spec → plan → 成片&quot;</code></li></ul>
+        </article>
+        <article class="block" id="block-terminal-output">
+          <div class="meta"><code class="id">terminal-output</code><span class="pill">terminal</span><span class="pill">v1.0.0</span><span class="pill">MIT</span></div>
+          <h3>终端输出</h3>
+          <p class="desc">终端输出结果卡，用 ✓ 展示各阶段通过。</p>
+          <div class="params">params: <code>card.first</code> <code>card.keyword</code> <code>style.copy.title</code> <code>style.copy.subtitle</code></div>
+          <ul class="patch"><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.first</code> <span class="arrow">←</span> <code class="val">&quot;输出&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.keyword</code> <span class="arrow">←</span> <code class="val">&quot;全部通过 ✓&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].style.copy.title</code> <span class="arrow">←</span> <code class="val">&quot;✓ plan  ✓ render  ✓ qa&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].style.copy.subtitle</code> <span class="arrow">←</span> <code class="val">&quot;耗时 42.6s · 0 错误&quot;</code></li></ul>
+        </article>
+        </div>
+      </section>
+      <section class="category" id="cat-price">
+        <h2>价格 <span class="count">3</span></h2>
+        <div class="grid">
+        <article class="block" id="block-price-tier">
+          <div class="meta"><code class="id">price-tier</code><span class="pill">price</span><span class="pill">v1.0.0</span><span class="pill">MIT</span></div>
+          <h3>价格档位</h3>
+          <p class="desc">单档价格卡：¥199/年 + 个人版权益，适合工具订阅。</p>
+          <div class="params">params: <code>card.first</code> <code>card.keyword</code> <code>style.copy.title</code> <code>style.copy.subtitle</code></div>
+          <ul class="patch"><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.first</code> <span class="arrow">←</span> <code class="val">&quot;定价&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.keyword</code> <span class="arrow">←</span> <code class="val">&quot;¥199/年&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].style.copy.title</code> <span class="arrow">←</span> <code class="val">&quot;¥199 / 年&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].style.copy.subtitle</code> <span class="arrow">←</span> <code class="val">&quot;个人版 · 无限出片&quot;</code></li></ul>
+        </article>
+        <article class="block" id="block-price-discount">
+          <div class="meta"><code class="id">price-discount</code><span class="pill">price</span><span class="pill">v1.0.0</span><span class="pill">MIT</span></div>
+          <h3>限时优惠</h3>
+          <p class="desc">原价 + 优惠价对比，配首发限时限量文案。</p>
+          <div class="params">params: <code>card.first</code> <code>card.keyword</code> <code>style.copy.title</code> <code>style.copy.subtitle</code></div>
+          <ul class="patch"><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.first</code> <span class="arrow">←</span> <code class="val">&quot;限时&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.keyword</code> <span class="arrow">←</span> <code class="val">&quot;立减 ¥80&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].style.copy.title</code> <span class="arrow">←</span> <code class="val">&quot;¥199 → ¥119&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].style.copy.subtitle</code> <span class="arrow">←</span> <code class="val">&quot;首发 7 天 · 仅限前 100 名&quot;</code></li></ul>
+        </article>
+        <article class="block" id="block-price-tagline">
+          <div class="meta"><code class="id">price-tagline</code><span class="pill">price</span><span class="pill">v1.0.0</span><span class="pill">MIT</span></div>
+          <h3>价格口号</h3>
+          <p class="desc">把价格换算成日常消费（每天不到 1 块钱），降低决策门槛。</p>
+          <div class="params">params: <code>card.first</code> <code>card.keyword</code> <code>style.copy.title</code> <code>style.copy.subtitle</code></div>
+          <ul class="patch"><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.first</code> <span class="arrow">←</span> <code class="val">&quot;只要&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.keyword</code> <span class="arrow">←</span> <code class="val">&quot;一杯咖啡钱&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].style.copy.title</code> <span class="arrow">←</span> <code class="val">&quot;每天不到 1 块钱&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].style.copy.subtitle</code> <span class="arrow">←</span> <code class="val">&quot;把时间留给创意&quot;</code></li></ul>
+        </article>
+        </div>
+      </section>
+      <section class="category" id="cat-rating">
+        <h2>评级 <span class="count">2</span></h2>
+        <div class="grid">
+        <article class="block" id="block-rating-stars">
+          <div class="meta"><code class="id">rating-stars</code><span class="pill">rating</span><span class="pill">v1.0.0</span><span class="pill">MIT</span></div>
+          <h3>星级评分</h3>
+          <p class="desc">五星评分卡，副标题给出评分人数背书。</p>
+          <div class="params">params: <code>card.first</code> <code>card.keyword</code> <code>style.copy.title</code> <code>style.copy.subtitle</code></div>
+          <ul class="patch"><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.first</code> <span class="arrow">←</span> <code class="val">&quot;评分&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.keyword</code> <span class="arrow">←</span> <code class="val">&quot;★★★★★&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].style.copy.title</code> <span class="arrow">←</span> <code class="val">&quot;★★★★★ 4.9 / 5.0&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].style.copy.subtitle</code> <span class="arrow">←</span> <code class="val">&quot;来自 2,300 位创作者&quot;</code></li></ul>
+        </article>
+        <article class="block" id="block-rating-score">
+          <div class="meta"><code class="id">rating-score</code><span class="pill">rating</span><span class="pill">v1.0.0</span><span class="pill">MIT</span></div>
+          <h3>评分数字</h3>
+          <p class="desc">10 分制口碑评分卡，突出榜单与编辑推荐背书。</p>
+          <div class="params">params: <code>card.first</code> <code>card.keyword</code> <code>style.copy.title</code> <code>style.copy.subtitle</code></div>
+          <ul class="patch"><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.first</code> <span class="arrow">←</span> <code class="val">&quot;口碑&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.keyword</code> <span class="arrow">←</span> <code class="val">&quot;9.2 分&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].style.copy.title</code> <span class="arrow">←</span> <code class="val">&quot;9.2 / 10&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].style.copy.subtitle</code> <span class="arrow">←</span> <code class="val">&quot;年度工具榜 · 编辑推荐&quot;</code></li></ul>
+        </article>
+        </div>
+      </section>
+      <section class="category" id="cat-countdown">
+        <h2>倒计时 <span class="count">2</span></h2>
+        <div class="grid">
+        <article class="block" id="block-countdown-deadline">
+          <div class="meta"><code class="id">countdown-deadline</code><span class="pill">countdown</span><span class="pill">v1.0.0</span><span class="pill">MIT</span></div>
+          <h3>截止倒计时</h3>
+          <p class="desc">倒计时天数 + 精确时间，制造报名截止的紧迫感。</p>
+          <div class="params">params: <code>card.first</code> <code>card.keyword</code> <code>style.copy.title</code> <code>style.copy.subtitle</code></div>
+          <ul class="patch"><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.first</code> <span class="arrow">←</span> <code class="val">&quot;距截止&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.keyword</code> <span class="arrow">←</span> <code class="val">&quot;还剩 3 天&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].style.copy.title</code> <span class="arrow">←</span> <code class="val">&quot;03 天 12:00:00&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].style.copy.subtitle</code> <span class="arrow">←</span> <code class="val">&quot;报名通道即将关闭&quot;</code></li></ul>
+        </article>
+        <article class="block" id="block-countdown-number">
+          <div class="meta"><code class="id">countdown-number</code><span class="pill">countdown</span><span class="pill">v1.0.0</span><span class="pill">MIT</span></div>
+          <h3>数字倒计时</h3>
+          <p class="desc">3·2·1 倒数开场的数字卡，适合活动、直播与发售。</p>
+          <div class="params">params: <code>card.first</code> <code>card.keyword</code> <code>style.copy.title</code> <code>style.copy.subtitle</code></div>
+          <ul class="patch"><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.first</code> <span class="arrow">←</span> <code class="val">&quot;倒计时&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.keyword</code> <span class="arrow">←</span> <code class="val">&quot;3 · 2 · 1&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].style.copy.title</code> <span class="arrow">←</span> <code class="val">&quot;3 → 2 → 1&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].style.copy.subtitle</code> <span class="arrow">←</span> <code class="val">&quot;开始&quot;</code></li></ul>
+        </article>
+        </div>
+      </section>
+      <section class="category" id="cat-progress">
+        <h2>进度 <span class="count">2</span></h2>
+        <div class="grid">
+        <article class="block" id="block-progress-steps">
+          <div class="meta"><code class="id">progress-steps</code><span class="pill">progress</span><span class="pill">v1.0.0</span><span class="pill">MIT</span></div>
+          <h3>步骤进度</h3>
+          <p class="desc">第 3 步 / 共 5 步的进度卡，让观众知道进行到哪。</p>
+          <div class="params">params: <code>card.first</code> <code>card.keyword</code> <code>style.copy.title</code> <code>style.copy.subtitle</code></div>
+          <ul class="patch"><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.first</code> <span class="arrow">←</span> <code class="val">&quot;进度&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.keyword</code> <span class="arrow">←</span> <code class="val">&quot;3 / 5&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].style.copy.title</code> <span class="arrow">←</span> <code class="val">&quot;第 3 步 / 共 5 步&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].style.copy.subtitle</code> <span class="arrow">←</span> <code class="val">&quot;已完成 60%&quot;</code></li></ul>
+        </article>
+        <article class="block" id="block-progress-percent">
+          <div class="meta"><code class="id">progress-percent</code><span class="pill">progress</span><span class="pill">v1.0.0</span><span class="pill">MIT</span></div>
+          <h3>百分比进度</h3>
+          <p class="desc">百分比进度卡（80%），适合加载、完成度与目标进度。</p>
+          <div class="params">params: <code>card.first</code> <code>card.keyword</code> <code>style.copy.title</code> <code>style.copy.subtitle</code></div>
+          <ul class="patch"><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.first</code> <span class="arrow">←</span> <code class="val">&quot;完成度&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.keyword</code> <span class="arrow">←</span> <code class="val">&quot;80%&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].style.copy.title</code> <span class="arrow">←</span> <code class="val">&quot;80%&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].style.copy.subtitle</code> <span class="arrow">←</span> <code class="val">&quot;进度条已加载&quot;</code></li></ul>
+        </article>
+        </div>
+      </section>
+      <section class="category" id="cat-social">
+        <h2>社交证明 <span class="count">2</span></h2>
+        <div class="grid">
+        <article class="block" id="block-social-users">
+          <div class="meta"><code class="id">social-users</code><span class="pill">social</span><span class="pill">v1.0.0</span><span class="pill">MIT</span></div>
+          <h3>用户口碑</h3>
+          <p class="desc">用「10 万+ 创作者在用」做从众背书，配星级口碑。</p>
+          <div class="params">params: <code>card.first</code> <code>card.keyword</code> <code>style.copy.title</code> <code>style.copy.subtitle</code></div>
+          <ul class="patch"><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.first</code> <span class="arrow">←</span> <code class="val">&quot;口碑&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.keyword</code> <span class="arrow">←</span> <code class="val">&quot;10 万+&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].style.copy.title</code> <span class="arrow">←</span> <code class="val">&quot;10 万+ 创作者在用&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].style.copy.subtitle</code> <span class="arrow">←</span> <code class="val">&quot;平均 4.9 星好评&quot;</code></li></ul>
+        </article>
+        <article class="block" id="block-social-logos">
+          <div class="meta"><code class="id">social-logos</code><span class="pill">social</span><span class="pill">v1.0.0</span><span class="pill">MIT</span></div>
+          <h3>客户见证</h3>
+          <p class="desc">客户数量 + 行业覆盖的社交证明卡。</p>
+          <div class="params">params: <code>card.first</code> <code>card.keyword</code> <code>style.copy.title</code> <code>style.copy.subtitle</code></div>
+          <ul class="patch"><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.first</code> <span class="arrow">←</span> <code class="val">&quot;合作&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.keyword</code> <span class="arrow">←</span> <code class="val">&quot;200+ 品牌&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].style.copy.title</code> <span class="arrow">←</span> <code class="val">&quot;200+ 品牌的选择&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].style.copy.subtitle</code> <span class="arrow">←</span> <code class="val">&quot;科技 · 教育 · 电商 · 本地生活&quot;</code></li></ul>
+        </article>
+        </div>
+      </section>
+      <section class="category" id="cat-chart">
+        <h2>图表 <span class="count">2</span></h2>
+        <div class="grid">
+        <article class="block" id="block-chart-bar">
+          <div class="meta"><code class="id">chart-bar</code><span class="pill">chart</span><span class="pill">v1.0.0</span><span class="pill">MIT</span></div>
+          <h3>柱状图</h3>
+          <p class="desc">季度柱状增长卡，用 Q1 → Q4 文案描述柱状图结论。</p>
+          <div class="params">params: <code>card.first</code> <code>card.keyword</code> <code>style.copy.title</code> <code>style.copy.subtitle</code></div>
+          <ul class="patch"><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.first</code> <span class="arrow">←</span> <code class="val">&quot;图表&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.keyword</code> <span class="arrow">←</span> <code class="val">&quot;增长柱状&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].style.copy.title</code> <span class="arrow">←</span> <code class="val">&quot;Q1 → Q4 稳步增长&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].style.copy.subtitle</code> <span class="arrow">←</span> <code class="val">&quot;柱状图 · 每季 +18%&quot;</code></li></ul>
+        </article>
+        <article class="block" id="block-chart-trend">
+          <div class="meta"><code class="id">chart-trend</code><span class="pill">chart</span><span class="pill">v1.0.0</span><span class="pill">MIT</span></div>
+          <h3>趋势图</h3>
+          <p class="desc">12 个月趋势线卡，用数字范围概括曲线走势。</p>
+          <div class="params">params: <code>card.first</code> <code>card.keyword</code> <code>style.copy.title</code> <code>style.copy.subtitle</code></div>
+          <ul class="patch"><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.first</code> <span class="arrow">←</span> <code class="val">&quot;趋势&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].card.keyword</code> <span class="arrow">←</span> <code class="val">&quot;一路上扬&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].style.copy.title</code> <span class="arrow">←</span> <code class="val">&quot;12 个月趋势线&quot;</code></li><li><span class="op op-set">set</span> <code class="path">rounds[id={{round}}].style.copy.subtitle</code> <span class="arrow">←</span> <code class="val">&quot;从 0 到 100 万&quot;</code></li></ul>
+        </article>
+        </div>
+      </section>
+      <section class="category" id="cat-qr">
+        <h2>扫码引导 <span class="count">1</span></h2>
+        <div class="grid">
+        <article class="block" id="block-qr-scan">
+          <div class="meta"><code class="id">qr-scan</code><span class="pill">qr</span><span class="pill">v1.0.0</span><span class="pill">MIT</span></div>
+          <h3>扫码引导</h3>
+          <p class="desc">结尾扫码引导：CTA + 角标双重提示扫码领取，适合私域转化。</p>
+          <div class="params">params: <code>meta.cta</code> <code>ending.capsule</code></div>
+          <ul class="patch"><li><span class="op op-set">set</span> <code class="path">meta.cta</code> <span class="arrow">←</span> <code class="val">&quot;扫码关注 · 回复「模板」领取&quot;</code></li><li><span class="op op-set">set</span> <code class="path">ending.capsule</code> <span class="arrow">←</span> <code class="val">&quot;扫码领取模板&quot;</code></li></ul>
+        </article>
+        </div>
+      </section>
+      <section class="category" id="cat-pacing">
+        <h2>节奏结构 <span class="count">1</span></h2>
+        <div class="grid">
+        <article class="block" id="block-pacing-dense">
+          <div class="meta"><code class="id">pacing-dense</code><span class="pill">pacing</span><span class="pill">v1.0.0</span><span class="pill">MIT</span></div>
+          <h3>高密度快节奏</h3>
+          <p class="desc">压缩各段时长并加密快闪（6 段 × 0.25s），同步重算总时长，适合 30 秒以内的紧凑片。</p>
+          <div class="params">params: <code>structure.opening</code> <code>structure.round</code> <code>structure.card</code> <code>structure.ending</code> <code>structure.moreCard</code> <code>structure.flash</code> <code>flash.words</code> <code>format.duration</code></div>
+          <ul class="patch"><li><span class="op op-set">set</span> <code class="path">structure.opening</code> <span class="arrow">←</span> <code class="val">5</code></li><li><span class="op op-set">set</span> <code class="path">structure.round</code> <span class="arrow">←</span> <code class="val">3</code></li><li><span class="op op-set">set</span> <code class="path">structure.card</code> <span class="arrow">←</span> <code class="val">0.8</code></li><li><span class="op op-set">set</span> <code class="path">structure.ending</code> <span class="arrow">←</span> <code class="val">4</code></li><li><span class="op op-set">set</span> <code class="path">structure.moreCard</code> <span class="arrow">←</span> <code class="val">0.8</code></li><li><span class="op op-set">set</span> <code class="path">structure.flash</code> <span class="arrow">←</span> <code class="val">{&quot;count&quot;:6,&quot;each&quot;:0.25}</code></li><li><span class="op op-set">set</span> <code class="path">flash.words</code> <span class="arrow">←</span> <code class="val">[&quot;更快&quot;,&quot;更密&quot;,&quot;更燃&quot;,&quot;更短&quot;,&quot;更准&quot;,&quot;更强&quot;]</code></li><li><span class="op op-set">set</span> <code class="path">format.duration</code> <span class="arrow">←</span> <code class="val">29.3</code></li></ul>
+        </article>
+        </div>
+      </section>
+</main>
+<footer>
+  <p>由 <code>node scripts/blocks.mjs gallery --out assets/blocks.html</code> 从 <code>content/blocks/index.json</code> 生成 · 自包含 / 无外链 / 确定性输出 · 补丁形态与 <code>lib/overrides.mjs</code> 的 overrides 文档一致（<code>{version, items:[{op,path,value}]}</code>）。</p>
+</footer>
+</body>
+</html>

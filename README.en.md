@@ -43,6 +43,7 @@ out/proof.html               # one-page proof (QA + taste + score + attestation 
 | `cvs proof [video\|spec] [--verify]` | One-page self-contained HTML proof; drop the video into the page to re-compute its SHA-256 offline |
 | `cvs bench repro <spec> --runs N` | Reproducibility benchmark: N independent plan passes, sha256 identity, first-drift path, timings |
 | `cvs share [spec] --out review-bundle/` | Static self-contained review bundle: player + time-coded comments (import/export JSON) + proof + sha256 manifest |
+| `cvs blocks` / `cvs add` / `cvs theme import` / `cvs batch` / `cvs import otio` / `cvs diff` / `cvs qa-metrics` | 50-block registry + gallery, DTCG token import, CSV batch production, OTIO import, spec/plan diff report, pHash/flicker screening |
 | Studio → **AI 助手** | BYO-LLM agent (OpenAI-compatible / Anthropic / Ollama): emits typed spec ops only, shows before→after diff, applies through the undo/autosave stack, never writes files directly |
 
 Set an LLM provider to enable the Studio agent (default off, zero network):

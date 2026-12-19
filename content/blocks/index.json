@@ -1,0 +1,1141 @@
+{
+  "schema": "cvs.blocks/1",
+  "version": 1,
+  "note": "CVS 可安装积木库：每块 = 一组确定性 spec 补丁（与 lib/overrides.mjs 同形）。`cvs blocks list|show` 浏览，`cvs add <id> --spec <file>` 安装。",
+  "license": "MIT",
+  "categories": [
+    {
+      "id": "opening",
+      "name": "开场",
+      "count": 3
+    },
+    {
+      "id": "ending",
+      "name": "结尾",
+      "count": 2
+    },
+    {
+      "id": "title",
+      "name": "标题",
+      "count": 3
+    },
+    {
+      "id": "subtitle",
+      "name": "副标题",
+      "count": 2
+    },
+    {
+      "id": "badge",
+      "name": "角标",
+      "count": 1
+    },
+    {
+      "id": "cta",
+      "name": "行动号召",
+      "count": 3
+    },
+    {
+      "id": "card",
+      "name": "卡片文案",
+      "count": 4
+    },
+    {
+      "id": "steps",
+      "name": "步骤",
+      "count": 3
+    },
+    {
+      "id": "quote",
+      "name": "引用",
+      "count": 2
+    },
+    {
+      "id": "stat",
+      "name": "数据卡",
+      "count": 4
+    },
+    {
+      "id": "comparison",
+      "name": "对比",
+      "count": 2
+    },
+    {
+      "id": "code",
+      "name": "代码",
+      "count": 3
+    },
+    {
+      "id": "terminal",
+      "name": "终端",
+      "count": 3
+    },
+    {
+      "id": "price",
+      "name": "价格",
+      "count": 3
+    },
+    {
+      "id": "rating",
+      "name": "评级",
+      "count": 2
+    },
+    {
+      "id": "countdown",
+      "name": "倒计时",
+      "count": 2
+    },
+    {
+      "id": "progress",
+      "name": "进度",
+      "count": 2
+    },
+    {
+      "id": "social",
+      "name": "社交证明",
+      "count": 2
+    },
+    {
+      "id": "chart",
+      "name": "图表",
+      "count": 2
+    },
+    {
+      "id": "qr",
+      "name": "扫码引导",
+      "count": 1
+    },
+    {
+      "id": "pacing",
+      "name": "节奏结构",
+      "count": 1
+    }
+  ],
+  "blocks": [
+    {
+      "id": "opening-hero-title",
+      "name": "开场大标题",
+      "category": "opening",
+      "description": "开场黄金三件套：主标题 + 副标题 + 顶部胶囊角标，一句话讲清主题、利益点与场合。",
+      "version": "1.0.0",
+      "license": "MIT",
+      "scope": "global",
+      "params": [
+        "meta.title",
+        "opening.sub",
+        "opening.capsule"
+      ],
+      "tags": [
+        "opening",
+        "hero",
+        "title"
+      ],
+      "file": "opening-hero-title/block.json",
+      "hash": "556fd4fc6f1273a31bab32d604d694e8dd6153531312232c96bad1c1b330e95c"
+    },
+    {
+      "id": "opening-question-hook",
+      "name": "开场提问钩子",
+      "category": "opening",
+      "description": "用一句与观众切身相关的问题开场，配短副标题制造好奇与停留。",
+      "version": "1.0.0",
+      "license": "MIT",
+      "scope": "global",
+      "params": [
+        "meta.title",
+        "opening.sub",
+        "opening.capsule"
+      ],
+      "tags": [
+        "opening",
+        "question",
+        "hook"
+      ],
+      "file": "opening-question-hook/block.json",
+      "hash": "77596a8a626c90ff3c0032651607f73ba66b5d6305c3a609e65aba1ae51fe293"
+    },
+    {
+      "id": "opening-countdown-teaser",
+      "name": "开场倒计时预告",
+      "category": "opening",
+      "description": "以「倒计时 3 秒」造势，适合发布会、活动与上新前的短预告开场。",
+      "version": "1.0.0",
+      "license": "MIT",
+      "scope": "global",
+      "params": [
+        "meta.title",
+        "opening.sub",
+        "opening.capsule"
+      ],
+      "tags": [
+        "opening",
+        "countdown",
+        "teaser"
+      ],
+      "file": "opening-countdown-teaser/block.json",
+      "hash": "8df915262c9f94758039e2207716dee7f298e3bc28f5786bb95711e08fdcc3f5"
+    },
+    {
+      "id": "ending-cta-card",
+      "name": "结尾行动卡",
+      "category": "ending",
+      "description": "结尾页角标 + 行动号召双落位，让观众在最后一屏知道下一步做什么。",
+      "version": "1.0.0",
+      "license": "MIT",
+      "scope": "global",
+      "params": [
+        "ending.capsule",
+        "meta.cta"
+      ],
+      "tags": [
+        "ending",
+        "cta",
+        "card"
+      ],
+      "file": "ending-cta-card/block.json",
+      "hash": "183c9e7548d5e635ceaf83e56eccc9a0636c24001f70b1976c89cb1a727be794"
+    },
+    {
+      "id": "ending-thanks",
+      "name": "结尾致谢",
+      "category": "ending",
+      "description": "克制的致谢收尾，配一句关注引导，适合系列片与栏目化内容。",
+      "version": "1.0.0",
+      "license": "MIT",
+      "scope": "global",
+      "params": [
+        "ending.capsule",
+        "meta.cta"
+      ],
+      "tags": [
+        "ending",
+        "thanks"
+      ],
+      "file": "ending-thanks/block.json",
+      "hash": "ea470279b1ae4d809d4280f7dad8549cd4caf5f57d8807f879b675ca901207f9"
+    },
+    {
+      "id": "title-short-punch",
+      "name": "短标题冲击",
+      "category": "title",
+      "description": "5 字以内强动词短标题，适合信息流首屏与快节奏卡点片。",
+      "version": "1.0.0",
+      "license": "MIT",
+      "scope": "global",
+      "params": [
+        "meta.title"
+      ],
+      "tags": [
+        "title",
+        "short",
+        "punch"
+      ],
+      "file": "title-short-punch/block.json",
+      "hash": "d68c86e40949b9f09859befb006fde7d614f59a65732c93fd5f8e8ff06fba6f5"
+    },
+    {
+      "id": "title-question-hook",
+      "name": "标题提问钩子",
+      "category": "title",
+      "description": "疑问句式标题，把痛点摆进标题里，提升点击与完播动机。",
+      "version": "1.0.0",
+      "license": "MIT",
+      "scope": "global",
+      "params": [
+        "meta.title"
+      ],
+      "tags": [
+        "title",
+        "question",
+        "hook"
+      ],
+      "file": "title-question-hook/block.json",
+      "hash": "605be407cd96aaf2f4a151221b4add446198a53724af4b0e08ff53ec611c8d2c"
+    },
+    {
+      "id": "title-number-hook",
+      "name": "标题数字承诺",
+      "category": "title",
+      "description": "「数字 + 结果」结构的标题，承诺可感知的收益，适合教程与工具类内容。",
+      "version": "1.0.0",
+      "license": "MIT",
+      "scope": "global",
+      "params": [
+        "meta.title"
+      ],
+      "tags": [
+        "title",
+        "number",
+        "hook"
+      ],
+      "file": "title-number-hook/block.json",
+      "hash": "a785423e8969a8f9b5d0ab6d5d59484eb9272963cf8b559a799c46c40263f275"
+    },
+    {
+      "id": "subtitle-value-prop",
+      "name": "副标题卖点",
+      "category": "subtitle",
+      "description": "一句式副标题补充核心卖点，不抢主标题风头。",
+      "version": "1.0.0",
+      "license": "MIT",
+      "scope": "global",
+      "params": [
+        "meta.description"
+      ],
+      "tags": [
+        "subtitle",
+        "value",
+        "prop"
+      ],
+      "file": "subtitle-value-prop/block.json",
+      "hash": "0009367471a87688159242a39d39aebdca2a4a31e9f0ec7c8b63f7b5ac7d7494"
+    },
+    {
+      "id": "subtitle-three-tags",
+      "name": "副标题三关键词",
+      "category": "subtitle",
+      "description": "三个关键词组成的副标题，节奏感强，适合清单式与总结式短片。",
+      "version": "1.0.0",
+      "license": "MIT",
+      "scope": "global",
+      "params": [
+        "meta.description",
+        "opening.sub"
+      ],
+      "tags": [
+        "subtitle",
+        "three",
+        "tags"
+      ],
+      "file": "subtitle-three-tags/block.json",
+      "hash": "f6b0c99af6efba13703ad8dafcbbd2f2bc82e0c7f11005f64a65774fa4b79987"
+    },
+    {
+      "id": "badge-category-tag",
+      "name": "角标分类标签",
+      "category": "badge",
+      "description": "在开场页顶部胶囊角标贴上栏目标签，建立系列感与分类预期。",
+      "version": "1.0.0",
+      "license": "MIT",
+      "scope": "global",
+      "params": [
+        "opening.capsule"
+      ],
+      "tags": [
+        "badge",
+        "category",
+        "tag"
+      ],
+      "file": "badge-category-tag/block.json",
+      "hash": "0e69083cb1132c145bf0e1a66f7a03b39655eaf09838cab82f41756019155180"
+    },
+    {
+      "id": "cta-soft",
+      "name": "软性 CTA",
+      "category": "cta",
+      "description": "低压力关注引导，适合内容型与科普型视频的结尾。",
+      "version": "1.0.0",
+      "license": "MIT",
+      "scope": "global",
+      "params": [
+        "meta.cta"
+      ],
+      "tags": [
+        "cta",
+        "soft"
+      ],
+      "file": "cta-soft/block.json",
+      "hash": "54db745a46a87268d468f79232a1e428f1f97d12f6f0caa30bb02618a714f3b8"
+    },
+    {
+      "id": "cta-urgent",
+      "name": "强行动 CTA",
+      "category": "cta",
+      "description": "带截止时间的强行动号召，结尾角标同步强化紧迫感。",
+      "version": "1.0.0",
+      "license": "MIT",
+      "scope": "global",
+      "params": [
+        "meta.cta",
+        "ending.capsule"
+      ],
+      "tags": [
+        "cta",
+        "urgent"
+      ],
+      "file": "cta-urgent/block.json",
+      "hash": "64375c20daa3f799300b3ec0b41b7e89c1050b7cfd9923ed46153090020335ec"
+    },
+    {
+      "id": "cta-dual",
+      "name": "双入口 CTA",
+      "category": "cta",
+      "description": "关注 + 领取双动作 CTA，适合引流私域与资料包。",
+      "version": "1.0.0",
+      "license": "MIT",
+      "scope": "global",
+      "params": [
+        "meta.cta",
+        "ending.capsule"
+      ],
+      "tags": [
+        "cta",
+        "dual"
+      ],
+      "file": "cta-dual/block.json",
+      "hash": "f762c7cad9470c369a2d7b6a425a9726a383ecc54ab1cb15215d2edc40f365a8"
+    },
+    {
+      "id": "card-problem",
+      "name": "卡片提问",
+      "category": "card",
+      "description": "轮次卡片用「总是 / 没灵感？」式提问，承接开场钩子。",
+      "version": "1.0.0",
+      "license": "MIT",
+      "scope": "round",
+      "params": [
+        "card.first",
+        "card.keyword"
+      ],
+      "tags": [
+        "card",
+        "problem"
+      ],
+      "file": "card-problem/block.json",
+      "hash": "6c3c4ce912f04b193eab3958868c90553b5c64871b1d2633f523ebad9a057d8b"
+    },
+    {
+      "id": "card-promise",
+      "name": "卡片承诺",
+      "category": "card",
+      "description": "「三步 / 做出成片」式承诺卡片，告诉观众这一轮能得到什么。",
+      "version": "1.0.0",
+      "license": "MIT",
+      "scope": "round",
+      "params": [
+        "card.first",
+        "card.keyword"
+      ],
+      "tags": [
+        "card",
+        "promise"
+      ],
+      "file": "card-promise/block.json",
+      "hash": "be038dcc543b70efe73c8aba91a03f25c8f10ed2218e233e34b741a98cacffa1"
+    },
+    {
+      "id": "card-number",
+      "name": "卡片数字",
+      "category": "card",
+      "description": "用序号卡片（第 1 步 · 定选题）标记轮次进度，适合步骤型叙事。",
+      "version": "1.0.0",
+      "license": "MIT",
+      "scope": "round",
+      "params": [
+        "card.first",
+        "card.keyword"
+      ],
+      "tags": [
+        "card",
+        "number"
+      ],
+      "file": "card-number/block.json",
+      "hash": "95ebae35ae128a74c0813fa96a06cc764cc478304ab06cb8b0dce4c3c84c5efc"
+    },
+    {
+      "id": "card-question",
+      "name": "卡片反问",
+      "category": "card",
+      "description": "反问式卡片引出下文，适合观点输出与问题拆解。",
+      "version": "1.0.0",
+      "license": "MIT",
+      "scope": "round",
+      "params": [
+        "card.first",
+        "card.keyword"
+      ],
+      "tags": [
+        "card",
+        "question"
+      ],
+      "file": "card-question/block.json",
+      "hash": "3910091a88229d555b8a94f01e47713216a12b681d71ebddede0323fb13d0dd8"
+    },
+    {
+      "id": "steps-three",
+      "name": "三步流程",
+      "category": "steps",
+      "description": "标准步骤卡：卡片点题 + 风格页标题/副标题展开三步流程。",
+      "version": "1.0.0",
+      "license": "MIT",
+      "scope": "round",
+      "params": [
+        "card.first",
+        "card.keyword",
+        "style.copy.title",
+        "style.copy.subtitle"
+      ],
+      "tags": [
+        "steps",
+        "three"
+      ],
+      "file": "steps-three/block.json",
+      "hash": "67f4444cce957edcaf56786448713c00f1f7d60c5e777a160080e7f48a0cd6fa"
+    },
+    {
+      "id": "steps-checklist",
+      "name": "清单步骤",
+      "category": "steps",
+      "description": "发布前检查清单式步骤，用 √ 列出关键项，适合运营与 QA 主题。",
+      "version": "1.0.0",
+      "license": "MIT",
+      "scope": "round",
+      "params": [
+        "card.first",
+        "card.keyword",
+        "style.copy.title",
+        "style.copy.subtitle"
+      ],
+      "tags": [
+        "steps",
+        "checklist"
+      ],
+      "file": "steps-checklist/block.json",
+      "hash": "54e8c34105278852f97f1dde5f7c6a319f688edd51ff612cd0b0d25639b416b2"
+    },
+    {
+      "id": "steps-timeline",
+      "name": "时间线步骤",
+      "category": "steps",
+      "description": "用时间节点组织步骤（第 1 天 / 第 7 天 / 第 30 天），适合计划与陪跑。",
+      "version": "1.0.0",
+      "license": "MIT",
+      "scope": "round",
+      "params": [
+        "card.first",
+        "card.keyword",
+        "style.copy.title",
+        "style.copy.subtitle"
+      ],
+      "tags": [
+        "steps",
+        "timeline"
+      ],
+      "file": "steps-timeline/block.json",
+      "hash": "066dff08e0f59883ecc8e12665cd9fd78c14ef8bf363f01341d91793465a4322"
+    },
+    {
+      "id": "quote-single",
+      "name": "单句引用",
+      "category": "quote",
+      "description": "大号金句引用卡：风格页整句引文 + 署名行，卡片点题。",
+      "version": "1.0.0",
+      "license": "MIT",
+      "scope": "round",
+      "params": [
+        "card.first",
+        "card.keyword",
+        "style.copy.title",
+        "style.copy.subtitle"
+      ],
+      "tags": [
+        "quote",
+        "single"
+      ],
+      "file": "quote-single/block.json",
+      "hash": "0cce25076139c80eb71ad1c86fb0e39c2641603301ab603cd67b0a10664de02e"
+    },
+    {
+      "id": "quote-author",
+      "name": "署名引用",
+      "category": "quote",
+      "description": "带作者或机构署名的引用卡，适合观点、访谈与播客金句。",
+      "version": "1.0.0",
+      "license": "MIT",
+      "scope": "round",
+      "params": [
+        "card.first",
+        "card.keyword",
+        "style.copy.title",
+        "style.copy.subtitle"
+      ],
+      "tags": [
+        "quote",
+        "author"
+      ],
+      "file": "quote-author/block.json",
+      "hash": "5bb70f670bc223778067f62d95dcef0bdda6f979e4ecce2b54d5c0f1f8b71d8a"
+    },
+    {
+      "id": "stat-big-number",
+      "name": "数据大数字",
+      "category": "stat",
+      "description": "用超大数字（120%）做视觉锤，副标题给出同比口径。",
+      "version": "1.0.0",
+      "license": "MIT",
+      "scope": "round",
+      "params": [
+        "card.first",
+        "card.keyword",
+        "style.copy.title",
+        "style.copy.subtitle"
+      ],
+      "tags": [
+        "stat",
+        "big",
+        "number"
+      ],
+      "file": "stat-big-number/block.json",
+      "hash": "54467cd11782c5bcccbde48ff93fa8ab1da09a4337f14be57c914d666fe57c9e"
+    },
+    {
+      "id": "stat-growth",
+      "name": "增长曲线",
+      "category": "stat",
+      "description": "增长类数字卡，适合季度复盘与增长故事。",
+      "version": "1.0.0",
+      "license": "MIT",
+      "scope": "round",
+      "params": [
+        "card.first",
+        "card.keyword",
+        "style.copy.title",
+        "style.copy.subtitle"
+      ],
+      "tags": [
+        "stat",
+        "growth"
+      ],
+      "file": "stat-growth/block.json",
+      "hash": "842aacc7edaf1bfcf86259796131994705b9929183680a62d2c48b2880d2e815"
+    },
+    {
+      "id": "stat-percent",
+      "name": "百分比数据",
+      "category": "stat",
+      "description": "占比型数据卡（73%），副标题交代样本与口径。",
+      "version": "1.0.0",
+      "license": "MIT",
+      "scope": "round",
+      "params": [
+        "card.first",
+        "card.keyword",
+        "style.copy.title",
+        "style.copy.subtitle"
+      ],
+      "tags": [
+        "stat",
+        "percent"
+      ],
+      "file": "stat-percent/block.json",
+      "hash": "6b0e82b86ca4004c58bd039af48178f7c89dad5ccf34f91071fb4a1267afc1ff"
+    },
+    {
+      "id": "stat-compare-number",
+      "name": "对比数字",
+      "category": "stat",
+      "description": "「从 0 到 10 万」式量级对比，适合冷启动与里程碑复盘。",
+      "version": "1.0.0",
+      "license": "MIT",
+      "scope": "round",
+      "params": [
+        "card.first",
+        "card.keyword",
+        "style.copy.title",
+        "style.copy.subtitle"
+      ],
+      "tags": [
+        "stat",
+        "compare",
+        "number"
+      ],
+      "file": "stat-compare-number/block.json",
+      "hash": "41dba73506a780cfd62cc49fbbe3510d1852c81932a024c99538069e61d310e8"
+    },
+    {
+      "id": "comparison-vs",
+      "name": "对比 PK",
+      "category": "comparison",
+      "description": "左右对比结构（传统做法 vs 代码生成），副标题给出量化差距。",
+      "version": "1.0.0",
+      "license": "MIT",
+      "scope": "round",
+      "params": [
+        "card.first",
+        "card.keyword",
+        "style.copy.title",
+        "style.copy.subtitle"
+      ],
+      "tags": [
+        "comparison",
+        "vs"
+      ],
+      "file": "comparison-vs/block.json",
+      "hash": "f4104a182077a6f8bb06fff7e38e6b798bc00922a0b8ac1f0c727f1245114531"
+    },
+    {
+      "id": "comparison-before-after",
+      "name": "前后对比",
+      "category": "comparison",
+      "description": "改造前 / 改造后对照卡，突出变化幅度。",
+      "version": "1.0.0",
+      "license": "MIT",
+      "scope": "round",
+      "params": [
+        "card.first",
+        "card.keyword",
+        "style.copy.title",
+        "style.copy.subtitle"
+      ],
+      "tags": [
+        "comparison",
+        "before",
+        "after"
+      ],
+      "file": "comparison-before-after/block.json",
+      "hash": "0bfbc14b1dd6a7731894f3a94f04eabe01b69b63fc1385130d38df3bf3924b3b"
+    },
+    {
+      "id": "code-snippet",
+      "name": "代码片段",
+      "category": "code",
+      "description": "代码片段展示卡：卡片点题，风格页显示命令与注释。",
+      "version": "1.0.0",
+      "license": "MIT",
+      "scope": "round",
+      "params": [
+        "card.first",
+        "card.keyword",
+        "style.copy.title",
+        "style.copy.subtitle"
+      ],
+      "tags": [
+        "code",
+        "snippet"
+      ],
+      "file": "code-snippet/block.json",
+      "hash": "596a134e273a0cc616a055dae4a544ab9d4c56557326f68ca532dc6f8746a6b7"
+    },
+    {
+      "id": "code-command",
+      "name": "命令行",
+      "category": "code",
+      "description": "命令行演示卡，副标题用箭头串起执行链路。",
+      "version": "1.0.0",
+      "license": "MIT",
+      "scope": "round",
+      "params": [
+        "card.first",
+        "card.keyword",
+        "style.copy.title",
+        "style.copy.subtitle"
+      ],
+      "tags": [
+        "code",
+        "command"
+      ],
+      "file": "code-command/block.json",
+      "hash": "193f6e025e1f1cb94ad9e47d9e926cd7e80a24c6fa794a6143947662b38256f2"
+    },
+    {
+      "id": "code-diff",
+      "name": "代码对比",
+      "category": "code",
+      "description": "diff 风格改动卡，用「+新增 / −删除」量化变更。",
+      "version": "1.0.0",
+      "license": "MIT",
+      "scope": "round",
+      "params": [
+        "card.first",
+        "card.keyword",
+        "style.copy.title",
+        "style.copy.subtitle"
+      ],
+      "tags": [
+        "code",
+        "diff"
+      ],
+      "file": "code-diff/block.json",
+      "hash": "697af2492b7078585b4b31b9e89c43605a2ff6588d9f238f0666e4d1edb1fe3d"
+    },
+    {
+      "id": "terminal-install",
+      "name": "终端安装",
+      "category": "terminal",
+      "description": "终端安装命令卡，突出「3 秒完成」的低门槛。",
+      "version": "1.0.0",
+      "license": "MIT",
+      "scope": "round",
+      "params": [
+        "card.first",
+        "card.keyword",
+        "style.copy.title",
+        "style.copy.subtitle"
+      ],
+      "tags": [
+        "terminal",
+        "install"
+      ],
+      "file": "terminal-install/block.json",
+      "hash": "8cf143618de324edac360d5b98a9b0b01f88a1420949daf32040306c3a4972e5"
+    },
+    {
+      "id": "terminal-run",
+      "name": "终端运行",
+      "category": "terminal",
+      "description": "终端运行命令卡，副标题展示 brief → 成片的流水线。",
+      "version": "1.0.0",
+      "license": "MIT",
+      "scope": "round",
+      "params": [
+        "card.first",
+        "card.keyword",
+        "style.copy.title",
+        "style.copy.subtitle"
+      ],
+      "tags": [
+        "terminal",
+        "run"
+      ],
+      "file": "terminal-run/block.json",
+      "hash": "b787e67f6c5e2665953df46ce59932b58798e33f3b217d56ca228b83c5fab0f1"
+    },
+    {
+      "id": "terminal-output",
+      "name": "终端输出",
+      "category": "terminal",
+      "description": "终端输出结果卡，用 ✓ 展示各阶段通过。",
+      "version": "1.0.0",
+      "license": "MIT",
+      "scope": "round",
+      "params": [
+        "card.first",
+        "card.keyword",
+        "style.copy.title",
+        "style.copy.subtitle"
+      ],
+      "tags": [
+        "terminal",
+        "output"
+      ],
+      "file": "terminal-output/block.json",
+      "hash": "44884ac9d98d4687023eb411ad5d6f3328efbe94a6bf14a75b806e35cd62858d"
+    },
+    {
+      "id": "price-tier",
+      "name": "价格档位",
+      "category": "price",
+      "description": "单档价格卡：¥199/年 + 个人版权益，适合工具订阅。",
+      "version": "1.0.0",
+      "license": "MIT",
+      "scope": "round",
+      "params": [
+        "card.first",
+        "card.keyword",
+        "style.copy.title",
+        "style.copy.subtitle"
+      ],
+      "tags": [
+        "price",
+        "tier"
+      ],
+      "file": "price-tier/block.json",
+      "hash": "ba3d81dcea61a1f1e390a0426626d0f990bab5ca4c7b99f9001d200efe25fe8b"
+    },
+    {
+      "id": "price-discount",
+      "name": "限时优惠",
+      "category": "price",
+      "description": "原价 + 优惠价对比，配首发限时限量文案。",
+      "version": "1.0.0",
+      "license": "MIT",
+      "scope": "round",
+      "params": [
+        "card.first",
+        "card.keyword",
+        "style.copy.title",
+        "style.copy.subtitle"
+      ],
+      "tags": [
+        "price",
+        "discount"
+      ],
+      "file": "price-discount/block.json",
+      "hash": "9447cdd3b1aa9a9eb38e6fd18f3a237495f33a4abc4fe7e97ed66a8e95f339dd"
+    },
+    {
+      "id": "price-tagline",
+      "name": "价格口号",
+      "category": "price",
+      "description": "把价格换算成日常消费（每天不到 1 块钱），降低决策门槛。",
+      "version": "1.0.0",
+      "license": "MIT",
+      "scope": "round",
+      "params": [
+        "card.first",
+        "card.keyword",
+        "style.copy.title",
+        "style.copy.subtitle"
+      ],
+      "tags": [
+        "price",
+        "tagline"
+      ],
+      "file": "price-tagline/block.json",
+      "hash": "51f454ccc7c853378069b5cd325c03ab6e52d18c21a36c156d03a05a8ad4117e"
+    },
+    {
+      "id": "rating-stars",
+      "name": "星级评分",
+      "category": "rating",
+      "description": "五星评分卡，副标题给出评分人数背书。",
+      "version": "1.0.0",
+      "license": "MIT",
+      "scope": "round",
+      "params": [
+        "card.first",
+        "card.keyword",
+        "style.copy.title",
+        "style.copy.subtitle"
+      ],
+      "tags": [
+        "rating",
+        "stars"
+      ],
+      "file": "rating-stars/block.json",
+      "hash": "bd1c83125540a05d11db7b979f467fe5e38ff85227ab27e596babea457da1283"
+    },
+    {
+      "id": "rating-score",
+      "name": "评分数字",
+      "category": "rating",
+      "description": "10 分制口碑评分卡，突出榜单与编辑推荐背书。",
+      "version": "1.0.0",
+      "license": "MIT",
+      "scope": "round",
+      "params": [
+        "card.first",
+        "card.keyword",
+        "style.copy.title",
+        "style.copy.subtitle"
+      ],
+      "tags": [
+        "rating",
+        "score"
+      ],
+      "file": "rating-score/block.json",
+      "hash": "d9342281655d98c991fdad73b88103d84ef531e684a4889f3e937e3861045837"
+    },
+    {
+      "id": "countdown-deadline",
+      "name": "截止倒计时",
+      "category": "countdown",
+      "description": "倒计时天数 + 精确时间，制造报名截止的紧迫感。",
+      "version": "1.0.0",
+      "license": "MIT",
+      "scope": "round",
+      "params": [
+        "card.first",
+        "card.keyword",
+        "style.copy.title",
+        "style.copy.subtitle"
+      ],
+      "tags": [
+        "countdown",
+        "deadline"
+      ],
+      "file": "countdown-deadline/block.json",
+      "hash": "d869c1f13a5ad5f8265f457be2ddc1ee6e8cf28ad9e59d5650bfd819ab93b291"
+    },
+    {
+      "id": "countdown-number",
+      "name": "数字倒计时",
+      "category": "countdown",
+      "description": "3·2·1 倒数开场的数字卡，适合活动、直播与发售。",
+      "version": "1.0.0",
+      "license": "MIT",
+      "scope": "round",
+      "params": [
+        "card.first",
+        "card.keyword",
+        "style.copy.title",
+        "style.copy.subtitle"
+      ],
+      "tags": [
+        "countdown",
+        "number"
+      ],
+      "file": "countdown-number/block.json",
+      "hash": "77d52ebe74a8242e61080ba763f9432481274fc3f42f53391fffcfe3417eba4e"
+    },
+    {
+      "id": "progress-steps",
+      "name": "步骤进度",
+      "category": "progress",
+      "description": "第 3 步 / 共 5 步的进度卡，让观众知道进行到哪。",
+      "version": "1.0.0",
+      "license": "MIT",
+      "scope": "round",
+      "params": [
+        "card.first",
+        "card.keyword",
+        "style.copy.title",
+        "style.copy.subtitle"
+      ],
+      "tags": [
+        "progress",
+        "steps"
+      ],
+      "file": "progress-steps/block.json",
+      "hash": "ba1bad8d358b9cfc11b56e696bcfbd27a9b047ab903b58cd26fefe8b135794ff"
+    },
+    {
+      "id": "progress-percent",
+      "name": "百分比进度",
+      "category": "progress",
+      "description": "百分比进度卡（80%），适合加载、完成度与目标进度。",
+      "version": "1.0.0",
+      "license": "MIT",
+      "scope": "round",
+      "params": [
+        "card.first",
+        "card.keyword",
+        "style.copy.title",
+        "style.copy.subtitle"
+      ],
+      "tags": [
+        "progress",
+        "percent"
+      ],
+      "file": "progress-percent/block.json",
+      "hash": "16e9fd4273be31c004e71683211cd709307efbe85ba0e8a31ce7422ad618d672"
+    },
+    {
+      "id": "social-users",
+      "name": "用户口碑",
+      "category": "social",
+      "description": "用「10 万+ 创作者在用」做从众背书，配星级口碑。",
+      "version": "1.0.0",
+      "license": "MIT",
+      "scope": "round",
+      "params": [
+        "card.first",
+        "card.keyword",
+        "style.copy.title",
+        "style.copy.subtitle"
+      ],
+      "tags": [
+        "social",
+        "users"
+      ],
+      "file": "social-users/block.json",
+      "hash": "9d0815d2a28281cd6138ac5dac4c48ad57fb50495128928482e352727d2f8342"
+    },
+    {
+      "id": "social-logos",
+      "name": "客户见证",
+      "category": "social",
+      "description": "客户数量 + 行业覆盖的社交证明卡。",
+      "version": "1.0.0",
+      "license": "MIT",
+      "scope": "round",
+      "params": [
+        "card.first",
+        "card.keyword",
+        "style.copy.title",
+        "style.copy.subtitle"
+      ],
+      "tags": [
+        "social",
+        "logos"
+      ],
+      "file": "social-logos/block.json",
+      "hash": "c4268e8a1cf3b9843cbc51ece2b37a735ae77e6fccad4efd2bf247d5712cf3a4"
+    },
+    {
+      "id": "chart-bar",
+      "name": "柱状图",
+      "category": "chart",
+      "description": "季度柱状增长卡，用 Q1 → Q4 文案描述柱状图结论。",
+      "version": "1.0.0",
+      "license": "MIT",
+      "scope": "round",
+      "params": [
+        "card.first",
+        "card.keyword",
+        "style.copy.title",
+        "style.copy.subtitle"
+      ],
+      "tags": [
+        "chart",
+        "bar"
+      ],
+      "file": "chart-bar/block.json",
+      "hash": "cae44baf3468dc64b3ff9bd55b42d9ec8ad106a6fd90ebf7dab09340c12ca9a1"
+    },
+    {
+      "id": "chart-trend",
+      "name": "趋势图",
+      "category": "chart",
+      "description": "12 个月趋势线卡，用数字范围概括曲线走势。",
+      "version": "1.0.0",
+      "license": "MIT",
+      "scope": "round",
+      "params": [
+        "card.first",
+        "card.keyword",
+        "style.copy.title",
+        "style.copy.subtitle"
+      ],
+      "tags": [
+        "chart",
+        "trend"
+      ],
+      "file": "chart-trend/block.json",
+      "hash": "70c62bb20dcba3361baaac9856869a8f77febfd97ff67d61ae4d84f28de1168a"
+    },
+    {
+      "id": "qr-scan",
+      "name": "扫码引导",
+      "category": "qr",
+      "description": "结尾扫码引导：CTA + 角标双重提示扫码领取，适合私域转化。",
+      "version": "1.0.0",
+      "license": "MIT",
+      "scope": "global",
+      "params": [
+        "meta.cta",
+        "ending.capsule"
+      ],
+      "tags": [
+        "qr",
+        "scan"
+      ],
+      "file": "qr-scan/block.json",
+      "hash": "efd782150b42ee45528e433fa043fbc303c07a3a9f1ca41570ef5d3e630374ac"
+    },
+    {
+      "id": "pacing-dense",
+      "name": "高密度快节奏",
+      "category": "pacing",
+      "description": "压缩各段时长并加密快闪（6 段 × 0.25s），同步重算总时长，适合 30 秒以内的紧凑片。",
+      "version": "1.0.0",
+      "license": "MIT",
+      "scope": "global",
+      "params": [
+        "structure.opening",
+        "structure.round",
+        "structure.card",
+        "structure.ending",
+        "structure.moreCard",
+        "structure.flash",
+        "flash.words",
+        "format.duration"
+      ],
+      "tags": [
+        "pacing",
+        "dense"
+      ],
+      "file": "pacing-dense/block.json",
+      "hash": "d855139a36476af973df732da40d17dd9aa2eccc8f6830630bb6adac8cb63f40"
+    }
+  ]
+}

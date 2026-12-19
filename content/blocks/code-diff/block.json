@@ -1,0 +1,46 @@
+{
+  "schema": "cvs.block/1",
+  "id": "code-diff",
+  "name": "代码对比",
+  "category": "code",
+  "description": "diff 风格改动卡，用「+新增 / −删除」量化变更。",
+  "version": "1.0.0",
+  "license": "MIT",
+  "author": "code-video-showcase",
+  "scope": "round",
+  "params": [
+    "card.first",
+    "card.keyword",
+    "style.copy.title",
+    "style.copy.subtitle"
+  ],
+  "tags": [
+    "code",
+    "diff"
+  ],
+  "patch": {
+    "version": 1,
+    "items": [
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].card.first",
+        "value": "改动"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].card.keyword",
+        "value": "+12 −3"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].style.copy.title",
+        "value": "diff 前 / 后"
+      },
+      {
+        "op": "set",
+        "path": "rounds[id={{round}}].style.copy.subtitle",
+        "value": "删除 12 行 · 新增 3 行"
+      }
+    ]
+  }
+}
