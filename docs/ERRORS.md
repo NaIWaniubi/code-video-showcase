@@ -18,7 +18,7 @@
 
 脚本可以用退出码做粗分流，用 `--json` / `error.json` 的 `code` 做精确重试。
 
-## 已注册错误码（345）
+## 已注册错误码（365）
 
 | 错误码 | 阶段 | 退出码 | 含义 | 唯一动作 |
 |---|---|---|---|---|
@@ -30,6 +30,7 @@
 | `E_UNKNOWN_COMMAND` | usage | 2 | 未知子命令 | 运行 `cvs --help` |
 | `E_UNKNOWN_FLAG` | usage | 2 | 未知命令行 flag（拼错的 --strict 等不再被静默忽略） | 按报错里的 did-you-mean 修正；`cvs <cmd> --help` 看全表 |
 | `E_UNKNOWN_STYLE` | usage | 2 | demo 命令的风格 id 不在 STYLE_IDS 词表内 | 用 cvs --help 列出的风格 id，或 cvs motion list 看目录 |
+| `E_UNKNOWN_SUBCOMMAND` | usage | 2 | 子命令不存在 | 看 --help |
 | `E_USAGE` | usage | 2 | 命令行参数错误 | 查看 `cvs <cmd> --help` |
 | `E_VOICE_ARG` | usage | 2 | voice 命令缺少必需参数，或 timeout、lines/text、out、root/audio 等参数非法 | 按 cvs voice --help 补齐参数；timeout 必须为正整数毫秒 |
 | `E_VOICE_COMMAND` | usage | 2 | voice 子命令不是 synth、import 或 probe | 运行 cvs voice --help 查看可用子命令 |
@@ -241,6 +242,14 @@
 | `E_REVIEW_WRITE` | api | 500 | 评审评论原子写入失败 | 检查任务目录写权限、磁盘空间与文件系统错误后重试 |
 | `E_URL` | api | 400 | URL 非法 | 检查路径编码 |
 | `E_ACTIVE_PROJECT` | ui | 500 | .cvs/active-project.json 不可读、缺非空 id，或指向的项目目录不存在 | 修复 active-project.json 的 JSON 与 id，或重新选择/创建项目后写入活动项目记录 |
+| `E_AGENT_DISABLED` | agent | 14 | Studio AI 助手未配置（无 CVS_LLM_BASE_URL / CVS_LLM_MODEL，非 ollama 缺 key）；默认关闭，零外连 | 设置 CVS_LLM_BASE_URL + CVS_LLM_MODEL（+CVS_LLM_API_KEY）后重启 cvs ui |
+| `E_AGENT_INPUT` | agent | 2 | AI 助手请求输入非法：message 为空或超过 4000 字符，或没有可用 spec | 写清一句修改需求并确保项目已载入 |
+| `E_AGENT_NETWORK` | agent | 14 | LLM 请求网络失败（DNS/连接被拒/传输错误） | 检查 CVS_LLM_BASE_URL 与网络连通性 |
+| `E_AGENT_OP` | agent | 10 | 模型给出的 spec op 不合法：根字段不在白名单、路径越界/含 proto、op 非 set|merge|delete 或 op 数量超限 | 把需求说得更具体；只允许 meta/format/look/structure/rounds/opening/moreCard/flash/ending/render/audio |
+| `E_AGENT_PARSE` | agent | 10 | 模型响应不是合法 JSON 对象或缺少 message content | 重试；换用支持 JSON 输出的模型 |
+| `E_AGENT_TIMEOUT` | agent | 14 | LLM 请求超时（CVS_LLM_TIMEOUT_MS，默认 45s） | 检查网络/网关或调大 CVS_LLM_TIMEOUT_MS |
+| `E_AGENT_UPSTREAM` | agent | 14 | LLM Provider 返回非 2xx | 看错误详情：检查 key/模型名/配额后重试 |
+| `E_AGENT_VALIDATE` | agent | 10 | 应用 ops 后的候选 spec 未通过 normalizeSpec/validateSpec | 查看 issues 里的 code/path，调整需求重试；不应用未通过校验的候选 |
 | `E_API_UNREACHABLE` | preview | 502 | 评审页 /jobs 反代到编译 API 失败（不可达或 8s 超时） | 确认 `cvs api` 已启动；目标地址可经 REVIEW_API/--api-target 覆盖 |
 | `E_ASR_BAD_JSON` | ingest | 15 | E_ASR_BAD_JSON：该模块的校验/运行错误（自动登记） | 按报错位置修正；无法判断时运行 `cvs doctor` 并附 out/error.json |
 | `E_ASR_FAILED` | ingest | 15 | E_ASR_FAILED：该模块的校验/运行错误（自动登记） | 按报错位置修正；无法判断时运行 `cvs doctor` 并附 out/error.json |
@@ -278,11 +287,11 @@
 | `E_BRAND_SCHEMA` | brand | 10 | E_BRAND_SCHEMA：该模块的校验/运行错误（自动登记） | 按报错位置修正；无法判断时运行 `cvs doctor` 并附 out/error.json |
 | `E_BROWSER_ABORTED` | browser | 130 | 浏览器请求被 AbortSignal 取消 | 重新发起请求或使用 resume |
 | `E_BROWSER_ACTION` | browser | 13 | 浏览器动作执行失败 | 检查 selector、页面状态与参数后重试 |
-| `E_BROWSER_ASSERTION` | browser | 13 | 页面断言失败：定位缺失、可见状态不符或文本/值/属性/URL/数量与预期不一致；错误不回显实际值 | 用 inspect 查看脱敏诊断，修正 selector、fallbackSelectors 或 expected/contains 后重试 |
 | `E_BROWSER_ACTION_FAILED` | browser | 13 | 浏览器动作执行失败 | 检查 selector、页面状态与参数后重试 |
 | `E_BROWSER_ACTIONS` | browser | 2 | 浏览器动作批次为空或格式不合法 | 提供至少一个合法 BrowserAction |
 | `E_BROWSER_API_UNAVAILABLE` | browser | 14 | 浏览器 API 服务未启动或不可达 | 启动 cvs bot-server 或 cvs studio 后重试 |
 | `E_BROWSER_APPLY_REQUIRED` | browser | 2 | 浏览器写操作需要显式执行许可 | 设置 apply:true 或 CLI --apply |
+| `E_BROWSER_ASSERTION` | browser | 13 | 页面断言失败：定位缺失、可见状态不符或文本/值/属性/URL/数量与预期不一致；错误不回显实际值 | 用 inspect 查看脱敏诊断，修正 selector、fallbackSelectors 或 expected/contains 后重试 |
 | `E_BROWSER_BAD_RESPONSE` | browser | 14 | 浏览器 API 返回了无法解析的响应 | 检查服务日志与版本是否匹配 |
 | `E_BROWSER_CANCELLED` | browser | 130 | 浏览器 Bot 运行被取消 | 使用 resume 或 retry 继续任务 |
 | `E_BROWSER_CLI_INTERNAL` | browser | 14 | 浏览器 CLI 发生未分类内部错误 | 查看 stderr 与 .cvs/browser 运行态 |
@@ -310,6 +319,8 @@
 | `E_BROWSER_UNSUPPORTED` | browser | 2 | 浏览器 API 不支持该操作或协议 | 使用支持的 http/https 页面与动作类型 |
 | `E_BROWSER_URL` | browser | 2 | 浏览器 URL 协议不受支持或包含危险内容 | 仅使用 http/https/about:blank |
 | `E_BROWSER_VALIDATION` | browser | 2 | 浏览器 API 客户端参数校验失败 | 检查传入参数与接口签名 |
+| `E_BUILD` | build | 11 | cvs make --build 触发的构建失败（透传 compile 的退出码与错误） | 按 build 的 stderr/error.json 修复 |
+| `E_CASE_NOT_FOUND` | make | 10 | cvs make --from-case 指定的案例 id 不在 content/cases/index.json 中 | 运行 cvs make --list-cases 查看 24 个可用案例 id |
 | `E_COPY_LEN` | ui | 2 | E_COPY_LEN：该模块的校验/运行错误（自动登记） | 按报错位置修正；无法判断时运行 `cvs doctor` 并附 out/error.json |
 | `E_DUP_ID` | ui | 2 | E_DUP_ID：该模块的校验/运行错误（自动登记） | 按报错位置修正；无法判断时运行 `cvs doctor` 并附 out/error.json |
 | `E_DUP_ROW` | ui | 2 | E_DUP_ROW：该模块的校验/运行错误（自动登记） | 按报错位置修正；无法判断时运行 `cvs doctor` 并附 out/error.json |
@@ -317,6 +328,7 @@
 | `E_EDIT_USAGE` | edit | 2 | edit 参数类错误（轮 id 不存在/时刻越界/目标时长过短/move 写法） | 改参数重试：--split-at 秒须落在轮区间；--drop/--move 用 rounds[].id；--trim ≥0.6s |
 | `E_EMPTY_EDL` | ingest | 15 | E_EMPTY_EDL：该模块的校验/运行错误（自动登记） | 按报错位置修正；无法判断时运行 `cvs doctor` 并附 out/error.json |
 | `E_EMPTY_UPLOAD` | preview | 0 | 上传的参考片为空 | 换一个有实际内容的文件 |
+| `E_EXISTS` | make | 10 | --out 目标 spec 已存在（默认不覆盖） | 换 --out 路径或显式 --force |
 | `E_FFMPEG` | ingest | 15 | E_FFMPEG：该模块的校验/运行错误（自动登记） | 按报错位置修正；无法判断时运行 `cvs doctor` 并附 out/error.json |
 | `E_FFPROBE` | ingest | 15 | E_FFPROBE：该模块的校验/运行错误（自动登记） | 按报错位置修正；无法判断时运行 `cvs doctor` 并附 out/error.json |
 | `E_FFPROBE_JSON` | ingest | 15 | E_FFPROBE_JSON：该模块的校验/运行错误（自动登记） | 按报错位置修正；无法判断时运行 `cvs doctor` 并附 out/error.json |
@@ -327,6 +339,7 @@
 | `E_HOST_REJECTED` | browser | 403 | 请求 Host 不在允许列表内 | 使用 localhost/127.0.0.1，或配置 CVS_ALLOWED_HOSTS |
 | `E_INGEST` | ingest | 15 | E_INGEST：该模块的校验/运行错误（自动登记） | 按报错位置修正；无法判断时运行 `cvs doctor` 并附 out/error.json |
 | `E_LOGO_MISSING` | brand | 10 | E_LOGO_MISSING：该模块的校验/运行错误（自动登记） | 按报错位置修正；无法判断时运行 `cvs doctor` 并附 out/error.json |
+| `E_MAKE` | make | 10 | cvs make 生成/规划失败 | 看 brief 与参数；改用 cvs new 显式指定 style/theme |
 | `E_MCP_BUSY` | mcp | 429 | MCP 工具并发已达到 CVS_MCP_MAX_CONCURRENT_TOOL_CALLS 上限，当前调用未执行 | 等待活跃工具调用结束后重试；需要串行时可把上限设为 1 |
 | `E_MCP_DUPLICATE_ID` | mcp | 2 | 同一 MCP 请求作用域内已有相同 JSON-RPC id 的活跃工具调用，重复请求未执行 | 为并发请求使用不同 id，或等待前一个同 id 请求完成 |
 | `E_NO_BOUNDARY` | preview | 0 | multipart 请求没有 boundary | 确认 Content-Type 为 multipart/form-data |
@@ -335,10 +348,15 @@
 | `E_NO_FILE_PART` | preview | 0 | multipart 里没有带 filename 的文件分段 | 用 fetch FormData 附加 File |
 | `E_ORIGIN_REJECTED` | browser | 403 | 跨 Origin 写请求被拒绝 | 从同源页面发起请求，或显式配置允许的 Origin |
 | `E_OUTPATH_ESCAPE` | mcp | 2 | G5-2：cvs_new 的 outPath 逃逸项目根（../ 穿越、绝对路径或 symlink 解析后落在 ROOT 之外），写盘被拒 | 把 outPath 指到仓库内路径（相对项目根或仓库内绝对路径）；需要写仓库外请显式换用文件系统工具 |
+| `E_OVERRIDE` | override | 10 | cvs override 命令执行失败（读取 spec/覆盖文件出错） | 查看具体 error 行；确认 --spec 指向存在且合法的 spec |
+| `E_OVERRIDE_PATH` | override | 10 | override 路径语法非法或指向不存在的字段/round | 用 rounds[id=r01].style.copy.title 形态；cvs override validate 检查 |
+| `E_OVERRIDES_INVALID` | override | 10 | overrides 文件结构非法（版本不支持、items 非数组、条目缺 path） | 使用 version:1 + items:[{op,path,value}] |
+| `E_OVERRIDES_READ` | override | 10 | overrides.json 文件不存在或 JSON 解析失败 | 检查路径/JSON 语法；--no-overrides 可显式忽略 |
 | `E_PAGE_BARE` | plan | 10 | 页面（或其递归依赖）import 了 bare 模块说明符（node_modules/CDN 包名）。它不进 segmentHash：库一升级缓存就命中旧画面且 build 报成功——正是 plan.mjs 注释点名要防的假绿。CVS 是零依赖产品，第三方渲染库必须自实现或走页面内联脚本 | 把该 import 换成仓内相对路径（./、templates/、shared/、assets/、content/）或内联实现；确需外部库时写进 docs/DECISIONS.md 并经 --allow-remote-pages 之外的显式评审 |
 | `E_PAGE_DEPTH` | plan | 10 | 页面本地依赖链超过 64 层；继续静默截断会让深层依赖变化不进入缓存键 | 拆分页面依赖图或减少嵌套 import；不要用动态加载绕过内容寻址 |
 | `E_PATH` | preview | 0 | 预览路径非法（穿越/隐藏目录） | 路径必须落在仓库根内 |
 | `E_PAYLOAD_TOO_LARGE` | preview | 413 | 反代请求体超过 1MB 上限（源头掐断，不向上游灌数据） | 缩小提交体：拆小 spec 或分次评论 |
+| `E_PLAN` | make | 10 | cvs make 的 plan 摘要失败（页面/主题不可用） | 确认 --root 指向 CVS 仓库根（含 templates/） |
 | `E_PROJECT` | ui | 500 | 统一项目会话出现未分类异常（/api/project 处理器自身拒绝或抛错） | 查看服务端 stderr 与浏览器 Network 响应；确认 app/ui/serve.mjs 正在运行 |
 | `E_PROJECT_ID` | ui | 400 | 项目 id 不符合 ^[a-z0-9][a-z0-9-]{0,63}$ | 使用 1–64 位小写字母、数字或连字符，且首字符为字母或数字 |
 | `E_PROJECT_MISSING` | ui | 404 | GET /api/project 时 project.spec.json 尚不存在，表示还没有保存过项目 | 先在向导生成并“保存到项目”，或通过 PUT /api/project 写入合法 spec |
@@ -358,6 +376,7 @@
 | `E_SCRIPT_GAP` | ui | 2 | E_SCRIPT_GAP：该模块的校验/运行错误（自动登记） | 按报错位置修正；无法判断时运行 `cvs doctor` 并附 out/error.json |
 | `E_SCRIPT_T` | ui | 2 | E_SCRIPT_T：该模块的校验/运行错误（自动登记） | 按报错位置修正；无法判断时运行 `cvs doctor` 并附 out/error.json |
 | `E_SOURCE` | preview | 0 | 帧源打开失败（路径越界/文件缺失/校验失败） | 按报错指引检查路径；视频先 cvs build |
+| `E_SPEC_MISSING` | override | 10 | cvs override 找不到目标 spec 文件 | 传 --spec <project.spec.json> 或在项目目录运行 |
 | `E_VERSION_CONFLICT` | ui | 409 | 保存项目时的 expectedVersion 与磁盘当前版本不一致，拒绝覆盖并发修改 | 重新加载最新项目版本，确认差异后再保存 |
 | `E_VIDEO_UNCONSUMED` | asset | 10 | G10/S6 诚实账：assets[].kind="video" 被拒绝——渲染链没有任何 video 消费者（全仓消费点=0），这种资产能过 lint、进 plan，却永不进画面。显性拒绝替代「半成品不留」的暗雷（S0-6 欠账）。schema assets.kind enum 仍保留 video，S6 落地时只摘本闸 | 静帧用 kind="image"；实拍素材走 `cvs ingest` 产 EDL/spec draft。消费契约（drawImage+frame(t)）见 docs/ROADMAP-GAPS-2026-11.md 的 S6/G10 计划，落地后此码退役 |
 | `E_VOICE_ASSET` | asset | 2 | VO 资产绑定、路径或文件无效；caption --apply 也用它表示找不到唯一且哈希一致的 audio 资产（voice import 退出 2，synth_voice.py 资产直跑退出 4） | 导入/修复 audio 资产，确保路径在项目内、文件存在且哈希匹配；caption --apply 传 --asset-id 消除歧义 |
@@ -371,8 +390,8 @@
 
 ## 覆盖情况
 
-- 代码中出现的 `E_*`：299
-- 已注册且被使用：299
+- 代码中出现的 `E_*`：311
+- 已注册且被使用：311
 - 未注册：0
 
-- 已注册但当前未使用：46（E_BOT_CANCELLED, E_BOT_EVENT_WRITE, E_BOT_INTERRUPTED, E_BOT_JOURNAL_WRITE, E_BOT_OPTIONS, E_BOT_PATH, E_BOT_RUN_FAILED, E_BOT_RUN_NOT_FOUND, E_BOT_RUN_STATE, E_BOT_SHUTDOWN, E_BOT_TASK_INVALID, E_BOT_TASK_MISSING, E_BOT_TASK_PATH, E_BOT_UNAVAILABLE, E_BROWSER_ACTIONS, E_BROWSER_ACTION_FAILED, E_BROWSER_CLI_INTERNAL, E_BROWSER_CLI_USAGE, E_BROWSER_ERROR, E_BROWSER_HISTORY, E_BROWSER_LOCK, E_BROWSER_PRIVATE_NETWORK, E_BROWSER_PROFILE_NAME, E_BROWSER_SESSION_NOT_FOUND, E_BROWSER_STATE, E_BROWSER_TASK_INVALID, E_BROWSER_TASK_READ, E_BROWSER_UNAVAILABLE, E_BROWSER_UNSUPPORTED, E_LUT_DATA, E_LUT_METADATA, E_MCP_BUSY, E_MCP_DUPLICATE_ID, E_OUTPATH_ESCAPE, E_PAYLOAD_TOO_LARGE, E_PROVIDER_REDIRECT, E_PROVIDER_WORKFLOW_INPUT, W_COPY_CAPTION_UNCONSUMED, W_FLASH_DEAD, W_FLASH_WORDS_REUSE, W_FLASH_WORDS_UNUSED, W_SEAM_DIRECTION, W_TEXTS_COVERAGE_UNVERIFIED, W_TEXTS_DWELL, W_TEXTS_GATE_SKIPPED, W_TEXTS_NO_CONTRACT）
+- 已注册但当前未使用：54（E_AGENT_NETWORK, E_AGENT_OP, E_AGENT_PARSE, E_AGENT_TIMEOUT, E_AGENT_UPSTREAM, E_AGENT_VALIDATE, E_BOT_CANCELLED, E_BOT_EVENT_WRITE, E_BOT_INTERRUPTED, E_BOT_JOURNAL_WRITE, E_BOT_OPTIONS, E_BOT_PATH, E_BOT_RUN_FAILED, E_BOT_RUN_NOT_FOUND, E_BOT_RUN_STATE, E_BOT_SHUTDOWN, E_BOT_TASK_INVALID, E_BOT_TASK_MISSING, E_BOT_TASK_PATH, E_BOT_UNAVAILABLE, E_BROWSER_ACTIONS, E_BROWSER_ACTION_FAILED, E_BROWSER_ASSERTION, E_BROWSER_CLI_INTERNAL, E_BROWSER_CLI_USAGE, E_BROWSER_ERROR, E_BROWSER_HISTORY, E_BROWSER_LOCK, E_BROWSER_PRIVATE_NETWORK, E_BROWSER_PROFILE_NAME, E_BROWSER_SESSION_NOT_FOUND, E_BROWSER_STATE, E_BROWSER_TASK_INVALID, E_BROWSER_TASK_READ, E_BROWSER_UNAVAILABLE, E_BROWSER_UNSUPPORTED, E_LUT_DATA, E_LUT_METADATA, E_MCP_BUSY, E_MCP_DUPLICATE_ID, E_OUTPATH_ESCAPE, E_OVERRIDES_READ, E_PAYLOAD_TOO_LARGE, E_PROVIDER_REDIRECT, E_PROVIDER_WORKFLOW_INPUT, W_COPY_CAPTION_UNCONSUMED, W_FLASH_DEAD, W_FLASH_WORDS_REUSE, W_FLASH_WORDS_UNUSED, W_SEAM_DIRECTION, W_TEXTS_COVERAGE_UNVERIFIED, W_TEXTS_DWELL, W_TEXTS_GATE_SKIPPED, W_TEXTS_NO_CONTRACT）

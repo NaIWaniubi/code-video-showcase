@@ -112,3 +112,21 @@ export function generateVideo(options) {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload), signal,
   });
 }
+
+/* ── Studio Agent (BYO-LLM, typed spec ops only) ───────────────────────── */
+
+export function getAgentConfig({ projectId = null, signal = null } = {}) {
+  return request(withProject('/api/studio/agent', projectId), { signal });
+}
+
+export function planAgent({ message, spec, projectId = null, signal = null, timeout = 90000 } = {}) {
+  return request(withProject('/api/studio/agent/plan', projectId), {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message, spec }), signal, timeout,
+  });
+}
+
+export function applyAgentOps({ spec, ops, projectId = null, signal = null } = {}) {
+  return request(withProject('/api/studio/agent/apply', projectId), {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ spec, ops }), signal,
+  }).then((x) => x.result);
+}

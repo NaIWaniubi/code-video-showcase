@@ -1,6 +1,6 @@
 ---
 name: code-video-showcase
-version: 4.19.0   # 与 package.json 同值（test-version-sync 钉死）
+version: 4.20.0   # 与 package.json 同值（test-version-sync 钉死）
 description: |
   纯代码视频编译与浏览器 Bot：HTML/Canvas/SVG/Three.js 逐帧渲染、Python 配乐、FFmpeg 合成、Studio 与 MCP。
   适用：风格展示/卡点/宣传片、素材与 Provider、调色、工作流、浏览器自动化、登录态与无头 Bot。
@@ -8,7 +8,7 @@ description: |
 license: MIT
 metadata:
   domain: video-production
-  version: 4.19.0
+  version: 4.20.0
   reference: Opus 5.5 / DeepSeek V4.1-Flash 61s style showcase
 compatibility: Node 22+ (raw CDP needs global WebSocket) / Chrome or Edge (Playwright optional) / FFmpeg (libx264+AAC, libvmaf optional) / Python 3.10+ (numpy, scipy; matplotlib optional) / bash. Windows (Git Bash) and WSL/Linux. Deterministic core needs no generative model; optional image/video providers are configured through environment variables.
 allowed-tools: Bash, Read, Write, Edit, Glob, Grep
@@ -68,6 +68,19 @@ MCP 配置加 `env:{"CVS_ENABLE_BROWSER_TOOLS":"1"}`，启用：`cvs_browser_pro
 - **`cvs qa <master.mp4> --plan out/plan.json`** — 视频+音频一次跑完，任一 FAIL 即整体 exit 13；三档：FAIL 拦 / WARN `--strict` 拦 / ADVISORY 永不拦。阈值与「常见失败→动作」见 `references/skill-qa.md`、`references/qa.md`。
 - **`cvs taste <spec>`** — 14 条确定性审美规则：error 硬拦 / warning 扣分（100−Σw）/ advisory 永不拦；数据 `schema/taste-rules.json` × 实现 `scripts/taste.mjs`；豁免 `.cvs/waivers.json`（error 不可豁免）。`build --strict` 语境下是 ship 前置闸。
 - **`cvs attest <out.mp4> [--verify]`** — 四层哈希证书（容器 / 帧 / 工具链 / 段哈希），`--verify` 离线分层复核；帧同容器异 = mux 抖动，帧异 = FAIL。浏览器快速入口 `cvs ui` → `/app/verify/`，帧层仍须 CLI 重算。
+
+## Skills 2.0（子技能包，按需加载）
+
+| Skill | 何时用 |
+|---|---|
+| `skills/cvs-create/SKILL.md` | 从一句 brief 新建：`cvs make` → `cvs lint` → `cvs build` → `cvs proof` |
+| `skills/cvs-edit/SKILL.md` | 改稿：`cvs edit` 结构编辑 + `cvs override` 人工覆盖层（Agent 重写后仍保留） |
+| `skills/cvs-review/SKILL.md` | 审片：`cvs qa` / `cvs taste` / `cvs score` / `cvs proof` |
+| `skills/cvs-attest/SKILL.md` | 证据：`cvs attest` 四层证书、`cvs bench repro`、离线 `--verify` |
+| `skills/cvs-reverse/SKILL.md` | 反推：`cvs ref` 参考图/参考片、`cvs ingest` 实拍素材 |
+| `skills/cvs-import/SKILL.md` | 互通：`cvs edit --otio` / `cvs film` 导出，外部 NLE 往返 |
+| `skills/cvs-studio/SKILL.md` | 工作台：`cvs setup` / `cvs ui` / BYO-LLM Agent 配置 |
+| `skills/cvs-deliver/SKILL.md` | 交付：`cvs deliver` / `cvs ship` / `cvs share` 静态评审包 / 版本回滚 |
 
 ## 章节去向（原 §0.0–§12 逐字节迁移，正文只留指针）
 

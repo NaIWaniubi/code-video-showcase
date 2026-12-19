@@ -1,0 +1,23 @@
+name: CVS PR preview (example)
+
+on:
+  pull_request:
+    paths:
+      - "project.spec.json"
+      - "content/**"
+      - "templates/**"
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/cvs
+        with:
+          spec: project.spec.json
+          build: "false"     # set "true" to render master.mp4 + QA + attestation on the runner
+          comment: "true"

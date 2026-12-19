@@ -6,7 +6,8 @@ import {
   listProviders, searchAssets, importAsset, generateImage, generateVideo,
 } from '../lib/providers/index.mjs';
 import { parseCubeLut, normalizeLutMetadata } from '../lib/filters/lut.mjs';
-import { assertInsideRoot, getActiveProjectId, resolveProjectRoot, MAX_BODY_BYTES } from '../app/shared/project-store.mjs';
+import { agentConfig, planAgentOps, validateCandidate, AgentError } from '../lib/llm/agent.mjs';
+import { assertInsideRoot, getActiveProjectId, resolveProjectRoot, readProject, MAX_BODY_BYTES } from '../app/shared/project-store.mjs';
 
 const MAX_BODY = MAX_BODY_BYTES;
 
@@ -559,6 +560,33 @@ export function createStudioHandler(root = process.cwd()) {
         const source = String(body.url || '');
         const asset = source.startsWith('/') ? importLocalAsset(root, projectRoot, source) : await importAsset(source, { root: projectRoot });
         return send(res, 200, { ok: true, asset });
+      }
+      if (req.method === 'GET' && url.pathname === '/api/studio/agent') {
+        const cfg = agentConfig(process.env);
+        return send(res, 200, {
+          ok: true, enabled: cfg.enabled, provider: cfg.provider, model: cfg.model, hasKey: cfg.hasKey,
+          hint: cfg.enabled ? null : 'Set CVS_LLM_BASE_URL + CVS_LLM_MODEL (and CVS_LLM_API_KEY unless provider=ollama) to enable the agent.',
+        });
+      }
+      if (req.method === 'POST' && url.pathname === '/api/studio/agent/plan') {
+        const body = await readJson(req);
+        const { projectRoot } = projectContext(root, url);
+        const cfg = agentConfig(process.env);
+        if (!cfg.enabled) throw new AgentError('E_AGENT_DISABLED', 'LLM agent is not configured', { status: 503 });
+        let spec = body.spec;
+        if (!spec) { const p = readProject(projectRoot); spec = p?.spec || null; }
+        if (!spec) throw new AgentError('E_AGENT_INPUT', 'no spec available (send spec or save project first)');
+        const result = await planAgentOps({ spec, message: body.message, config: cfg });
+        return send(res, 200, { ok: true, result, config: { provider: cfg.provider, model: cfg.model } });
+      }
+      if (req.method === 'POST' && url.pathname === '/api/studio/agent/apply') {
+        const body = await readJson(req);
+        const { projectRoot } = projectContext(root, url);
+        let spec = body.spec;
+        if (!spec) { const p = readProject(projectRoot); spec = p?.spec || null; }
+        if (!spec) throw new AgentError('E_AGENT_INPUT', 'no spec available (send spec or save project first)');
+        const out = validateCandidate(spec, body.ops || []);
+        return send(res, 200, { ok: true, result: out });
       }
       if (req.method === 'POST' && url.pathname === '/api/studio/image') {
         const body = await readJson(req);

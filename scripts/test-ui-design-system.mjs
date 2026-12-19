@@ -360,7 +360,7 @@ async function runBrowser() {
   check('减少动态效果时动效 token 降为 1ms', await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--dur-fast').trim() === '1ms'));
   await page.emulateMedia({ reducedMotion: 'no-preference' });
 
-  section('Chromium Studio 五面板');
+  section('Chromium Studio 六面板');
   await page.route('**/api/projects/default', async (route) => {
     await new Promise((resolve) => setTimeout(resolve, 300));
     await route.continue();
@@ -379,7 +379,7 @@ async function runBrowser() {
   await page.evaluate(() => document.fonts.ready);
   check('Studio CVSUI 已初始化', await page.evaluate(() => Boolean(window.CVSUI)));
   check('Studio 载入统一项目', (await page.locator('#projectName').textContent()).trim() === fixtureSpec.meta.title);
-  check('Studio 五面板按钮存在', await page.locator('.nav-item[data-panel]').count() === 5);
+  check('Studio 六面板按钮存在（含 AI 助手）', await page.locator('.nav-item[data-panel]').count() === 6);
   check('Studio 全局项目状态条存在', await page.locator('.project-status').count() === 1);
 
   section('素材搜索竞态、取消、超时与错误');
@@ -469,7 +469,7 @@ async function runBrowser() {
   await page.click('#buildProject');
   check('构建入口占位给出明确反馈', (await page.locator('.cv-toast').last().textContent()).includes('构建中心'));
   await page.locator('.cv-toast__close').evaluateAll((buttons) => buttons.forEach((button) => button.click()));
-  for (const panel of ['assets', 'image', 'filters', 'video', 'flow']) {
+  for (const panel of ['assets', 'image', 'filters', 'video', 'flow', 'agent']) {
     await page.click(`.nav-item[data-panel="${panel}"]`);
     await page.waitForTimeout(280);
     check(`Studio ${panel} 面板可切换`, await page.locator(`.panel[data-panel="${panel}"]`).evaluate((node) => node.classList.contains('active')));
@@ -572,7 +572,7 @@ async function runBrowser() {
     await assertNoOverflow(page, `首页 ${viewport.width}×${viewport.height}`);
     await page.goto(`${baseUrl}/app/studio/`, { waitUntil: 'networkidle' });
     await page.waitForFunction(() => document.querySelector('#projectName')?.textContent !== '载入中…');
-    for (const panel of ['assets', 'image', 'filters', 'video', 'flow']) {
+    for (const panel of ['assets', 'image', 'filters', 'video', 'flow', 'agent']) {
       await page.click(`.nav-item[data-panel="${panel}"]`);
       await page.waitForTimeout(60);
       await assertNoOverflow(page, `Studio ${panel} ${viewport.width}×${viewport.height}`);

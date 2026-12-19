@@ -1,0 +1,30 @@
+{
+  "schema": "cvs.cases/1",
+  "note": "24 domains × 1 verified starter brief. Each case is deterministic: `cvs make --from-case <id>` -> spec -> plan -> build -> proof.",
+  "cases": [
+    { "id": "promo", "title": "赛博品牌宣传片", "brief": "20 秒赛博像素品牌宣传片，横屏，面向开发者", "kind": "promo", "duration": 20, "platform": "youtube", "tagline": "高饱和赛博像素 + 卖点快切" },
+    { "id": "launch", "title": "产品发布快闪", "brief": "15 秒极简产品发布片，竖屏", "kind": "launch", "duration": 15, "platform": "douyin", "tagline": "极简发布会 + 预约 CTA" },
+    { "id": "knowledge", "title": "知识科普", "brief": "20 秒知识科普：为什么天空是蓝色", "kind": "knowledge", "duration": 20, "platform": "bilibili", "tagline": "问题 → 原理 → 结论" },
+    { "id": "ecommerce", "title": "电商带货", "brief": "15 秒电商带货口碑保温杯，竖屏促销", "kind": "ecommerce", "duration": 15, "platform": "douyin", "tagline": "痛点 → 商品 → 下单" },
+    { "id": "brand-story", "title": "国风品牌故事", "brief": "25 秒国风品牌故事：青瓷实验室的十年", "kind": "brand-story", "duration": 25, "platform": "bilibili", "tagline": "水墨起源 → 历程 → 价值观" },
+    { "id": "data-report", "title": "数据报告", "brief": "20 秒数据报告：季度增长指标，蓝色科技感", "kind": "data-report", "duration": 20, "platform": "youtube", "tagline": "指标卡 + 数据冲刺" },
+    { "id": "recruiting", "title": "招聘宣传片", "brief": "20 秒招聘宣传片：加入我们的研发团队，扁平风", "kind": "recruiting", "duration": 20, "platform": "douyin", "tagline": "团队 → 岗位 → 投递" },
+    { "id": "annual", "title": "年度总结", "brief": "25 秒年度总结：从 0 到 1，大气暗金", "kind": "annual", "duration": 25, "platform": "bilibili", "tagline": "开场 → 节点 → 展望" },
+    { "id": "tutorial", "title": "三步教程", "brief": "20 秒教程：三步学会手冲咖啡，竖屏", "kind": "tutorial", "duration": 20, "platform": "douyin", "tagline": "步骤 1-2-3 + 成果" },
+    { "id": "changelog", "title": "版本更新", "brief": "15 秒版本更新：v5 新特性快闪，动感", "kind": "changelog", "duration": 15, "platform": "youtube", "tagline": "版本徽章 → 新特性" },
+    { "id": "event", "title": "活动邀请", "brief": "15 秒活动邀请：2027 开发者大会，赛博", "kind": "event", "duration": 15, "platform": "douyin", "tagline": "名称/日期 → 议程 → 报名" },
+    { "id": "podcast", "title": "播客金句卡", "brief": "20 秒播客金句卡：第 12 期，编辑风", "kind": "podcast", "duration": 20, "platform": "square", "tagline": "金句卡 + 波形 + 订阅" },
+    { "id": "travel", "title": "旅行目的地", "brief": "20 秒旅行目的地：青瓷山谷三日游，国风", "kind": "travel", "duration": 20, "platform": "douyin", "tagline": "全景 → 3 亮点 → 出发" },
+    { "id": "food", "title": "美食食谱", "brief": "18 秒美食食谱：番茄炒蛋，温暖扁平", "kind": "food", "duration": 18, "platform": "douyin", "tagline": "成品 → 食材 → 装盘" },
+    { "id": "fitness", "title": "健身训练", "brief": "15 秒健身训练：30 天核心挑战，高对比", "kind": "fitness", "duration": 15, "platform": "douyin", "tagline": "动作 → 计数 → 挑战" },
+    { "id": "realestate", "title": "房产展示", "brief": "20 秒房产展示：江景两居，极简", "kind": "realestate", "duration": 20, "platform": "bilibili", "tagline": "外观 → 数据 → 房间" },
+    { "id": "fintech", "title": "金融科普", "brief": "20 秒金融科普：复利的力量，蓝图风", "kind": "fintech", "duration": 20, "platform": "youtube", "tagline": "痛点问 → 机制图 → 信任" },
+    { "id": "healthcare", "title": "健康养生", "brief": "20 秒健康养生：每天八杯水是真的吗", "kind": "healthcare", "duration": 20, "platform": "douyin", "tagline": "症状问 → 指导 → 咨询" },
+    { "id": "course", "title": "课程教育", "brief": "25 秒课程教育：零基础学代码，瑞士风", "kind": "course", "duration": 25, "platform": "bilibili", "tagline": "承诺 → 大纲 → 报名" },
+    { "id": "gaming", "title": "游戏高光", "brief": "15 秒游戏高光：五杀瞬间，赛博故障", "kind": "gaming", "duration": 15, "platform": "douyin", "tagline": "神操作 → 回放 → 关注" },
+    { "id": "music", "title": "音乐发行", "brief": "15 秒音乐发行：新单曲上线，蒸汽波", "kind": "music", "duration": 15, "platform": "douyin", "tagline": "封面 → 频谱 → 预存" },
+    { "id": "nonprofit", "title": "公益影响", "brief": "20 秒公益影响：一本书照亮一个孩子，编辑风", "kind": "nonprofit", "duration": 20, "platform": "bilibili", "tagline": "一个故事 → 影响 → 行动" },
+    { "id": "sports", "title": "体育战报", "brief": "15 秒体育战报：决赛绝杀，动感", "kind": "sports", "duration": 15, "platform": "douyin", "tagline": "比分 → 关键球 → MVP" },
+    { "id": "localbiz", "title": "本地商家", "brief": "15 秒本地商家：楼下咖啡店上新，升格", "kind": "localbiz", "duration": 15, "platform": "douyin", "tagline": "门店 → 优惠 → 到店" }
+  ]
+}

@@ -1,6 +1,6 @@
 {
   "name": "code-video-showcase",
-  "version": "4.19.0",
+  "version": "4.20.0",
   "description": "Full-stack AI-assisted video creation studio: deterministic code rendering, open asset library, image generation, colour grading, video assets, workflow planning, FFmpeg delivery.",
   "type": "module",
   "license": "MIT",
@@ -30,6 +30,7 @@
     "shared/fonts.lock.json",
     "SKILL.md",
     "README.md",
+    "README.en.md",
     "LICENSE",
     "THIRD-PARTY-NOTICES.md",
     "install.sh",
@@ -40,7 +41,9 @@
     ".mcp.json",
     "commands",
     "hooks",
-    "plugin-skills"
+    "plugin-skills",
+    "skills",
+    "packages"
   ],
   "engines": {
     "node": ">=22"
@@ -48,6 +51,8 @@
   "scripts": {
     "prepack": "node scripts/build-fonts.mjs",
     "test": "node scripts/test-core.mjs",
+    "test:agent:live": "node scripts/test-studio-agent-live.mjs",
+    "test:agent:live:ui": "node scripts/test-studio-agent-ui.mjs",
     "determinism": "node scripts/determinism-check.mjs",
     "doctor": "node scripts/doctor.mjs",
     "spec:lint": "node scripts/spec-lint.mjs --spec project.spec.json",

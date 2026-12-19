@@ -2,7 +2,7 @@
 
 `/app/studio/` 是 CVS 的全栈创作工作台，由 `cvs ui` / `cvs studio` 启动。
 
-## 五个面板
+## 六个面板
 
 - **素材库**：Openverse / Wikimedia Commons / Picsum / 本地 assets 搜索与导入。
 - **图像实验室**：Pollinations（无 key）、OpenAI-compatible、Replicate、ComfyUI。
@@ -13,6 +13,7 @@
 导入 LUT 默认只用于当前项目，不会自动进入 CVS 默认预设库。只有勾选“允许再分发”并选择明确开放许可（MIT / CC0 / CC BY / 自定义）时，才允许把 LUT 标记为可再分发。未知许可或“保留所有权利”不能标记为可再分发。内置 12 套预设均为 CVS 原创、MIT。
 - **视频实验室**：FFmpeg 静帧转 motion clip；可选 Replicate / ComfyUI。
 - **流程编排**：brief → 分镜 → 提示词 → 素材查询 → spec → DAG。
+- **AI 助手（BYO-LLM，默认关闭）**：只产出 typed spec ops（set/merge/delete，白名单根字段），先显示 before→after diff 再应用；应用到项目走自动保存与撤销栈，不直接写文件。配置 CVS_LLM_BASE_URL / CVS_LLM_MODEL / CVS_LLM_API_KEY（本地 Ollama 可免 key；CVS_LLM_PROVIDER=anthropic|ollama 可选）后重启生效。
 
 ## Provider 环境变量
 

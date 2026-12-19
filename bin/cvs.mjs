@@ -65,6 +65,7 @@ usage: cvs ${name} [--port <n>]
 
 const commands = {
   new:      (a) => node('scripts/nl2spec.mjs', a),
+  make:     (a) => node('scripts/make.mjs', a),
   // R4 旗舰：`cvs ref video <mp4>`——参考片反推（结构/节拍/主题→spec patch）。
   // `cvs ref <image>` 保持旧图入口（R1 审计槽位同构：brand/motion/versions 的 verb 先例）。
   ref:      (a) => (a[0] === 'video' || a[0] === 'v')
@@ -89,6 +90,7 @@ const commands = {
   variants: (a) => node('scripts/variants.mjs', specArgs(a)),
   ingest:   (a) => node('ingest/cli.mjs', a.length && !a[0].startsWith('--') ? ['--input', ...a] : a),
   doctor:   (a) => node('scripts/doctor.mjs', a),
+  setup:    (a) => node('scripts/setup.mjs', a),
   errors:   (a) => node('scripts/errors.mjs', a),
   brand:    (a) => node('scripts/brand.mjs', a),
   golden:   (a) => node('scripts/golden.mjs', a),
@@ -105,6 +107,14 @@ const commands = {
   ship:   (a) => node('scripts/ship.mjs', a.length && !a[0].startsWith('--') ? a : ['--help']),
   // R15-W5：cvs edit — agent 向结构剪辑（split/drop/move/trim，D 公式闭合，默认 dry-run）。
   edit:   (a) => node('scripts/edit.mjs', a.length && !a[0].startsWith('--') ? a : ['--help']),
+  override: (a) => node('scripts/override.mjs', a.length ? a : ['--help']),
+  proof:   (a) => node('scripts/proof.mjs', a),
+  bench:   (a) => {
+    if (a[0] === 'repro') return node('scripts/bench-repro.mjs', a.slice(1));
+    console.log('usage: cvs bench repro <spec.json> [--runs N] [--json] [--out report.json]');
+    return { status: a.includes('--help') || a.includes('-h') ? 0 : 2 };
+  },
+  share:   (a) => node('scripts/share.mjs', a),
   film:    (a) => node('scripts/film.mjs', a.length && !a[0].startsWith('--') ? a : ['--help']),
   score:   (a) => node('scripts/score.mjs', a.length && !a[0].startsWith('--') ? a : ['--help']),
   // S1：cvs taste — 审美裁判机（规则表驱动、纯确定性、error 硬闸 / warning 扣分 / advisory 只列示）。
@@ -140,6 +150,8 @@ function help() {
 usage: cvs <command> [args]
 
   new "<text>" [--out spec.json]         natural language -> spec (deterministic rules)
+  make "<brief>" [--out spec.json] [--build] [--platform douyin] [--seconds n] [--json]
+                                        one-command lane: brief -> spec (+ plan summary, optional build + proof)
   ref <image> [--spec spec] [--out f]    reference image -> theme / accent / density
   ref video <mp4> [--apply spec.json]     reference film -> structure / BPM / theme -> spec patch
   lint <spec> [--root .] [--strict]      pages / theme / APCA / placeholder gates
@@ -183,6 +195,11 @@ usage: cvs <command> [args]
   ship <spec> [--check]   package delivery bundle (spec+film+subs+manifest+README)
   edit <spec> [--split-at=sec] [--drop=id] [--move=id:pos] [--trim=sec] [--edl f] [--otio f]
                                         agent-grade structural edits (D-closed, default dry-run)
+  override list|set|remove|clear|validate|apply   user override layer (overrides.json; survives spec rewrites)
+  proof [video|spec] [--spec f] [--out proof.html] [--verify] [--json]
+                                        one-page self-contained proof: QA + taste + score + attestation + offline hash check
+  bench repro <spec> [--runs N] [--json] [--out f]   reproducibility benchmark (N independent plan passes, sha256 identity + drift path)
+  share [spec] [--out dir] [--video f] [--attestation f] [--json]   static self-contained review bundle (video + proof + comments)
   film <spec> [--out dir] [--overrides f]
                                         export an OpenFilm-IR timeline (film.html + pages/)
   score <video> [--plan f] [--qa-audio f]   subjective quality score (5 parts, A-D grade)
@@ -197,6 +214,7 @@ usage: cvs <command> [args]
                                         护栏拒非 .cache 目录，默认无策略时只报告不删
   health                 full checkup: doctor + error registry + combos + golden
   test [--browser]                       run all suites
+  setup [--json] [--yes]                 one-command environment check + safe auto-fixes (npm ci / fonts)
   doctor [--preflight-only]      environment check (renderer capability probe; preflight-only = disk/memory)
   errors [--check|--write]               error-code registry / docs/ERRORS.md
 

@@ -22,6 +22,7 @@ import { renderIdentity } from './render-segment.mjs';
 import { fontSetIdentity } from '../scripts/lib/font-identity.mjs';
 import { filterStackIdentity } from '../lib/filters/index.mjs';
 import { voToCaptionDoc } from '../scripts/caption.mjs';
+import { applyOverrides, resolveOverrides } from '../lib/overrides.mjs';
 /* PREMIUM_MOTION_START */
 import { renderProfile } from './spec.mjs';
 import { buildSeamLedger, seamContinuityIssues } from './transitions.mjs';
@@ -631,9 +632,16 @@ function assertPages(spec, root, pageCache = null) {
  * @param {{root?:string,outDir?:string,checkPages?:boolean}} opts
  */
 export function buildPlanFromSpec(input, opts = {}) {
-  const spec = normalizeSpec(input);
+  let spec = normalizeSpec(input);
+  const overrideInput = opts.overrides || null;
+  let overrideResult = null;
+  if (overrideInput) {
+    overrideResult = applyOverrides(spec, overrideInput);
+    spec = overrideResult.spec;
+  }
   const root = path.resolve(opts.root || process.env.CVS_ROOT || process.cwd());
   const issues = validateSpec(spec);
+  if (overrideResult) issues.push(...overrideResult.warnings.map((w) => ({ ...w, level: 'warn' })));
   const pageCache = new Map();
   if (opts.checkPages !== false) issues.push(...assertPages(spec, root, pageCache));
   // R3（RT-04 #3）：素材字节哈希重算并入校验——声明与实测不符即 E_ASSET_HASH。
@@ -839,6 +847,19 @@ export function buildPlanFromSpec(input, opts = {}) {
     }
   }
   plan.stats.hashed = plan.segments.length;
+  if (overrideResult && overrideResult.applied.length) {
+    plan.overrides = {
+      digest: overrideResult.digest,
+      applied: overrideResult.applied.length,
+      total: overrideResult.count,
+      skipped: overrideResult.warnings.length,
+      ...(opts.overridesFile ? { file: path.basename(String(opts.overridesFile)) } : {}),
+    };
+    plan.spec.overrides = plan.overrides;
+  } else if (opts.overrideMeta && opts.overrideMeta.applied) {
+    plan.overrides = opts.overrideMeta;
+    plan.spec.overrides = plan.overrides;
+  }
 
   return { plan, spec, issues };
 }
@@ -855,7 +876,7 @@ export function checkPlanFromSpec(input, opts = {}) {
 // 一律被拒），这是把 build 全链打红的回归点。
 import { parseStrict, rejectUnknown } from '../scripts/lib/strict-flags.mjs';
 const PROG_PLAN = 'node templates/plan.mjs';
-const PLAN_KNOWN = new Set(['spec', 'out', 'concat', 'root', 'outdir', 'check', 'print', 'json', 'strict', 'help']);
+const PLAN_KNOWN = new Set(['spec', 'out', 'concat', 'root', 'outdir', 'check', 'print', 'json', 'strict', 'help', 'overrides', 'no-overrides']);
 
 function main() {
   // CLI 解析收在这里（本模块也作为库被 compile.mjs import，顶层解析会误伤）。
@@ -873,6 +894,8 @@ function main() {
   --check                 validate only
   --strict                W_SEAM_DIRECTION (adjacent-segment motion vectors) blocks
   --print                 print segment table
+  --overrides <file>      apply user overrides (default: sibling overrides.json if present)
+  --no-overrides          ignore sibling overrides.json
   --json                  print plan JSON (only JSON on stdout; progress → stderr)`);
     process.exit(0);
   }
@@ -890,9 +913,20 @@ function main() {
     process.exit(10);
   }
   const root = path.resolve(String(args.root || process.cwd()));
+  let overrideDoc = null;
+  try {
+    overrideDoc = resolveOverrides({
+      specPath,
+      explicit: typeof args.overrides === 'string' ? args.overrides : null,
+      disabled: args['no-overrides'] === true,
+    });
+  } catch (e) {
+    console.error(`[error] [${e.code || 'E_OVERRIDES_INVALID'}] ${e.message}`);
+    process.exit(10);
+  }
 
   if (args.check) {
-    const spec = normalizeSpec(raw);
+    const spec = overrideDoc ? applyOverrides(normalizeSpec(raw), overrideDoc).spec : normalizeSpec(raw);
     const issues = [...validateSpec(spec), ...assertPages(spec, root, new Map())];
     // G10/S3-3：seam gate 只在 spec 无硬错时跑（有错则 timeline 构造可能抛，跳过即可）。
     if (!issues.some((i) => i.level === 'error')) {
@@ -931,7 +965,11 @@ function main() {
 
   let built;
   try {
-    built = buildPlanFromSpec(raw, { root, outDir: args.outdir ? String(args.outdir) : undefined });
+    built = buildPlanFromSpec(raw, {
+      root,
+      outDir: args.outdir ? String(args.outdir) : undefined,
+      ...(overrideDoc ? { overrides: overrideDoc, overridesFile: overrideDoc.file } : {}),
+    });
   } catch (e) {
     console.error(String(e.message || e));
     // R2-15：spec 校验失败（buildPlanFromSpec 抛 SPEC_INVALID，或 E_* 码）→ 10；

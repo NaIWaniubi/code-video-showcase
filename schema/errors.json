@@ -2147,6 +2147,120 @@
       "exit": 0,
       "meaning": "G7：qa-text 因无浏览器/降级链失败被跳过（exit 3 转译）——WARN 明示，绝不装绿",
       "action": "补 CHROME_EXE 后复跑 qa"
+    },
+    "E_AGENT_DISABLED": {
+      "phase": "agent",
+      "exit": 14,
+      "meaning": "Studio AI 助手未配置（无 CVS_LLM_BASE_URL / CVS_LLM_MODEL，非 ollama 缺 key）；默认关闭，零外连",
+      "action": "设置 CVS_LLM_BASE_URL + CVS_LLM_MODEL（+CVS_LLM_API_KEY）后重启 cvs ui"
+    },
+    "E_AGENT_INPUT": {
+      "phase": "agent",
+      "exit": 2,
+      "meaning": "AI 助手请求输入非法：message 为空或超过 4000 字符，或没有可用 spec",
+      "action": "写清一句修改需求并确保项目已载入"
+    },
+    "E_AGENT_OP": {
+      "phase": "agent",
+      "exit": 10,
+      "meaning": "模型给出的 spec op 不合法：根字段不在白名单、路径越界/含 proto、op 非 set|merge|delete 或 op 数量超限",
+      "action": "把需求说得更具体；只允许 meta/format/look/structure/rounds/opening/moreCard/flash/ending/render/audio"
+    },
+    "E_AGENT_PARSE": {
+      "phase": "agent",
+      "exit": 10,
+      "meaning": "模型响应不是合法 JSON 对象或缺少 message content",
+      "action": "重试；换用支持 JSON 输出的模型"
+    },
+    "E_AGENT_TIMEOUT": {
+      "phase": "agent",
+      "exit": 14,
+      "meaning": "LLM 请求超时（CVS_LLM_TIMEOUT_MS，默认 45s）",
+      "action": "检查网络/网关或调大 CVS_LLM_TIMEOUT_MS"
+    },
+    "E_AGENT_NETWORK": {
+      "phase": "agent",
+      "exit": 14,
+      "meaning": "LLM 请求网络失败（DNS/连接被拒/传输错误）",
+      "action": "检查 CVS_LLM_BASE_URL 与网络连通性"
+    },
+    "E_AGENT_UPSTREAM": {
+      "phase": "agent",
+      "exit": 14,
+      "meaning": "LLM Provider 返回非 2xx",
+      "action": "看错误详情：检查 key/模型名/配额后重试"
+    },
+    "E_AGENT_VALIDATE": {
+      "phase": "agent",
+      "exit": 10,
+      "meaning": "应用 ops 后的候选 spec 未通过 normalizeSpec/validateSpec",
+      "action": "查看 issues 里的 code/path，调整需求重试；不应用未通过校验的候选"
+    },
+    "E_OVERRIDE_PATH": {
+      "phase": "override",
+      "exit": 10,
+      "meaning": "override 路径语法非法或指向不存在的字段/round",
+      "action": "用 rounds[id=r01].style.copy.title 形态；cvs override validate 检查"
+    },
+    "E_OVERRIDES_READ": {
+      "phase": "override",
+      "exit": 10,
+      "meaning": "overrides.json 文件不存在或 JSON 解析失败",
+      "action": "检查路径/JSON 语法；--no-overrides 可显式忽略"
+    },
+    "E_OVERRIDES_INVALID": {
+      "phase": "override",
+      "exit": 10,
+      "meaning": "overrides 文件结构非法（版本不支持、items 非数组、条目缺 path）",
+      "action": "使用 version:1 + items:[{op,path,value}]"
+    },
+    "E_OVERRIDE": {
+      "phase": "override",
+      "exit": 10,
+      "meaning": "cvs override 命令执行失败（读取 spec/覆盖文件出错）",
+      "action": "查看具体 error 行；确认 --spec 指向存在且合法的 spec"
+    },
+    "E_BUILD": {
+      "phase": "build",
+      "exit": 11,
+      "meaning": "cvs make --build 触发的构建失败（透传 compile 的退出码与错误）",
+      "action": "按 build 的 stderr/error.json 修复"
+    },
+    "E_EXISTS": {
+      "phase": "make",
+      "exit": 10,
+      "meaning": "--out 目标 spec 已存在（默认不覆盖）",
+      "action": "换 --out 路径或显式 --force"
+    },
+    "E_MAKE": {
+      "phase": "make",
+      "exit": 10,
+      "meaning": "cvs make 生成/规划失败",
+      "action": "看 brief 与参数；改用 cvs new 显式指定 style/theme"
+    },
+    "E_PLAN": {
+      "phase": "make",
+      "exit": 10,
+      "meaning": "cvs make 的 plan 摘要失败（页面/主题不可用）",
+      "action": "确认 --root 指向 CVS 仓库根（含 templates/）"
+    },
+    "E_SPEC_MISSING": {
+      "phase": "override",
+      "exit": 10,
+      "meaning": "cvs override 找不到目标 spec 文件",
+      "action": "传 --spec <project.spec.json> 或在项目目录运行"
+    },
+    "E_UNKNOWN_SUBCOMMAND": {
+      "phase": "usage",
+      "exit": 2,
+      "meaning": "子命令不存在",
+      "action": "看 --help"
+    },
+    "E_CASE_NOT_FOUND": {
+      "phase": "make",
+      "exit": 10,
+      "meaning": "cvs make --from-case 指定的案例 id 不在 content/cases/index.json 中",
+      "action": "运行 cvs make --list-cases 查看 24 个可用案例 id"
     }
   }
 }

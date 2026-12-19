@@ -1,7 +1,7 @@
 import { loadProjectUrl } from '/app/shared/project.mjs';
 import { mergeWorkflowSpec, upsertSpecAsset } from '/app/shared/spec-merge.mjs';
 import { captureProjectScope, isProjectScopeCurrent } from '/app/shared/scope-guard.mjs';
-import { listProviders, listLuts, importLut, loadStudioProject, searchAssets, importAsset, uploadAsset, generateImage, generateVideo } from '/app/shared/studio-api.mjs';
+import { listProviders, listLuts, importLut, loadStudioProject, searchAssets, importAsset, uploadAsset, generateImage, generateVideo, getAgentConfig, planAgent, applyAgentOps } from '/app/shared/studio-api.mjs';
 import { FILTER_PRESETS, normalizeFilterStack, applyFilterStack } from '/app/shared/filters.mjs';
 import { planWorkflow, validateWorkflow, topoSort } from '/app/shared/workflow.mjs';
 
@@ -12,6 +12,7 @@ const state = {
   projectId: 'default', projectVersion: null, projects: [], saveStatus: 'loading', saveError: null, editRevision: 0, projectEpoch: 0,
   providers: [], imageResult: null, videoResult: null,
   flowResult: null, filterStack: [], filterImage: null, filterPreset: null,
+  agent: { config: null, result: null, busy: false },
   luts: [], lutFile: null, searchSeq: 0, searchController: null, generationController: null,
   buildJob: null, buildPoll: null, buildLoading: false, buildController: null, logController: null, buildRestoreError: null, retryLoading: false,
   renderedArtifactJob: null, buildIdempotencyKey: null,
@@ -212,6 +213,7 @@ function setProjectReady(ready) {
     el.disabled = !ready || el.hasAttribute('data-initially-disabled');
   }
   for (const button of $$('#presetGrid .preset')) button.disabled = !ready;
+  if (typeof renderAgentConfig === 'function') renderAgentConfig();
 }
 
 function setProjectError(message, detail = '') {
@@ -1022,6 +1024,158 @@ async function loadBuildLog() {
   }
 }
 
+/* ── AI Agent (BYO-LLM): typed spec ops with preview / apply / discard ── */
+
+function agentStatus(text, kind = '') {
+  const el = $('#agentStatus');
+  if (!el) return;
+  el.textContent = text;
+  el.className = `status-line${kind ? ` ${kind}` : ''}`;
+}
+
+function renderAgentConfig() {
+  const badge = $('#agentBadge');
+  const hint = $('#agentHint');
+  const button = $('#agentPlan');
+  if (!badge) return;
+  const cfg = state.agent.config;
+  if (!cfg) { badge.textContent = '检查中…'; badge.className = 'cv-tag'; return; }
+  if (cfg.enabled) {
+    badge.textContent = `已启用 · ${cfg.model || cfg.provider || 'LLM'}`;
+    badge.className = 'cv-tag cv-tag--success';
+    if (hint) hint.hidden = true;
+    if (button) button.disabled = !state.spec || state.agent.busy;
+  } else {
+    badge.textContent = '未配置（默认关闭）';
+    badge.className = 'cv-tag';
+    if (hint) { hint.hidden = false; if (cfg.hint) hint.textContent = cfg.hint; }
+    if (button) button.disabled = true;
+  }
+  const model = $('#agentModel');
+  if (model) model.textContent = cfg.enabled ? `${cfg.provider || ''}${cfg.model ? ` / ${cfg.model}` : ''}` : '—';
+}
+
+async function loadAgentConfig() {
+  try {
+    const res = await getAgentConfig({ projectId: state.projectId });
+    state.agent.config = { enabled: res.enabled, provider: res.provider, model: res.model, hasKey: res.hasKey, hint: res.hint };
+  } catch (error) {
+    state.agent.config = { enabled: false, hint: `读取 Agent 配置失败：${error.message || error}` };
+  }
+  renderAgentConfig();
+}
+
+function fmtAgentValue(v) {
+  if (v === undefined) return '（不存在）';
+  const s = typeof v === 'string' ? v : JSON.stringify(v);
+  return s === undefined ? 'undefined' : String(s).slice(0, 160);
+}
+
+function renderAgentResult() {
+  const wrap = $('#agentDiff');
+  const applyBtn = $('#agentApply');
+  const discardBtn = $('#agentDiscard');
+  if (!wrap) return;
+  const r = state.agent.result;
+  if (!r) {
+    wrap.innerHTML = '<div class="cv-empty"><span class="cv-empty__icon"><svg class="icon icon--lg" aria-hidden="true"><use href="/lib/ui/icons.svg#icon-command"></use></svg></span><span class="cv-empty__title">还没有改动预览</span><span class="cv-empty__text">输入一句话，助手会生成一份可由你审阅的 spec 修改清单。</span></div>';
+    if (applyBtn) applyBtn.disabled = true;
+    if (discardBtn) discardBtn.disabled = true;
+    return;
+  }
+  const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const rows = [];
+  if (r.summary) rows.push(`<p class="cv-muted" style="margin:0 0 10px">${esc(r.summary)}</p>`);
+  for (const d of (r.diff || [])) {
+    rows.push(`<div style="border:1px solid var(--border,#2a2a30);border-radius:10px;padding:9px 10px;margin-bottom:8px;background:rgba(255,255,255,.02)">
+      <div style="font-size:12px;color:var(--muted,#9a9aa5);display:flex;justify-content:space-between;gap:8px"><code>${esc(d.op)} ${esc(d.path)}</code><span>${esc(d.before === undefined ? '' : (d.auto ? '自动重排' : '修改'))}</span></div>
+      <div style="margin-top:6px;font-size:13px"><span style="color:#ef5f5f;text-decoration:line-through">${esc(fmtAgentValue(d.before))}</span> <span style="color:var(--muted,#9a9aa5)">→</span> <span style="color:#4ec9a0">${esc(fmtAgentValue(d.after))}</span></div>
+    </div>`);
+  }
+  if (!r.diff?.length) rows.push('<p class="cv-muted">助手没有给出任何可应用的修改。</p>');
+  for (const issue of (r.issues || [])) {
+    rows.push(`<div style="border:1px solid rgba(239,95,95,.45);border-radius:10px;padding:8px 10px;margin-bottom:8px;color:#ef8a8a;font-size:13px"><strong>${esc(issue.code)}</strong> · ${esc(issue.path || '')}<br>${esc(issue.message || '')}</div>`);
+  }
+  if (r.valid && r.ops?.length) rows.push('<p class="cv-muted" style="margin-top:4px">校验通过：可应用到项目（会走自动保存，可撤销）。</p>');
+  else if (!r.valid) rows.push('<p class="cv-muted" style="margin-top:4px">未通过校验，不能应用；请把需求说得更具体后重试。</p>');
+  wrap.innerHTML = rows.join('');
+  if (applyBtn) applyBtn.disabled = !(r.valid && r.ops?.length) || state.agent.busy;
+  if (discardBtn) discardBtn.disabled = state.agent.busy;
+}
+
+async function runAgentPlan() {
+  if (state.agent.busy) return;
+  const message = ($('#agentMessage')?.value || '').trim();
+  if (!message) { agentStatus('先写一句你想要的修改。', 'error'); return; }
+  if (!state.spec) { agentStatus('当前没有项目可修改。', 'error'); return; }
+  if (!state.agent.config?.enabled) { agentStatus('AI 助手未配置（设置 CVS_LLM_BASE_URL / CVS_LLM_MODEL 后重启 cvs ui）。', 'error'); return; }
+  state.agent.busy = true;
+  state.agent.result = null;
+  const agentStarted = Date.now();
+  const agentInput = $('#agentMessage');
+  if (agentInput) agentInput.disabled = true;
+  renderAgentResult();
+  renderAgentConfig();
+  agentStatus('助手正在生成修改预览…');
+  try {
+    const res = await planAgent({ message, spec: state.spec, projectId: state.projectId });
+    state.agent.result = res.result;
+    renderAgentResult();
+    const elapsed = ((Date.now() - agentStarted) / 1000).toFixed(1);
+    agentStatus(res.result?.valid ? `已生成 ${res.result.ops.length} 项修改（${elapsed}s），请审阅后应用。` : `生成的修改未通过校验（${elapsed}s），请调整描述后重试。`, res.result?.valid ? '' : 'error');
+  } catch (error) {
+    const info = friendly(error, 'AI 修改');
+    agentStatus(`${info.message} ${info.nextStep || ''}`.trim(), 'error');
+    toast(info.message, true);
+  } finally {
+    state.agent.busy = false;
+    if (agentInput) agentInput.disabled = false;
+    renderAgentConfig();
+    renderAgentResult();
+  }
+}
+
+async function applyAgentPlan() {
+  const r = state.agent.result;
+  if (!r || !r.valid || !r.ops?.length || state.agent.busy) return;
+  state.agent.busy = true;
+  renderAgentConfig();
+  renderAgentResult();
+  agentStatus('应用中…');
+  try {
+    const out = await applyAgentOps({ spec: state.spec, ops: r.ops, projectId: state.projectId });
+    if (!out?.valid) {
+      state.agent.result = { ...r, valid: false, issues: out?.issues || [] };
+      renderAgentResult();
+      agentStatus('应用时校验失败，项目未被改动。', 'error');
+      return;
+    }
+    state.spec = out.candidateSpec;
+    state.projectSource = 'project';
+    state.agent.result = null;
+    renderAgentResult();
+    renderSpecState();
+    markDirty(true, 'AI 助手修改');
+    persistProject({ silent: true }).catch(() => {});
+    agentStatus('已应用修改（已进入撤销栈并保存；Ctrl+Z 可撤销）。', 'success');
+    toast('已应用 AI 修改');
+  } catch (error) {
+    const info = friendly(error, '应用 AI 修改');
+    agentStatus(`${info.message} ${info.nextStep || ''}`.trim(), 'error');
+    toast(info.message, true);
+  } finally {
+    state.agent.busy = false;
+    renderAgentConfig();
+    renderAgentResult();
+  }
+}
+
+function discardAgentPlan() {
+  state.agent.result = null;
+  renderAgentResult();
+  agentStatus('已丢弃预览，项目未变化。');
+}
+
 function renderSpecState() {
   state.filterStack = normalizeFilterStack(state.spec?.look?.filters || []);
   state.filterPreset = null;
@@ -1065,6 +1219,7 @@ function registerStudioCommands() {
   window.CVSUI.registerCommand({ id: 'studio-redo', label: '重做编辑', group: '编辑', icon: 'settings', keywords: 'redo ctrl shift z', run: redoEdit });
   window.CVSUI.registerCommand({ id: 'studio-projects', label: '切换项目', group: '项目', icon: 'folder', keywords: 'project recent switch', run: () => $('#projectMenuButton').click() });
   window.CVSUI.registerCommand({ id: 'studio-new-project', label: '新建项目', group: '项目', icon: 'plus', keywords: 'new project', run: () => showDialog('newProjectDialog') });
+  window.CVSUI.registerCommand({ id: 'studio-agent', label: 'AI 助手：修改 spec', group: '编辑', icon: 'command', keywords: 'agent ai llm modify', run: () => { activatePanel('agent'); $('#agentMessage')?.focus(); } });
 }
 
 function activatePanel(name) {
@@ -1077,6 +1232,7 @@ function activatePanel(name) {
     });
     $$('.panel').forEach((panel) => panel.classList.toggle('active', panel.dataset.panel === name));
     if (name === 'filters' && state.spec) drawFilterPreview();
+    if (name === 'agent') { renderAgentResult(); loadAgentConfig(); }
   };
   if (window.CVSUI?.withViewTransition) window.CVSUI.withViewTransition(update);
   else update();
@@ -1679,6 +1835,19 @@ function bindEvents() {
     });
   });
   const projectList = $('#projectList');
+  $('#agentPlan')?.addEventListener('click', runAgentPlan);
+  $$('[data-agent-suggest]').forEach((chip) => chip.addEventListener('click', () => {
+    const input = $('#agentMessage');
+    if (!input || state.agent.busy) return;
+    input.value = chip.dataset.agentSuggest || '';
+    runAgentPlan();
+  }));
+  $('#agentMessage')?.addEventListener('keydown', (event) => {
+    if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') { event.preventDefault(); runAgentPlan(); }
+  });
+  $('#agentApply')?.addEventListener('click', applyAgentPlan);
+  $('#agentDiscard')?.addEventListener('click', discardAgentPlan);
+  $('#agentClear')?.addEventListener('click', () => { const m = $('#agentMessage'); if (m) m.value = ''; discardAgentPlan(); });
   projectList.addEventListener('keydown', (event) => {
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
     const items = [...projectList.querySelectorAll('[role="menuitemradio"]')];
@@ -1764,9 +1933,10 @@ async function init() {
   if (brief) $('#flowBrief').value = brief;
   const style = params.get('style');
   if (style) $('#flowStyle').value = style;
-  if (['assets', 'image', 'filters', 'video', 'flow'].includes(requestedPanel)) activatePanel(requestedPanel);
+  if (['assets', 'image', 'filters', 'video', 'flow', 'agent'].includes(requestedPanel)) activatePanel(requestedPanel);
   await loadProjects().catch(() => {});
   await loadProviders();
+  await loadAgentConfig();
   await reloadProject({ skipGuard: true });
 }
 

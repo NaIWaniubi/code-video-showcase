@@ -1,0 +1,103 @@
+name: CVS PR Video Preview
+description: Lint, plan, optionally render a preview, run QA, attest and post a proof summary on the pull request.
+inputs:
+  spec:
+    description: Path to the spec file
+    required: false
+    default: project.spec.json
+  build:
+    description: Render the actual video (true/false). Dry plan-only when false.
+    required: false
+    default: "false"
+  platform:
+    description: Optional platform preset (douyin / bilibili / youtube / square)
+    required: false
+    default: ""
+  strict:
+    description: Treat QA warnings as failures
+    required: false
+    default: "true"
+  comment:
+    description: Post/update a PR comment with the summary
+    required: false
+    default: "true"
+runs:
+  using: composite
+  steps:
+    - name: Setup Node
+      uses: actions/setup-node@v4
+      with:
+        node-version: "22"
+    - name: Install CVS dependencies
+      shell: bash
+      run: npm ci
+    - name: Build local fonts
+      shell: bash
+      run: node scripts/build-fonts.mjs
+    - name: Lint spec
+      shell: bash
+      run: node bin/cvs.mjs lint "${{ inputs.spec }}" --root .
+    - name: Plan (dry)
+      shell: bash
+      run: node bin/cvs.mjs plan "${{ inputs.spec }}" --root . --out out/plan.json --concat out/segments.txt
+    - name: Build preview
+      if: ${{ inputs.build == 'true' }}
+      shell: bash
+      run: |
+        ARGS=(build "${{ inputs.spec }}" --root . --strict)
+        if [ "${{ inputs.strict }}" = "false" ]; then ARGS=(build "${{ inputs.spec }}" --root .); fi
+        if [ -n "${{ inputs.platform }}" ]; then ARGS+=(--platform "${{ inputs.platform }}"); fi
+        node bin/cvs.mjs "${ARGS[@]}"
+    - name: QA (when built)
+      if: ${{ inputs.build == 'true' }}
+      shell: bash
+      run: node bin/cvs.mjs qa out/master.mp4 --plan out/plan.json
+    - name: Attest + proof
+      if: ${{ inputs.build == 'true' }}
+      shell: bash
+      run: |
+        node bin/cvs.mjs attest out/master.mp4 --plan out/plan.json --out out/master.attestation.json
+        node bin/cvs.mjs attest out/master.mp4 --verify out/master.attestation.json
+        node bin/cvs.mjs proof --spec "${{ inputs.spec }}" --out out/proof.html --json > out/proof.json || true
+    - name: Upload artifacts
+      uses: actions/upload-artifact@v4
+      with:
+        name: cvs-preview
+        path: |
+          out/plan.json
+          out/proof.html
+          out/proof.json
+          out/master.mp4
+          out/master.attestation.json
+          out/qa/qa-video.json
+          out/qa/qa-audio.json
+        if-no-files-found: ignore
+        retention-days: 14
+    - name: Comment on PR
+      if: ${{ inputs.comment == 'true' && github.event_name == 'pull_request' }}
+      uses: actions/github-script@v7
+      with:
+        script: |
+          const fs = require('fs');
+          let summary = '';
+          try {
+            const d = JSON.parse(fs.readFileSync('out/proof.json', 'utf8'));
+            const qv = d.qa && d.qa.video ? `${d.qa.video.pass}P/${d.qa.video.warn}W/${d.qa.video.fail}F` : 'not run';
+            const qa = d.qa && d.qa.audio ? `${d.qa.audio.pass}P/${d.qa.audio.warn}W/${d.qa.audio.fail}F` : 'not run';
+            summary = [
+              `### CVS preview — ${d.verdict}`,
+              `- ${d.verdictDetail}`,
+              `- QA video: ${qv} · audio: ${qa}`,
+              `- Plan: ${d.plan ? `${d.plan.segments} segments / ${d.plan.frames} frames / ${d.plan.duration}s` : 'missing'}`,
+              d.video && d.video.sha256 ? `- Container sha256: \`${d.video.sha256}\`` : '',
+              `Artifacts: **cvs-preview** (proof.html, plan.json, master.mp4 if built).`,
+            ].filter(Boolean).join('\n');
+          } catch (e) {
+            summary = '### CVS preview\nPlan passed (`out/plan.json` uploaded), but no proof summary was generated (build=false or missing artifacts).';
+          }
+          const marker = '<!-- cvs-preview-bot -->';
+          const body = `${marker}\n${summary}`;
+          const { data: comments } = await github.rest.issues.listComments({ owner: context.repo.owner, repo: context.repo.repo, issue_number: context.issue.number });
+          const existing = comments.find((c) => c.body && c.body.includes(marker));
+          if (existing) await github.rest.issues.updateComment({ owner: context.repo.owner, repo: context.repo.repo, comment_id: existing.id, body });
+          else await github.rest.issues.createComment({ owner: context.repo.owner, repo: context.repo.repo, issue_number: context.issue.number, body });

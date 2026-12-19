@@ -95,6 +95,13 @@ export const UNIT_SUITES = [
   'ingest/test-edl.mjs',
   'scripts/test-test-all.mjs',
   'scripts/test-ref-video-harness.mjs',
+  // v7: override layer / new CLI surface / Studio BYO-LLM agent / Skills 2.0 / adoption surface
+  'scripts/test-overrides.mjs',
+  'scripts/test-v7-cli.mjs',
+  'scripts/test-studio-agent.mjs',
+  'scripts/test-skills.mjs',
+  'scripts/test-v7-adopt.mjs',
+  'scripts/test-cases.mjs',
 ];
 
 /** Real external-tool suites: FFmpeg/FFprobe, Python, pack, or long CLI chains. */

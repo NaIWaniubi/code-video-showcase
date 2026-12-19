@@ -8,7 +8,7 @@
       "name": "cvs-verifiable-video",
       "source": "./",
       "description": "CVS deterministic video compiler, Studio, Browser/Bot automation and verifiable delivery.",
-      "version": "4.19.0"
+      "version": "4.20.0"
     }
   ]
 }

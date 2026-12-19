@@ -20,6 +20,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawnSync as _spawnSync } from 'node:child_process';
 import { buildPlanFromSpec } from '../templates/plan.mjs';
+import { applyOverrides, resolveOverrides } from '../lib/overrides.mjs';
 import { concatList } from '../templates/timeline.mjs';
 import { deepValidate } from '../templates/spec-check.mjs';
 import { xfadeFilterGraph, isMotionBlurOff, transitionArgsForPlan } from '../templates/transitions.mjs';
@@ -68,7 +69,7 @@ const KNOWN_FLAGS = new Set(['spec', 'root', 'outdir', 'master', 'audio', 'no-au
   'ref-patch',
   'concurrency', 'no-cache', 'no-resume', 'no-qa', 'no-strict', 'deliver', 'no-deliver', 'resume',
   'strict', 'burn-subtitles', 'cover', 'transition', 'transition-duration', 'motion-blur', 'dry-run', 'print',
-  'json', 'help']);
+  'json', 'help', 'overrides', 'no-overrides']);
 
 function parseArgs(argv) {
   const a = {};
@@ -112,6 +113,8 @@ if (args.help || !args.spec) {
   --transition-duration <s>  transition length in seconds, (0,2], default 0.4
   --motion-blur [level]  S5a 子帧运动模糊 weak|normal|strong（默认 normal）：fps×N 渲子帧后 tmix 加权回原帧率；渲染成本 ×N，关闭时逐字节与既往一致
   --no-deliver          skip delivery.json + master.srt/.vtt
+  --overrides <file>    apply user overrides (default: sibling overrides.json if present)
+  --no-overrides        ignore sibling overrides.json
   --dry-run             validate + plan, do not render
   --print               print the segment table`);
   process.exit(args.help ? 0 : EXIT.usage);
@@ -344,6 +347,32 @@ if (args['motion-blur'] !== undefined) {
 }
 
 // ── 1. 深度校验（与 spec-lint 同一套） ──────────────────────────────────────
+// Override 层：独立 overrides.json 在 CLI 注入之后、校验之前套用；
+// spec 本身不被改写，重写 spec 不会丢人工修改。
+let overrideDoc = null;
+try {
+  overrideDoc = resolveOverrides({
+    specPath,
+    explicit: typeof args.overrides === 'string' ? args.overrides : null,
+    disabled: args['no-overrides'] === true,
+  });
+} catch (e) {
+  fail('spec', e.code || 'E_OVERRIDES_INVALID', e.message || String(e));
+}
+let overrideMeta = null;
+if (overrideDoc) {
+  const applied = applyOverrides(raw, overrideDoc);
+  raw = applied.spec;
+  for (const w of applied.warnings) console.error(`[warn] [${w.code}] ${w.path}: ${w.message}`);
+  overrideMeta = {
+    digest: applied.digest,
+    applied: applied.applied.length,
+    total: applied.count,
+    skipped: applied.warnings.length,
+    ...(overrideDoc.file ? { file: path.basename(String(overrideDoc.file)) } : {}),
+  };
+  if (applied.applied.length) console.error(`[overrides] ${path.basename(String(overrideDoc.file || 'overrides.json'))}: ${applied.applied.length}/${applied.count} applied · ${applied.digest}`);
+}
 let spec;
 let issues = [];
 try {
@@ -382,7 +411,11 @@ markPhase('spec');
 // ── 2. plan ─────────────────────────────────────────────────────────────────
 let built;
 try {
-  built = buildPlanFromSpec(raw, { root, outDir: args.outdir ? String(args.outdir) : undefined });
+  built = buildPlanFromSpec(raw, {
+    root,
+    outDir: args.outdir ? String(args.outdir) : undefined,
+    ...(overrideMeta ? { overrideMeta } : {}),
+  });
 } catch (e) {
   const first = e.issues?.find((i) => i.level === 'error');
   fail('spec', first?.code || e.code || 'E_SPEC', e.message || String(e), { issues: e.issues || [], raw });

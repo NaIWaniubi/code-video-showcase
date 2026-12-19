@@ -1,0 +1,17 @@
+{
+  "name": "create-cvs",
+  "version": "4.20.0",
+  "description": "Scaffold a CVS project (project.spec.json + quickstart) — deterministic code videos.",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "create-cvs": "bin/create-cvs.mjs"
+  },
+  "files": [
+    "bin",
+    "template"
+  ],
+  "engines": {
+    "node": ">=22"
+  }
+}

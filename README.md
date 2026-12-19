@@ -159,6 +159,23 @@ node bin/cvs.mjs bot-server --port 5191
 
 确定性约束：禁止 CSS 动画、页面 `requestAnimationFrame`、`Date.now()`、`performance.now()`、`Math.random()`；随机一律用种子化函数。WebGL 固定走 SwiftShader，字体本地同源加载。
 
+## v7：更快上手、可审计 Agent、一页证明
+
+```bash
+node bin/cvs.mjs setup                         # 极轻环境体检 + 可复制修复；--yes 安全自动修复（npm ci / 字体）
+node bin/cvs.mjs make "15 秒赛博朋克新品发布，抖音竖屏" --out project.spec.json --json
+node bin/cvs.mjs override set "rounds[id=r01].style.copy.title" "新标题"   # 人工覆盖层（不改 spec，Agent 重写后仍生效）
+node bin/cvs.mjs proof --spec project.spec.json           # out/proof.html：自包含一页证明，可离线拖入视频重算 sha256
+node bin/cvs.mjs bench repro project.spec.json --runs 3   # 可复现基准：N 次 plan 逐字节一致率 + 首漂移路径
+node bin/cvs.mjs share project.spec.json --out review-bundle/   # 静态评审包：播放 + 时间码评论 + Proof + sha256 清单
+node bin/cvs.mjs make --list-cases            # 24 领域已验证 starter 案例；--from-case <id> 一键起步
+```
+
+- **Studio AI 助手（BYO-LLM，默认关闭零外连）**：`/api/studio/agent` 只产出 typed spec ops（`set`/`merge`/`delete`，白名单根字段），先显示 before→after diff，再应用到项目（走自动保存 + 撤销栈），不直接写文件。配置 `CVS_LLM_BASE_URL`、`CVS_LLM_MODEL`（`CVS_LLM_API_KEY`；`CVS_LLM_PROVIDER=anthropic|ollama` 可选）后重启 `cvs ui` 生效。
+- **Override 层**：`overrides.json` 与 spec 同目录独立存在，`plan`/`build` 自动读取（`--no-overrides` 忽略、`--overrides <file>` 指定），`plan.overrides.digest` 进入计划；无 override 时旧 plan 字节不变。
+- **Skills 2.0**：`skills/cvs-{create,edit,review,attest,reverse,import,studio,deliver}/SKILL.md` 八个可安装子技能，根 `SKILL.md` 保留路由。
+- **live 验收脚本**：`npm run test:agent:live`（真实模型 API 全链路）与 `npm run test:agent:live:ui`（真 Chrome + 真模型 Studio 面板 e2e）；未配置 `CVS_LLM_*` 时自动 SKIP。
+
 ## Agent Skill
 
 整个仓库是一个自包含技能目录。把文件夹复制到对应技能目录，agent 读取 `SKILL.md` 后即可按路由调用：
@@ -248,7 +265,9 @@ node bin/cvs.mjs health
 
 ## 文档
 
-- [当前路线图 v6](docs/ROADMAP-v6.md)
+- [当前路线图 v7（竞品汲取与超越规划）](docs/ROADMAP-v7.md)
+- [English README](README.en.md) · [English Quickstart](docs/en/QUICKSTART.md)
+- [路线图 v6](docs/ROADMAP-v6.md)
 - [可验证交付设计](docs/WHY-VERIFIABLE.md)
 - [离线安装](docs/OFFLINE.md)
 - [容器镜像](docs/CONTAINER.md)
